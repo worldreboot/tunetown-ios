@@ -1,0 +1,34 @@
+name: TuneTown
+options:
+  bundleIdPrefix: com.tunetown
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+  xcodeVersion: "15.0"
+  
+targets:
+  TuneTown:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: TuneTown
+        excludes:
+          - "**/*.md"
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.tunetown.ios
+      PRODUCT_NAME: TuneTown
+      SWIFT_VERSION: "5.9"
+      INFOPLIST_FILE: TuneTown/Info.plist
+      CODE_SIGN_STYLE: Automatic
+      DEVELOPMENT_TEAM: ""
+    dependencies:
+      - package: supabase-swift
+        url: https://github.com/supabase/supabase-swift
+        from: 2.0.0
+
+packages:
+  supabase-swift:
+    url: https://github.com/supabase/supabase-swift
+    from: 2.0.0
+

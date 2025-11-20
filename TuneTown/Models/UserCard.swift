@@ -1,0 +1,91 @@
+import Foundation
+
+struct UserCard: Codable, Identifiable, Hashable {
+    let id: Int
+    let imageUrl: String
+    let trackName: String
+    let artistName: String
+    let rarityTier: String
+    let craftNumber: Int?
+    let paletteAlbumSpotifyId: String?
+    let albumArtPalettes: AlbumArtPalettes?
+    let droppedAt: String?
+    
+    enum CodingKeys: String, CodingKey {
+        case id
+        case imageUrl = "image_url"
+        case trackName = "track_name"
+        case artistName = "artist_name"
+        case rarityTier = "rarity_tier"
+        case craftNumber = "craft_number"
+        case paletteAlbumSpotifyId = "palette_album_spotify_id"
+        case albumArtPalettes = "album_art_palettes"
+        case droppedAt = "dropped_at"
+    }
+}
+
+struct AlbumArtPalettes: Codable, Hashable {
+    let backgroundColor: String?
+    let borderColor: String?
+    
+    enum CodingKeys: String, CodingKey {
+        case backgroundColor = "background_color"
+        case borderColor = "border_color"
+    }
+}
+
+struct ArtistCollectionSummary: Codable, Identifiable, Hashable {
+    let id: String // artist_id
+    let artistId: String
+    let artistName: String?
+    let artistImageUrl: String?
+    let collectedTrackCount: Int
+    let totalCoreTracks: Int
+    
+    enum CodingKeys: String, CodingKey {
+        case id = "artist_id"
+        case artistId = "artist_id"
+        case artistName = "artist_name"
+        case artistImageUrl = "artist_image_url"
+        case collectedTrackCount = "collected_track_count"
+        case totalCoreTracks = "total_core_tracks"
+    }
+}
+
+// Helper function to normalize rarity
+func normalizeRarity(_ rarity: String?) -> String {
+    guard let rarity = rarity else { return "common" }
+    let lowerRarity = rarity.lowercased().trimmingCharacters(in: .whitespaces)
+    
+    switch lowerRarity {
+    case "epic", "shiny_epic", "holo", "secret", "legendary", "gold":
+        return "epic"
+    case "rare", "silver":
+        return "rare"
+    case "uncommon":
+        return "uncommon"
+    case "common", "bronze":
+        return "common"
+    default:
+        return "common"
+    }
+}
+
+// Rarity colors
+struct RarityColors {
+    static let common = "#A8A8A8"
+    static let uncommon = "#1DB954"
+    static let rare = "#4A90E2"
+    static let epic = "#FFD700"
+    
+    static func color(for rarity: String) -> String {
+        let normalized = normalizeRarity(rarity)
+        switch normalized {
+        case "epic": return epic
+        case "rare": return rare
+        case "uncommon": return uncommon
+        default: return common
+        }
+    }
+}
+

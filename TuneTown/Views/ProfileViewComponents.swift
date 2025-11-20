@@ -1,0 +1,903 @@
+import SwiftUI
+
+// MARK: - Profile Header
+
+struct ProfileHeader: View {
+    let targetUserId: String?
+    let currentUserId: String?
+    let isBlocked: Bool
+    @Binding var showDropdown: Bool
+    let onBack: () -> Void
+    let onSettings: () -> Void
+    let onBlockUser: (String) -> Void
+    let onUnblockUser: (String) -> Void
+    
+    var body: some View {
+        HStack {
+            Button(action: onBack) {
+                Image(systemName: targetUserId != nil && currentUserId != targetUserId ? "arrow.left" : "square.and.arrow.up")
+                    .font(.system(size: 28))
+                    .foregroundColor(.white)
+                    .frame(width: 60, height: 60)
+                    .background(Color.white.opacity(0.1))
+                    .cornerRadius(18)
+            }
+            
+            Spacer()
+            
+            if targetUserId != nil && currentUserId != targetUserId {
+                ZStack(alignment: .topTrailing) {
+                    Button(action: {
+                        withAnimation {
+                            showDropdown.toggle()
+                        }
+                    }) {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 28))
+                            .foregroundColor(.white)
+                            .frame(width: 60, height: 60)
+                            .background(Color.white.opacity(0.1))
+                            .cornerRadius(18)
+                    }
+                    
+                    if showDropdown {
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Button(action: {
+                                if isBlocked {
+                                    onUnblockUser(targetUserId!)
+                                } else {
+                                    onBlockUser(targetUserId!)
+                                }
+                            }) {
+                                HStack {
+                                    Image(systemName: isBlocked ? "checkmark.circle" : "ban")
+                                        .foregroundColor(isBlocked ? .green : .red)
+                                    Text(isBlocked ? "Unblock User" : "Block User")
+                                        .foregroundColor(.white)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 12)
+                            }
+                        }
+                        .background(Color(red: 1.0, green: 0, blue: 0)) // Debug color
+                        .cornerRadius(12)
+                        .padding(.top, 70)
+                    }
+                }
+            } else {
+                Button(action: onSettings) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 28))
+                        .foregroundColor(.white)
+                        .frame(width: 60, height: 60)
+                        .background(Color.white.opacity(0.1))
+                        .cornerRadius(18)
+                }
+            }
+        }
+        .padding(.horizontal, 30)
+        .padding(.top, 20)
+        .padding(.bottom, 20)
+    }
+}
+
+// MARK: - Profile Picture
+
+struct ProfilePicture: View {
+    let avatarUrl: String?
+    let isBlocked: Bool
+    
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Group {
+                if let avatarUrl = avatarUrl, let url = URL(string: avatarUrl) {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .empty:
+                            ProgressView()
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                        case .failure:
+                            DefaultAvatar()
+                        }
+                    }
+                } else {
+                    DefaultAvatar()
+                }
+            }
+            .frame(width: 120, height: 120)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color(white: 0.3), lineWidth: 2)
+            )
+            
+            if isBlocked {
+                HStack(spacing: 4) {
+                    Image(systemName: "ban")
+                        .font(.system(size: 20))
+                        .foregroundColor(.red)
+                    Text("Blocked")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.red)
+                .cornerRadius(12)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Color.black, lineWidth: 2)
+                )
+                .offset(x: -10, y: -10)
+            }
+        }
+    }
+}
+
+struct DefaultAvatar: View {
+    var body: some View {
+        ZStack {
+            Color.white.opacity(0.05)
+            Image(systemName: "person")
+                .font(.system(size: 60))
+                .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+        }
+    }
+}
+
+// MARK: - Profile Name
+
+struct ProfileName: View {
+    let fullName: String?
+    let username: String?
+    
+    private func getNameFontSize(_ name: String) -> CGFloat {
+        let length = name.count
+        if length > 18 { return 18 }
+        if length > 14 { return 22 }
+        if length > 10 { return 26 }
+        return 28
+    }
+    
+    var body: some View {
+        VStack(spacing: 4) {
+            if let fullName = fullName ?? username {
+                Text(fullName)
+                    .font(.custom("MonumentExtended-Regular", size: getNameFontSize(fullName)))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            } else {
+                Text("Anonymous")
+                    .font(.custom("MonumentExtended-Regular", size: 28))
+                    .foregroundColor(.white)
+            }
+            
+            if let username = username, fullName != nil {
+                Text("@\(username)")
+                    .font(.system(size: 16))
+                    .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+            }
+        }
+    }
+}
+
+// MARK: - Profile Tabs
+
+struct ProfileTabs: View {
+    @Binding var activeTab: ProfileTab
+    
+    var body: some View {
+        HStack(spacing: 4) {
+            TabButton(
+                title: "Space",
+                isActive: activeTab == .space,
+                action: {
+                    withAnimation {
+                        activeTab = .space
+                    }
+                }
+            )
+            TabButton(
+                title: "Recent",
+                isActive: activeTab == .recent,
+                action: {
+                    withAnimation {
+                        activeTab = .recent
+                    }
+                }
+            )
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.05))
+        .cornerRadius(25)
+        .frame(width: 200)
+    }
+}
+
+struct TabButton: View {
+    let title: String
+    let isActive: Bool
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 16, weight: isActive ? .semibold : .medium))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 20)
+                .background(
+                    isActive ? Color.black : Color.clear
+                )
+                .cornerRadius(21)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 21)
+                        .stroke(isActive ? Color.white.opacity(0.2) : Color.clear, lineWidth: 1)
+                )
+        }
+    }
+}
+
+// MARK: - Space Content
+
+struct SpaceContent: View {
+    let tiles: [SpaceTile]
+    let isOwnProfile: Bool
+    let isEmpty: Bool
+    let isEditingMode: Bool
+    let spaceTileWidth: CGFloat
+    let spaceTileCardHeight: CGFloat
+    let tileGap: CGFloat
+    let numColumns: Int
+    @Binding var draggingTileId: String?
+    @Binding var dragOffset: CGSize
+    @Binding var spaceTiles: [SpaceTile]
+    
+    let onDeleteTile: (String) -> Void
+    let onEditTile: (SpaceTile) -> Void
+    let onCreatePress: () -> Void
+    let onTileReorder: ([SpaceTile]) -> Void
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            if isEmpty && isOwnProfile {
+                WelcomeCard(onCreatePress: onCreatePress)
+                    .padding(.horizontal, 30)
+                    .padding(.top, 20)
+            } else if isEmpty && !isOwnProfile {
+                EmptySpaceCard()
+                    .padding(.horizontal, 30)
+                    .padding(.top, 20)
+            } else {
+                SpaceTilesGrid(
+                    tiles: tiles,
+                    isOwnProfile: isOwnProfile,
+                    isEditingMode: isEditingMode,
+                    spaceTileWidth: spaceTileWidth,
+                    spaceTileCardHeight: spaceTileCardHeight,
+                    tileGap: tileGap,
+                    numColumns: numColumns,
+                    draggingTileId: $draggingTileId,
+                    dragOffset: $dragOffset,
+                    spaceTiles: $spaceTiles,
+                    onDeleteTile: onDeleteTile,
+                    onEditTile: onEditTile,
+                    onTileReorder: onTileReorder
+                )
+                .padding(.horizontal, 8)
+                .padding(.top, 32)
+            }
+        }
+    }
+}
+
+struct WelcomeCard: View {
+    let onCreatePress: () -> Void
+    
+    var body: some View {
+        VStack(spacing: 20) {
+            VStack(spacing: 8) {
+                Text("Welcome\nto your space")
+                    .font(.custom("MonumentExtended-Regular", size: 20))
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                Text("A place to flex your music and taste")
+                    .font(.system(size: 16))
+                    .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity)
+            .background(Color(red: 35/255, green: 36/255, blue: 58/255).opacity(0.85))
+            .cornerRadius(20)
+            .overlay(
+                RoundedRectangle(cornerRadius: 20)
+                    .stroke(Color(red: 127/255, green: 108/255, blue: 255/255), lineWidth: 2)
+            )
+            .shadow(color: Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.8), radius: 20)
+            
+            Button(action: onCreatePress) {
+                HStack(spacing: 12) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 24))
+                        .foregroundColor(.black)
+                    Text("Create your space\ntile by tile")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.black)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(20)
+                .frame(maxWidth: 200)
+                .background(Color(red: 35/255, green: 36/255, blue: 58/255).opacity(0.85))
+                .cornerRadius(16)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(Color(red: 127/255, green: 108/255, blue: 255/255), lineWidth: 2)
+                )
+                .shadow(color: Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.6), radius: 15)
+            }
+        }
+    }
+}
+
+struct EmptySpaceCard: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("This user hasn't\nflexed their taste and music")
+                .font(.custom("MonumentExtended-Regular", size: 20))
+                .foregroundColor(Color(red: 170/255, green: 170/255, blue: 170/255))
+                .multilineTextAlignment(.center)
+            Text("Their space is empty.")
+                .font(.system(size: 16))
+                .foregroundColor(Color(red: 136/255, green: 136/255, blue: 136/255))
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Color(red: 35/255, green: 36/255, blue: 58/255).opacity(0.85))
+        .cornerRadius(20)
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(Color(white: 0.4), lineWidth: 2)
+        )
+        .shadow(color: Color(white: 0.3).opacity(0.3), radius: 20)
+    }
+}
+
+// MARK: - Space Tiles Grid
+
+struct SpaceTilesGrid: View {
+    let tiles: [SpaceTile]
+    let isOwnProfile: Bool
+    let isEditingMode: Bool
+    let spaceTileWidth: CGFloat
+    let spaceTileCardHeight: CGFloat
+    let tileGap: CGFloat
+    let numColumns: Int
+    @Binding var draggingTileId: String?
+    @Binding var dragOffset: CGSize
+    @Binding var spaceTiles: [SpaceTile]
+    
+    let onDeleteTile: (String) -> Void
+    let onEditTile: (SpaceTile) -> Void
+    let onTileReorder: ([SpaceTile]) -> Void
+    
+    private var layout: [String: (x: CGFloat, y: CGFloat)] {
+        var positions: [String: (x: CGFloat, y: CGFloat)] = [:]
+        var columnHeights: [CGFloat] = Array(repeating: 0, count: numColumns)
+        
+        for tile in tiles {
+            let shortestColumn = columnHeights.enumerated().min(by: { $0.element < $1.element })?.offset ?? 0
+            let tileHeight = tile.tileType == "song" ? spaceTileCardHeight : spaceTileWidth
+            
+            let x = CGFloat(shortestColumn) * (spaceTileWidth + tileGap)
+            let y = columnHeights[shortestColumn]
+            
+            positions[tile.id] = (x: x, y: y)
+            columnHeights[shortestColumn] += tileHeight + tileGap
+        }
+        
+        return positions
+    }
+    
+    var body: some View {
+        GeometryReader { geometry in
+            let containerHeight = calculateContainerHeight()
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
+                    let position = layout[tile.id] ?? (x: 0, y: 0)
+                    let isDragging = draggingTileId == tile.id
+                    
+                    SpaceTileView(
+                        tile: tile,
+                        width: spaceTileWidth,
+                        height: tile.tileType == "song" ? spaceTileCardHeight : spaceTileWidth,
+                        isEditingMode: isEditingMode && isOwnProfile,
+                        isDragging: isDragging,
+                        onDelete: {
+                            Task {
+                                await onDeleteTile(tile.id)
+                            }
+                        },
+                        onEdit: {
+                            onEditTile(tile)
+                        }
+                    )
+                    .position(
+                        x: position.x + spaceTileWidth / 2,
+                        y: position.y + (tile.tileType == "song" ? spaceTileCardHeight : spaceTileWidth) / 2
+                    )
+                    .offset(isDragging ? dragOffset : .zero)
+                    .zIndex(isDragging ? 1000 : 1)
+                    .opacity(isDragging ? 0.9 : 1.0)
+                    .scaleEffect(isDragging ? 1.1 : 1.0)
+                    .gesture(
+                        isEditingMode && isOwnProfile ? 
+                        LongPressGesture(minimumDuration: 0.5)
+                            .sequenced(before: DragGesture(minimumDistance: 0))
+                            .onChanged { value in
+                                switch value {
+                                case .first(true):
+                                    // Long press activated
+                                    break
+                                case .second(true, let drag):
+                                    if let drag = drag {
+                                        if draggingTileId == nil {
+                                            draggingTileId = tile.id
+                                        }
+                                        if draggingTileId == tile.id {
+                                            dragOffset = drag.translation
+                                        }
+                                    }
+                                default:
+                                    break
+                                }
+                            }
+                            .onEnded { value in
+                                switch value {
+                                case .second(true, let drag):
+                                    if let drag = drag, draggingTileId == tile.id {
+                                        // Calculate new position based on drop location
+                                        let tileWidth = spaceTileWidth + tileGap
+                                        let avgTileHeight = spaceTileWidth + tileGap
+                                        
+                                        let currentRow = index / numColumns
+                                        let currentCol = index % numColumns
+                                        
+                                        let colOffset = Int(round(drag.translation.width / tileWidth))
+                                        let rowOffset = Int(round(drag.translation.height / avgTileHeight))
+                                        
+                                        let targetCol = max(0, min(numColumns - 1, currentCol + colOffset))
+                                        let targetRow = max(0, currentRow + rowOffset)
+                                        let targetIndex = min(tiles.count - 1, max(0, targetRow * numColumns + targetCol))
+                                        
+                                        if targetIndex != index && targetIndex >= 0 && targetIndex < tiles.count {
+                                            // Reorder tiles
+                                            var newTiles = tiles
+                                            let removedTile = newTiles.remove(at: index)
+                                            newTiles.insert(removedTile, at: targetIndex)
+                                            spaceTiles = newTiles
+                                            onTileReorder(newTiles)
+                                        }
+                                    }
+                                default:
+                                    break
+                                }
+                                
+                                // Reset drag state
+                                draggingTileId = nil
+                                dragOffset = .zero
+                            } : nil
+                    )
+                }
+            }
+            .frame(height: containerHeight)
+        }
+    }
+    
+    private func calculateContainerHeight() -> CGFloat {
+        var columnHeights: [CGFloat] = Array(repeating: 0, count: numColumns)
+        
+        for tile in tiles {
+            let shortestColumn = columnHeights.enumerated().min(by: { $0.element < $1.element })?.offset ?? 0
+            let tileHeight = tile.tileType == "song" ? spaceTileCardHeight : spaceTileWidth
+            columnHeights[shortestColumn] += tileHeight + tileGap
+        }
+        
+        return columnHeights.max() ?? 0
+    }
+}
+
+// MARK: - Space Tile View
+
+struct SpaceTileView: View {
+    let tile: SpaceTile
+    let width: CGFloat
+    let height: CGFloat
+    let isEditingMode: Bool
+    let isDragging: Bool
+    let onDelete: () -> Void
+    let onEdit: () -> Void
+    
+    @State private var wobbleOffset: CGFloat = 0
+    
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Group {
+                switch tile.tileType {
+                case "artist":
+                    ArtistTileView(tile: tile, textColor: tile.textColor ?? "#FFFFFF")
+                case "song":
+                    SongTileView(tile: tile)
+                case "album":
+                    AlbumTileView(tile: tile)
+                case "picture":
+                    PictureTileView(tile: tile)
+                default:
+                    EmptyView()
+                }
+            }
+            .frame(width: width, height: height)
+            .cornerRadius(12)
+            .rotationEffect(.degrees(isEditingMode && !isDragging ? wobbleOffset : 0))
+            
+            if isEditingMode {
+                HStack {
+                    Button(action: onDelete) {
+                        Image(systemName: "minus")
+                            .font(.system(size: 16))
+                            .foregroundColor(.white)
+                            .frame(width: 24, height: 24)
+                            .background(Color.black.opacity(0.6))
+                            .clipShape(Circle())
+                    }
+                    Spacer()
+                    Button(action: onEdit) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 16))
+                            .foregroundColor(.white)
+                            .frame(width: 24, height: 24)
+                            .background(Color.black.opacity(0.6))
+                            .clipShape(Circle())
+                    }
+                }
+                .padding(8)
+            }
+        }
+        .onAppear {
+            if isEditingMode && !isDragging {
+                startWobbleAnimation()
+            }
+        }
+        .onChange(of: isEditingMode) { editing in
+            if editing && !isDragging {
+                startWobbleAnimation()
+            } else {
+                stopWobbleAnimation()
+            }
+        }
+    }
+    
+    private func startWobbleAnimation() {
+        withAnimation(.easeInOut(duration: 0.2).repeatForever(autoreverses: true)) {
+            wobbleOffset = 2
+        }
+    }
+    
+    private func stopWobbleAnimation() {
+        withAnimation {
+            wobbleOffset = 0
+        }
+    }
+}
+
+struct ArtistTileView: View {
+    let tile: SpaceTile
+    let textColor: String
+    
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let imageUrl = tile.artistImageUrl, let url = URL(string: imageUrl) {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .empty:
+                        ProgressView()
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    case .failure:
+                        Color(red: 42/255, green: 42/255, blue: 42/255)
+                    }
+                }
+            } else {
+                Color(red: 42/255, green: 42/255, blue: 42/255)
+            }
+            
+            if let artistName = tile.artistName {
+                Text(artistName)
+                    .font(.custom("MonumentExtended-Regular", size: 12))
+                    .foregroundColor(Color(hex: textColor) ?? .white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
+            }
+        }
+    }
+}
+
+struct SongTileView: View {
+    let tile: SpaceTile
+    
+    var body: some View {
+        // Use CardView if available, otherwise create a simple version
+        if let imageUrl = tile.songImageUrl,
+           let trackName = tile.songName,
+           let artistName = tile.artistName {
+            // Note: UserCard expects Int id, but we have String from SpaceTile
+            // For preview purposes, using hash value
+            CardView(
+                card: UserCard(
+                    id: tile.id.hashValue,
+                    imageUrl: imageUrl,
+                    trackName: trackName,
+                    artistName: artistName,
+                    rarityTier: tile.rarityTier ?? "common",
+                    craftNumber: tile.craftNumber ?? 0,
+                    paletteAlbumSpotifyId: nil,
+                    albumArtPalettes: tile.backgroundColor != nil ? AlbumArtPalettes(
+                        backgroundColor: tile.backgroundColor,
+                        borderColor: tile.borderColor
+                    ) : nil,
+                    droppedAt: nil
+                ),
+                cardWidth: UIScreen.main.bounds.width * 0.45,
+                cardHeight: (UIScreen.main.bounds.width * 0.45) * 1.5,
+                onPress: {}
+            )
+        } else {
+            Color(red: 17/255, green: 17/255, blue: 17/255)
+        }
+    }
+}
+
+struct AlbumTileView: View {
+    let tile: SpaceTile
+    
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Rectangle()
+                .fill(Color(hex: tile.backgroundColor ?? "#2A2A2A") ?? Color(red: 42/255, green: 42/255, blue: 42/255))
+            
+            if let bgImageUrl = tile.backgroundImageUrl, let url = URL(string: bgImageUrl) {
+                AsyncImage(url: url) { phase in
+                    if case .success(let image) = phase {
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .opacity(0.3)
+                    }
+                }
+            }
+            
+            if let albumImageUrl = tile.albumImageUrl, let url = URL(string: albumImageUrl) {
+                AsyncImage(url: url) { phase in
+                    if case .success(let image) = phase {
+                        image
+                            .resizable()
+                            .frame(width: 80, height: 80)
+                            .cornerRadius(8)
+                            .padding(8)
+                    }
+                }
+            }
+            
+            Image(systemName: "disc")
+                .font(.system(size: 24))
+                .foregroundColor(Color(hex: tile.iconColor ?? "#7F6CFF") ?? Color(red: 127/255, green: 108/255, blue: 255/255))
+                .padding(8)
+            
+            VStack(alignment: .leading, spacing: 2) {
+                if let albumName = tile.albumName {
+                    Text(albumName)
+                        .font(.custom("MonumentExtended-Regular", size: 13))
+                        .foregroundColor(Color(hex: tile.iconColor ?? "#7F6CFF") ?? Color(red: 127/255, green: 108/255, blue: 255/255))
+                        .lineLimit(1)
+                }
+                if let artistName = tile.artistName {
+                    Text(artistName)
+                        .font(.system(size: 11))
+                        .foregroundColor(Color(hex: tile.iconColor ?? "#7F6CFF") ?? Color(red: 127/255, green: 108/255, blue: 255/255))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+}
+
+struct PictureTileView: View {
+    let tile: SpaceTile
+    
+    var body: some View {
+        Group {
+            if let pictureUrl = tile.pictureUrl, let url = URL(string: pictureUrl) {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .empty:
+                        ProgressView()
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    case .failure:
+                        PicturePlaceholder()
+                    }
+                }
+            } else {
+                PicturePlaceholder()
+            }
+        }
+    }
+}
+
+struct PicturePlaceholder: View {
+    var body: some View {
+        ZStack {
+            Color(red: 42/255, green: 42/255, blue: 42/255)
+            VStack {
+                Image(systemName: "photo")
+                    .font(.system(size: 40))
+                    .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                Text("No Image")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+            }
+        }
+    }
+}
+
+// MARK: - Recent Content
+
+struct RecentContent: View {
+    var body: some View {
+        VStack {
+            Spacer()
+            Text("Recent")
+                .font(.largeTitle)
+                .foregroundColor(.white)
+            Text("Coming soon")
+                .font(.system(size: 16))
+                .foregroundColor(.gray)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Floating Action Buttons
+
+struct FloatingActionButtons: View {
+    let onAdd: () -> Void
+    let onEdit: () -> Void
+    
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onAdd) {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 20))
+                    Text("Add")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Color(red: 42/255, green: 42/255, blue: 42/255))
+                .cornerRadius(10)
+                .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
+            }
+            
+            Button(action: onEdit) {
+                HStack(spacing: 6) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 20))
+                    Text("Edit")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Color(red: 42/255, green: 42/255, blue: 42/255))
+                .cornerRadius(10)
+                .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
+            }
+        }
+    }
+}
+
+// MARK: - Editing Mode Bar
+
+struct EditingModeBar: View {
+    let profileBackgroundColor: String
+    let onColorPicker: () -> Void
+    let onAdd: () -> Void
+    let onDone: () -> Void
+    
+    var body: some View {
+        HStack(spacing: 20) {
+            Button(action: onColorPicker) {
+                Circle()
+                    .fill(Color(hex: profileBackgroundColor) ?? .black)
+                    .frame(width: 40, height: 40)
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(0.3), lineWidth: 2)
+                    )
+            }
+            
+            Button(action: onAdd) {
+                Image(systemName: "plus")
+                    .font(.system(size: 24))
+                    .foregroundColor(.black)
+                    .frame(width: 60, height: 60)
+                    .background(Color.white)
+                    .clipShape(Circle())
+                    .shadow(color: .black.opacity(0.1), radius: 4, x: 0, y: 2)
+            }
+            
+            Button(action: onDone) {
+                Text("Done")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .background(Color.black)
+                    .cornerRadius(20)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(Color(red: 229/255, green: 229/255, blue: 229/255))
+        .cornerRadius(20)
+    }
+}
+
+// MARK: - Color Extension
+
+extension Color {
+    init?(hex: String) {
+        let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: hex).scanHexInt64(&int)
+        let a, r, g, b: UInt64
+        switch hex.count {
+        case 3: // RGB (12-bit)
+            (a, r, g, b) = (255, (int >> 8) * 17, (int >> 4 & 0xF) * 17, (int & 0xF) * 17)
+        case 6: // RGB (24-bit)
+            (a, r, g, b) = (255, int >> 16, int >> 8 & 0xFF, int & 0xFF)
+        case 8: // ARGB (32-bit)
+            (a, r, g, b) = (int >> 24, int >> 16 & 0xFF, int >> 8 & 0xFF, int & 0xFF)
+        default:
+            return nil
+        }
+        
+        self.init(
+            .sRGB,
+            red: Double(r) / 255,
+            green: Double(g) / 255,
+            blue:  Double(b) / 255,
+            opacity: Double(a) / 255
+        )
+    }
+}
+
+// Continue with modal views in next file...
+

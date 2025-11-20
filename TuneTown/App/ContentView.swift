@@ -1,0 +1,146 @@
+import SwiftUI
+import Supabase
+
+struct ContentView: View {
+    @State private var isAuthenticated = false
+    @State private var isLoading = true
+    @State private var selectedTab = 0
+    @State private var isSettingsMenuVisible = false
+    
+    init() {
+        // Customize TabBar appearance (fallback for default TabView if needed)
+        let appearance = UITabBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = UIColor(red: 0, green: 0, blue: 0, alpha: 1.0)
+        
+        let itemAppearance = UITabBarItemAppearance()
+        itemAppearance.normal.iconColor = UIColor(red: 68/255, green: 68/255, blue: 68/255, alpha: 1.0)
+        itemAppearance.selected.iconColor = UIColor(red: 127/255, green: 108/255, blue: 255/255, alpha: 1.0)
+        itemAppearance.normal.titleTextAttributes = [.foregroundColor: UIColor(red: 68/255, green: 68/255, blue: 68/255, alpha: 1.0)]
+        itemAppearance.selected.titleTextAttributes = [.foregroundColor: UIColor(red: 127/255, green: 108/255, blue: 255/255, alpha: 1.0)]
+        
+        appearance.stackedLayoutAppearance = itemAppearance
+        appearance.inlineLayoutAppearance = itemAppearance
+        appearance.compactInlineLayoutAppearance = itemAppearance
+        
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
+    }
+    
+    var body: some View {
+        Group {
+            if isLoading {
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                }
+                .onAppear {
+                    Task {
+                        await checkSession()
+                    }
+                }
+            } else if isAuthenticated {
+                ZStack(alignment: .bottom) {
+                    // Main Content
+                    Group {
+                        switch selectedTab {
+                        case 0:
+                            HomeView(onSettingsPress: {
+                                withAnimation(.easeOut(duration: 0.25)) {
+                                    isSettingsMenuVisible = true
+                                }
+                            })
+                        case 1:
+                            LibraryView()
+                        case 2:
+                            TradeView()
+                        case 3:
+                            InboxView()
+                        case 4:
+                            ProfileView()
+                        default:
+                            HomeView(onSettingsPress: {
+                                withAnimation(.easeOut(duration: 0.25)) {
+                                    isSettingsMenuVisible = true
+                                }
+                            })
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    
+                    // Custom Tab Bar
+                    VStack {
+                        Spacer()
+                        CustomTabBar(selectedTab: $selectedTab)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+                    
+                    // Settings Menu Overlay
+                    if isSettingsMenuVisible {
+                        ZStack(alignment: .trailing) {
+                            // Overlay background
+                            Color.black.opacity(0.6)
+                                .ignoresSafeArea()
+                                .onTapGesture {
+                                    withAnimation(.easeIn(duration: 0.25)) {
+                                        isSettingsMenuVisible = false
+                                    }
+                                }
+                            
+                            // Settings Menu Panel
+                            SettingsMenu(onClose: {
+                                withAnimation(.easeIn(duration: 0.25)) {
+                                    isSettingsMenuVisible = false
+                                }
+                            })
+                            .frame(width: UIScreen.main.bounds.width * 0.9)
+                            .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+                            .cornerRadius(24, corners: [.topLeft, .bottomLeft])
+                            .shadow(color: .black.opacity(0.15), radius: 10, x: -4, y: 0)
+                            .transition(.move(edge: .trailing))
+                        }
+                    }
+                }
+                .background(Color(red: 18/255, green: 18/255, blue: 18/255))
+            } else {
+                SplashScreen(isAuthenticated: $isAuthenticated)
+            }
+        }
+    }
+    
+    private func checkSession() async {
+        do {
+            _ = try await SupabaseManager.client.auth.session
+            isAuthenticated = true
+        } catch {
+            isAuthenticated = false
+        }
+        isLoading = false
+    }
+}
+
+// Extension for custom corner radius
+extension View {
+    func cornerRadius(_ radius: CGFloat, corners: UIRectCorner) -> some View {
+        clipShape(RoundedCorner(radius: radius, corners: corners))
+    }
+}
+
+struct RoundedCorner: Shape {
+    var radius: CGFloat = .infinity
+    var corners: UIRectCorner = .allCorners
+
+    func path(in rect: CGRect) -> Path {
+        let path = UIBezierPath(
+            roundedRect: rect,
+            byRoundingCorners: corners,
+            cornerRadii: CGSize(width: radius, height: radius)
+        )
+        return Path(path.cgPath)
+    }
+}
+
+#Preview {
+    ContentView()
+}
