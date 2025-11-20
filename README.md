@@ -47,10 +47,18 @@ Since this project was generated in an environment without Xcode, it provides th
 
 ## 🔧 Setup Instructions
 
-1. **Clone this repository** on your Mac (see [GIT_SETUP.md](./GIT_SETUP.md))
+### First Time Setup (On Your Mac)
+
+1. **Clone this repository** on your Mac (see [CLONE_INSTRUCTIONS.md](./CLONE_INSTRUCTIONS.md))
 2. **Set up Xcode project** (see [XCODE_SETUP.md](./XCODE_SETUP.md) or use the automated script)
 3. **Build and run** in Xcode
 
+### Push to Remote Repository First
+
+Before cloning on your Mac, you need to push this repository to GitHub/GitLab. See **[CLONE_INSTRUCTIONS.md](./CLONE_INSTRUCTIONS.md)** for step-by-step instructions.
+
 For detailed setup instructions, see:
-- **[XCODE_SETUP.md](./XCODE_SETUP.md)** - Xcode project setup guide
-- **[GIT_SETUP.md](./GIT_SETUP.md)** - Git repository setup and workflow
+- **[CLONE_INSTRUCTIONS.md](./CLONE_INSTRUCTIONS.md)** - How to push and clone this repository
+- **[QUICK_START.md](./QUICK_START.md)** - Quick setup guide (after cloning)
+- **[XCODE_SETUP.md](./XCODE_SETUP.md)** - Detailed Xcode project setup guide
+- **[GIT_SETUP.md](./GIT_SETUP.md)** - Git repository workflow and best practices
