@@ -96,16 +96,6 @@ struct SongOption: Identifiable {
     let albumArtPalettes: AlbumArtPalettes?
 }
 
-struct AlbumArtPalettes: Codable {
-    let backgroundColor: String?
-    let borderColor: String?
-    
-    enum CodingKeys: String, CodingKey {
-        case backgroundColor = "background_color"
-        case borderColor = "border_color"
-    }
-}
-
 struct AlbumOption: Identifiable {
     let id = UUID()
     let albumName: String

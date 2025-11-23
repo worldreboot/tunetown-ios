@@ -27,15 +27,15 @@ struct AppHeader: View {
                                 .foregroundColor(.gray)
                         }
                         .frame(width: 40, height: 40)
-                        .clipShape(Circle())
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay(
-                            Circle()
+                            RoundedRectangle(cornerRadius: 8)
                                 .stroke(Color.white, lineWidth: 1)
                         )
                         
                         if avatarUploading {
                             Color.black.opacity(0.7)
-                                .clipShape(Circle())
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
                             ProgressView()
                                 .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
                         }

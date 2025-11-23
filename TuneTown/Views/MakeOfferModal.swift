@@ -56,7 +56,7 @@ struct MakeOfferModal: View {
                         // They're Trading Section
                         VStack(alignment: .leading, spacing: 12) {
                             Text("They're Trading")
-                                .font(.custom("MonumentExtended-Regular", size: 20))
+                                .font(.monumentExtended(size: 20))
                                 .foregroundColor(.white)
                             
                             Text("Tap to select items you want (\(selectedListingItemIds.count) selected)")
@@ -77,7 +77,7 @@ struct MakeOfferModal: View {
                             if let wantsDescription = listing.wantsDescription, !wantsDescription.isEmpty {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text("Looking for:")
-                                        .font(.custom("MonumentExtended-Regular", size: 11))
+                                        .font(.monumentExtended(size: 11))
                                         .foregroundColor(.gray)
                                         .textCase(.uppercase)
                                         .tracking(1)
@@ -115,7 +115,7 @@ struct MakeOfferModal: View {
                         // Your Offer Section
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Your Offer")
-                                .font(.custom("MonumentExtended-Regular", size: 20))
+                                .font(.monumentExtended(size: 20))
                                 .foregroundColor(.white)
                             
                             Text("What you're offering in exchange")
@@ -138,7 +138,7 @@ struct MakeOfferModal: View {
                             // Currency Input
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("+ Coins (optional)")
-                                    .font(.custom("MonumentExtended-Regular", size: 12))
+                                    .font(.monumentExtended(size: 12))
                                     .foregroundColor(.gray)
                                     .textCase(.uppercase)
                                     .tracking(1)
@@ -149,7 +149,7 @@ struct MakeOfferModal: View {
                                         .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
                                     
                                     TextField("0", text: $offerCurrency)
-                                        .font(.custom("MonumentExtended-Regular", size: 16))
+                                        .font(.monumentExtended(size: 16))
                                         .foregroundColor(.white)
                                         .keyboardType(.numberPad)
                                         .onChange(of: offerCurrency) { newValue in
@@ -193,7 +193,7 @@ struct MakeOfferModal: View {
                             // Message Input
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Message (optional)")
-                                    .font(.custom("MonumentExtended-Regular", size: 12))
+                                    .font(.monumentExtended(size: 12))
                                     .foregroundColor(.gray)
                                     .textCase(.uppercase)
                                     .tracking(1)
@@ -254,7 +254,7 @@ struct MakeOfferModal: View {
                                 .frame(width: 100, height: 36)
                             
                             Text(isSubmittingOffer ? "Sending…" : "Send Offer")
-                                .font(.custom("MonumentExtended-Regular", size: 12))
+                                .font(.monumentExtended(size: 12))
                                 .foregroundColor(.white)
                         }
                     }

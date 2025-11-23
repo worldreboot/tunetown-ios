@@ -35,6 +35,15 @@ struct PremiumBadgeStyles {
         textColor: "#1F0E00"
     )
     
+    // Epic-specific premium badge style (White/Silver theme)
+    static let epic = PremiumBadgeVisual(
+        backgroundColor: "#FFFFFF",
+        borderColor: "#E0E0E0",
+        gradient: ["#FFFFFF", "#F5F5F5"],
+        glowColor: "rgba(255, 255, 255, 0.85)",
+        textColor: "#000000"
+    )
+    
     static func style(for craftNumber: Int) -> PremiumBadgeVisual? {
         switch craftNumber {
         case 1: return craft1
@@ -50,15 +59,18 @@ struct RarityBorderColors {
     static let gold = "#FFD700"
     static let silver = "#C0C0C0"
     static let bronze = "#CD7F32"
-    static let epic = "#9400D3"
+    static let epic = "#FFFFFF" // White for Epic
     
     static func color(for rarity: String) -> String {
         let normalized = normalizeRarity(rarity)
         switch normalized {
         case "epic": return epic
-        case "rare", "silver": return silver
+        case "rare": return gold  // Rare should be gold
+        case "uncommon": return silver  // Uncommon should be silver
+        case "common": return bronze  // Common should be bronze
         case "bronze": return bronze
-        default: return gold
+        case "silver": return silver
+        default: return bronze  // Default to bronze instead of gold
         }
     }
 }
@@ -81,22 +93,33 @@ struct RarityBackgroundColors {
     }
 }
 
-// Helper function to normalize rarity (using existing function from UserCard.swift)
-private func normalizeRarity(_ rarity: String?) -> String {
-    guard let rarity = rarity else { return "common" }
-    let lowerRarity = rarity.lowercased().trimmingCharacters(in: .whitespaces)
+// Rarity-based text colors for title and artist
+struct RarityTextColors {
+    static let gold = "#FFD700"      // Gold
+    static let silver = "#C0C0C0"    // Silver
+    static let bronze = "#CD7F32"    // Bronze
+    static let epic = "#FFFFFF"      // White for epic
     
-    switch lowerRarity {
-    case "epic", "shiny_epic", "holo", "secret", "legendary", "gold":
-        return "epic"
-    case "rare", "silver":
-        return "rare"
-    case "uncommon":
-        return "uncommon"
-    case "common", "bronze":
-        return "common"
-    default:
-        return "common"
+    static func titleColor(for rarity: String) -> String {
+        let normalized = normalizeRarity(rarity)
+        switch normalized {
+        case "epic": return epic
+        case "rare": return gold
+        case "uncommon": return silver
+        case "common": return bronze
+        default: return bronze
+        }
+    }
+    
+    static func artistColor(for rarity: String) -> String {
+        let normalized = normalizeRarity(rarity)
+        switch normalized {
+        case "epic": return "#FFFFFF"  // White for artist
+        case "rare": return "#FFED4E"  // Lighter gold
+        case "uncommon": return "#E0E0E0"  // Lighter silver
+        case "common": return "#E6A066"  // Lighter bronze
+        default: return "#E6A066"
+        }
     }
 }
 

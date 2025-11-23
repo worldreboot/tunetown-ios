@@ -53,15 +53,20 @@ struct CurrencyDisplay: View {
     var body: some View {
         HStack(spacing: 8) {
             if showIcon {
-                // Placeholder for currency icon
-                Image(systemName: "dollarsign.circle.fill")
-                    .resizable()
-                    .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0)) // #FFD700
-                    .frame(width: size.iconSize, height: size.iconSize)
+                AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                } placeholder: {
+                    Image(systemName: "dollarsign.circle.fill")
+                        .resizable()
+                        .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                }
+                .frame(width: size.iconSize, height: size.iconSize)
             }
             
             Text("\(amount)")
-                .font(.custom("MonumentExtended-Regular", size: size.fontSize))
+                .font(.monumentExtended(size: size.fontSize))
                 .fontWeight(.bold)
                 .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0)) // #FFD700
                 .lineLimit(1)

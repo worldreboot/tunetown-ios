@@ -6,6 +6,15 @@ struct AnimatedBorderView: View {
     let cornerRadius: CGFloat
     var customBorderColor: String? = nil // Backend-provided border color
     
+    // Optional uneven corner radii
+    var topLeadingRadius: CGFloat? = nil
+    var topTrailingRadius: CGFloat? = nil
+    var bottomLeadingRadius: CGFloat? = nil
+    var bottomTrailingRadius: CGFloat? = nil
+    
+    // New prop to create an open U-shaped border (no top edge)
+    var isOpenTop: Bool = false
+    
     @State private var animationPhase: Double = 0
     @State private var rotationAngle: Double = 0
     
@@ -63,11 +72,11 @@ struct AnimatedBorderView: View {
                     Color(red: 1.0, green: 0.75, blue: 0.5)
                 )
             case .epic:
-                // Epic is disabled, use gold colors
+                // Epic styling (Bright White/Silver)
                 return (
-                    Color(red: 0.83, green: 0.69, blue: 0.22),
-                    Color(red: 1.0, green: 0.84, blue: 0.0),
-                    Color(red: 1.0, green: 0.98, blue: 0.8)
+                    Color(red: 0.9, green: 0.9, blue: 0.9),   // #E6E6E6 (Base)
+                    Color(red: 0.96, green: 0.96, blue: 0.96), // #F5F5F5 (Mid)
+                    Color(red: 1.0, green: 1.0, blue: 1.0)     // #FFFFFF (Highlight)
                 )
             }
         }
@@ -113,18 +122,71 @@ struct AnimatedBorderView: View {
                 
                 // Draw border with animated shimmer
                 let rect = CGRect(origin: .zero, size: size)
-                let path = Path(roundedRect: rect, cornerRadius: cornerRadius)
+                
+                // Create path with uneven corner radii if provided, otherwise use uniform
+                let path: Path
+                if isOpenTop {
+                    // Create U-shaped path (no top edge)
+                    path = createOpenTopPath(
+                        rect: rect,
+                        bottomLeading: bottomLeadingRadius ?? cornerRadius,
+                        bottomTrailing: bottomTrailingRadius ?? cornerRadius
+                    )
+                    
+                    // Use .butt line cap to avoid rounded ends protruding at the top
+                    let strokeStyle = StrokeStyle(lineWidth: borderWidth, lineCap: .butt, lineJoin: .round)
+                    
+                    // Base border
+                    context.stroke(path, with: .color(colors.0), style: strokeStyle)
+                    
+                    // ... (shimmer logic needs to follow path)
+                    // For open paths, we can't easily stroke with the same complex shimmer logic 
+                    // that relies on a closed shape unless we rewrite it.
+                    // BUT, we can just stroke the path normally.
+                    
+                    // Re-implement shimmer for open path
+                    let totalSize = size.width + size.height + 200.0
+                    let shimmerPos = (time * effectiveWaveSpeed * 100).truncatingRemainder(dividingBy: totalSize) - 100
+                    let density = borderType.density
+                    let bandSpacing = (size.width + size.height) / density
+                    
+                    for i in 0..<Int(density) {
+                        let bandOffset = shimmerPos + CGFloat(i) * bandSpacing
+                        let normalizedOffset = (bandOffset / (size.width + size.height)).truncatingRemainder(dividingBy: 1.0)
+                        
+                        if normalizedOffset >= -0.2 && normalizedOffset <= 1.2 {
+                            let bandAlpha = (sin(normalizedOffset * .pi) * 0.5 + 0.5) * 0.7
+                            context.stroke(path, with: .color(colors.1.opacity(bandAlpha)), style: strokeStyle)
+                        }
+                    }
+                    
+                    let highlightAlpha = (sin(time * effectiveWaveSpeed * 2) * 0.5 + 0.5) * borderType.shimmerIntensity * 0.6
+                    context.stroke(path, with: .color(colors.2.opacity(highlightAlpha)), style: StrokeStyle(lineWidth: borderWidth * 0.4, lineCap: .butt))
+                    
+                    return // Exit early for open top
+                } else if let topLeading = topLeadingRadius,
+                   let topTrailing = topTrailingRadius,
+                   let bottomLeading = bottomLeadingRadius,
+                   let bottomTrailing = bottomTrailingRadius {
+                    // Create path with uneven corner radii
+                    path = createUnevenRoundedRectPath(
+                        rect: rect,
+                        topLeading: topLeading,
+                        topTrailing: topTrailing,
+                        bottomLeading: bottomLeading,
+                        bottomTrailing: bottomTrailing
+                    )
+                } else {
+                    // Use uniform corner radius
+                    path = Path(roundedRect: rect, cornerRadius: cornerRadius)
+                }
                 
                 // Base border
                 context.stroke(path, with: .color(colors.0), lineWidth: borderWidth)
                 
-                // Rotate coordinate system for shimmer effect
-                context.translateBy(x: size.width / 2, y: size.height / 2)
-                context.rotate(by: .degrees(time * effectiveRotationSpeed * 60))
-                context.translateBy(x: -size.width / 2, y: -size.height / 2)
-                
                 // Calculate shimmer position
-                let shimmerPos = (time * effectiveWaveSpeed * 100).truncatingRemainder(dividingBy: size.width + size.height + 200) - 100
+                let totalSize = size.width + size.height + 200.0
+                let shimmerPos = (time * effectiveWaveSpeed * 100).truncatingRemainder(dividingBy: totalSize) - 100
                 
                 // Draw multiple shimmer bands based on density
                 let density = borderType.density
@@ -146,6 +208,151 @@ struct AnimatedBorderView: View {
                 context.stroke(path, with: .color(colors.2.opacity(highlightAlpha)), lineWidth: borderWidth * 0.4)
             }
         }
+    }
+    
+    // Helper function to create an open U-shaped path (no top edge)
+    private func createOpenTopPath(
+        rect: CGRect,
+        bottomLeading: CGFloat,
+        bottomTrailing: CGFloat
+    ) -> Path {
+        var path = Path()
+        let width = rect.width
+        let height = rect.height
+        
+        // Start at top-left
+        path.move(to: CGPoint(x: 0, y: 0))
+        
+        // Left edge down to bottom-left corner start
+        path.addLine(to: CGPoint(x: 0, y: height - bottomLeading))
+        
+        // Bottom-left corner
+        if bottomLeading > 0 {
+            path.addRelativeArc(
+                center: CGPoint(x: bottomLeading, y: height - bottomLeading),
+                radius: bottomLeading,
+                startAngle: .degrees(180),
+                delta: .degrees(-90)
+            )
+        } else {
+            path.addLine(to: CGPoint(x: 0, y: height))
+        }
+        
+        // Bottom edge
+        path.addLine(to: CGPoint(x: width - bottomTrailing, y: height))
+        
+        // Bottom-right corner
+        if bottomTrailing > 0 {
+            path.addRelativeArc(
+                center: CGPoint(x: width - bottomTrailing, y: height - bottomTrailing),
+                radius: bottomTrailing,
+                startAngle: .degrees(90),
+                delta: .degrees(-90)
+            )
+        } else {
+            path.addLine(to: CGPoint(x: width, y: height))
+        }
+        
+        // Right edge up to top-right
+        path.addLine(to: CGPoint(x: width, y: 0))
+        
+        return path
+    }
+
+    // Helper function to create a path with uneven corner radii
+    private func createUnevenRoundedRectPath(
+        rect: CGRect,
+        topLeading: CGFloat,
+        topTrailing: CGFloat,
+        bottomLeading: CGFloat,
+        bottomTrailing: CGFloat
+    ) -> Path {
+        var path = Path()
+        
+        let width = rect.width
+        let height = rect.height
+        
+        // Start from top-left, accounting for corner radius
+        if topLeading > 0 {
+            path.move(to: CGPoint(x: topLeading, y: 0))
+        } else {
+            path.move(to: CGPoint(x: 0, y: 0))
+        }
+        
+        // Top edge
+        if topTrailing > 0 {
+            path.addLine(to: CGPoint(x: width - topTrailing, y: 0))
+        } else {
+            path.addLine(to: CGPoint(x: width, y: 0))
+        }
+        
+        // Top-right corner (topTrailing)
+        if topTrailing > 0 {
+            path.addArc(
+                center: CGPoint(x: width - topTrailing, y: topTrailing),
+                radius: topTrailing,
+                startAngle: .degrees(-90),
+                endAngle: .degrees(0),
+                clockwise: false
+            )
+        }
+        
+        // Right edge
+        if bottomTrailing > 0 {
+            path.addLine(to: CGPoint(x: width, y: height - bottomTrailing))
+        } else {
+            path.addLine(to: CGPoint(x: width, y: height))
+        }
+        
+        // Bottom-right corner (bottomTrailing)
+        if bottomTrailing > 0 {
+            path.addArc(
+                center: CGPoint(x: width - bottomTrailing, y: height - bottomTrailing),
+                radius: bottomTrailing,
+                startAngle: .degrees(0),
+                endAngle: .degrees(90),
+                clockwise: false
+            )
+        }
+        
+        // Bottom edge
+        if bottomLeading > 0 {
+            path.addLine(to: CGPoint(x: bottomLeading, y: height))
+        } else {
+            path.addLine(to: CGPoint(x: 0, y: height))
+        }
+        
+        // Bottom-left corner (bottomLeading)
+        if bottomLeading > 0 {
+            path.addArc(
+                center: CGPoint(x: bottomLeading, y: height - bottomLeading),
+                radius: bottomLeading,
+                startAngle: .degrees(90),
+                endAngle: .degrees(180),
+                clockwise: false
+            )
+        }
+        
+        // Left edge
+        if topLeading > 0 {
+            path.addLine(to: CGPoint(x: 0, y: topLeading))
+        } else {
+            path.addLine(to: CGPoint(x: 0, y: 0))
+        }
+        
+        // Top-left corner (topLeading)
+        if topLeading > 0 {
+            path.addArc(
+                center: CGPoint(x: topLeading, y: topLeading),
+                radius: topLeading,
+                startAngle: .degrees(180),
+                endAngle: .degrees(270),
+                clockwise: false
+            )
+        }
+        
+        path.closeSubpath()
+        return path
     }
 }
 

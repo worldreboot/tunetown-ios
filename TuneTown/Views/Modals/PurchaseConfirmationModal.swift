@@ -61,16 +61,21 @@ struct PurchaseConfirmationModal: View {
                                         .offset(x: 15, y: -15)
                                     }
                                     
-                                    Image(systemName: "cube.box.fill")
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(width: 180, height: 180)
-                                        .foregroundColor(.brown)
+                                    AsyncImage(url: Bundle.main.url(forResource: "crate-icon", withExtension: "png")) { image in
+                                        image
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fit)
+                                    } placeholder: {
+                                        Image(systemName: "cube.box.fill")
+                                            .resizable()
+                                            .foregroundColor(.brown)
+                                    }
+                                    .frame(width: 180, height: 180)
                                 }
                                 .frame(width: 180, height: 180)
                                 
                                 Text(crate.artistName)
-                                    .font(.custom("MonumentExtended-Regular", size: 24))
+                                    .font(.monumentExtended(size: 24))
                                     .foregroundColor(.white)
                                     .multilineTextAlignment(.center)
                                     .lineLimit(2)
@@ -85,7 +90,7 @@ struct PurchaseConfirmationModal: View {
                             // Quantity Selector
                             VStack(spacing: 12) {
                                 Text("Quantity")
-                                    .font(.custom("MonumentExtended-Regular", size: 16))
+                                    .font(.monumentExtended(size: 16))
                                     .foregroundColor(.white)
                                 
                                 HStack(spacing: 32) {
@@ -117,7 +122,7 @@ struct PurchaseConfirmationModal: View {
                                     // Quantity Text Input
                                     TextField("", text: $quantityText)
                                         .keyboardType(.numberPad)
-                                        .font(.custom("MonumentExtended-Regular", size: 28))
+                                        .font(.monumentExtended(size: 28))
                                         .foregroundColor(.white)
                                         .multilineTextAlignment(.center)
                                         .frame(minWidth: 50)
@@ -159,7 +164,7 @@ struct PurchaseConfirmationModal: View {
                                 }
                                 
                                 Text("Max: \(maxAffordable)")
-                                    .font(.custom("MonumentExtended-Regular", size: 14))
+                                    .font(.monumentExtended(size: 14))
                                     .foregroundColor(.gray)
                             }
                             
@@ -169,7 +174,7 @@ struct PurchaseConfirmationModal: View {
                                     Image(systemName: "exclamationmark.circle")
                                         .foregroundColor(Color(red: 1.0, green: 0.42, blue: 0.42))
                                     Text("You need \(crate.price - currency) more coins")
-                                        .font(.custom("MonumentExtended-Regular", size: 14))
+                                        .font(.monumentExtended(size: 14))
                                         .foregroundColor(Color(red: 1.0, green: 0.42, blue: 0.42))
                                 }
                                 .padding()
@@ -187,7 +192,7 @@ struct PurchaseConfirmationModal: View {
                                     closeModal(reopenShop: viewModel.shouldReopenShopAfterConfirm)
                                 }) {
                                     Text("Cancel")
-                                        .font(.custom("MonumentExtended-Regular", size: 16))
+                                        .font(.monumentExtended(size: 16))
                                         .foregroundColor(.white)
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 14)
@@ -213,11 +218,11 @@ struct PurchaseConfirmationModal: View {
                                                 .progressViewStyle(CircularProgressViewStyle(tint: .white))
                                                 .scaleEffect(0.8)
                                             Text("Processing...")
-                                                .font(.custom("MonumentExtended-Regular", size: 16))
+                                                .font(.monumentExtended(size: 16))
                                         }
                                     } else {
                                         Text("Buy")
-                                            .font(.custom("MonumentExtended-Regular", size: 16))
+                                            .font(.monumentExtended(size: 16))
                                     }
                                 }
                                 .foregroundColor(.white)

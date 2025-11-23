@@ -1,12 +1,14 @@
 import SwiftUI
 import AuthenticationServices
 import Supabase
+import CryptoKit
 
 struct SplashScreen: View {
     @Binding var isAuthenticated: Bool
     @State private var activeSlide = 0
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var currentNonce: String?
     
     struct ScreenData: Identifiable {
         let id = UUID()
@@ -17,7 +19,7 @@ struct SplashScreen: View {
     }
     
     let screens: [ScreenData] = [
-        ScreenData(title: "Welcome to TuneTown", subtitle: "Collect, Trade, and Battle with your favorite music.", imageName: "music.note.list", isInteractive: false),
+        ScreenData(title: "Welcome to Tune64", subtitle: "Collect, Trade, and Battle with your favorite music.", imageName: "music.note.list", isInteractive: false),
         ScreenData(title: "Collect Drops", subtitle: "Open crates to find rare songs and build your collection.", imageName: "cube.box.fill", isInteractive: false),
         ScreenData(title: "Trade with Friends", subtitle: "Complete your collection by trading duplicates with others.", imageName: "arrow.triangle.2.circlepath", isInteractive: false),
         ScreenData(title: "Interactive", subtitle: "Falling cards animation placeholder", imageName: "sparkles", isInteractive: true)
@@ -37,7 +39,7 @@ struct SplashScreen: View {
                         .foregroundColor(.white)
                     
                     Text("tune64")
-                        .font(.custom("MonumentExtended-Regular", size: 32))
+                        .font(.monumentExtended(size: 32))
                         .fontWeight(.bold)
                         .foregroundColor(.white)
                         .tracking(1)
@@ -92,36 +94,16 @@ struct SplashScreen: View {
                 VStack(spacing: 16) {
                     // Apple Sign In
                     SignInWithAppleButton(.signIn) { request in
+                        let nonce = SupabaseManager.client.auth.randomNonce()
+                        currentNonce = nonce
                         request.requestedScopes = [.fullName, .email]
-                        request.nonce = SupabaseManager.client.auth.randomNonce()
+                        request.nonce = sha256(nonce)
                     } onCompletion: { result in
                         handleAppleSignInResult(result)
                     }
                     .signInWithAppleButtonStyle(.whiteOutline)
                     .frame(height: 50)
                     .cornerRadius(30)
-                    
-                    // Google Sign In (Placeholder - requires GoogleSignIn-iOS SDK setup)
-                    Button(action: {
-                        // handleGoogleSignIn()
-                    }) {
-                        HStack {
-                            Text("G")
-                                .fontWeight(.bold)
-                                .foregroundColor(.white)
-                            Text("Sign in with Google")
-                                .fontWeight(.semibold)
-                                .foregroundColor(.white)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.white.opacity(0.2))
-                        .cornerRadius(30)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 30)
-                                .stroke(Color.white.opacity(0.3), lineWidth: 1)
-                        )
-                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 50)
@@ -153,9 +135,9 @@ struct SplashScreen: View {
     }
     
     func handleAppleSignInResult(_ result: Result<ASAuthorization, Error>) {
-        isLoading = true
         switch result {
         case .success(let authResults):
+            isLoading = true
             Task {
                 do {
                     guard let credential = authResults.credential as? ASAuthorizationAppleIDCredential,
@@ -165,7 +147,11 @@ struct SplashScreen: View {
                     }
                     
                     // Sign in with Supabase
-                    let _ = try await SupabaseManager.client.auth.signInWithIdToken(credentials: .init(provider: .apple, idToken: idTokenString))
+                    if let nonce = currentNonce {
+                        let _ = try await SupabaseManager.client.auth.signInWithIdToken(credentials: .init(provider: .apple, idToken: idTokenString, nonce: nonce))
+                    } else {
+                        let _ = try await SupabaseManager.client.auth.signInWithIdToken(credentials: .init(provider: .apple, idToken: idTokenString))
+                    }
                     
                     await MainActor.run {
                         isLoading = false
@@ -179,6 +165,19 @@ struct SplashScreen: View {
                 }
             }
         case .failure(let error):
+            // Handle user cancellation gracefully
+            let nsError = error as NSError
+            if nsError.domain == "com.apple.AuthenticationServices.AuthorizationError" && nsError.code == 1000 {
+                // User canceled - don't show error message
+                isLoading = false
+                return
+            }
+            if nsError.domain == "AKAuthenticationError" && nsError.code == -7026 {
+                // User canceled or dismissed - don't show error message
+                isLoading = false
+                return
+            }
+            // For other errors, show the message
             isLoading = false
             errorMessage = error.localizedDescription
         }
@@ -186,6 +185,12 @@ struct SplashScreen: View {
     
     enum AuthError: Error {
         case missingIdToken
+    }
+    
+    private func sha256(_ input: String) -> String {
+        let inputData = Data(input.utf8)
+        let hashedData = SHA256.hash(data: inputData)
+        return hashedData.compactMap { String(format: "%02x", $0) }.joined()
     }
 }
 

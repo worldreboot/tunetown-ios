@@ -21,7 +21,17 @@ class ProfileService {
     }
     
     func updateAvatar(userId: String, imageData: Data) async throws -> String {
-        let fileName = "\(userId)/\(Date().timeIntervalSince1970)_avatar.jpg"
+        // Get the authenticated user's ID from the session to ensure it matches auth.uid()
+        let session = try await SupabaseManager.client.auth.session
+        let authenticatedUserId = session.user.id.uuidString.lowercased()
+        
+        // Ensure the userId parameter matches the authenticated user
+        guard userId.lowercased() == authenticatedUserId else {
+            throw NSError(domain: "ProfileServiceError", code: -1, userInfo: [NSLocalizedDescriptionKey: "User ID mismatch"])
+        }
+        
+        // Use the authenticated user's ID for the path to match RLS policy
+        let fileName = "\(authenticatedUserId)/\(Date().timeIntervalSince1970)_avatar.jpg"
         
         // Upload to Supabase storage
         try await SupabaseManager.client.storage
@@ -37,7 +47,7 @@ class ProfileService {
         try await SupabaseManager.client
             .from("profiles")
             .update(["avatar_url": publicUrl.absoluteString])
-            .eq("id", value: userId)
+            .eq("id", value: authenticatedUserId)
             .execute()
         
         return publicUrl.absoluteString

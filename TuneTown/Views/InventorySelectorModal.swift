@@ -123,7 +123,7 @@ struct InventorySelectorModal: View {
                         Spacer()
                         VStack(spacing: 8) {
                             Text("no cards found")
-                                .font(.custom("MonumentExtended-Regular", size: 16))
+                                .font(.monumentExtended(size: 16))
                                 .foregroundColor(.white)
                             Text("try adjusting your search or filters")
                                 .font(.system(size: 13))
@@ -164,7 +164,7 @@ struct InventorySelectorModal: View {
                         
                         Button(action: onClose) {
                             Text("done")
-                                .font(.custom("MonumentExtended-Regular", size: 13))
+                                .font(.monumentExtended(size: 13))
                                 .foregroundColor(.black)
                                 .padding(.horizontal, 24)
                                 .padding(.vertical, 12)
@@ -181,7 +181,7 @@ struct InventorySelectorModal: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Text("add cards")
-                        .font(.custom("MonumentExtended-Regular", size: 18))
+                        .font(.monumentExtended(size: 18))
                         .foregroundColor(.white)
                 }
                 

@@ -50,7 +50,7 @@ struct InboxView: View {
                     VStack(spacing: 0) {
                         // Title
                         Text("inbox")
-                            .font(.custom("MonumentExtended-Regular", size: 32))
+                            .font(.monumentExtended(size: 32))
                             .foregroundColor(.white)
                             .tracking(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,7 +73,7 @@ struct InboxView: View {
                                     
                                     if incomingOffers.count > 0 {
                                         Text("\(incomingOffers.count)")
-                                            .font(.custom("MonumentExtended-Regular", size: 12))
+                                            .font(.monumentExtended(size: 12))
                                             .fontWeight(.bold)
                                             .foregroundColor(.white)
                                             .padding(.horizontal, 6)
@@ -116,7 +116,7 @@ struct InboxView: View {
                                     
                                     if outgoingOffers.count > 0 {
                                         Text("\(outgoingOffers.count)")
-                                            .font(.custom("MonumentExtended-Regular", size: 12))
+                                            .font(.monumentExtended(size: 12))
                                             .fontWeight(.bold)
                                             .foregroundColor(.white)
                                             .padding(.horizontal, 6)
@@ -162,7 +162,7 @@ struct InboxView: View {
                                     .padding(.top, 80)
                                 
                                 Text("No offers yet")
-                                    .font(.custom("MonumentExtended-Regular", size: 18))
+                                    .font(.monumentExtended(size: 18))
                                     .foregroundColor(Color(red: 102/255, green: 102/255, blue: 102/255))
                                     .tracking(1)
                                 
@@ -452,7 +452,7 @@ struct InboxView: View {
             
             do {
                 let result: Bool = try await SupabaseManager.client
-                    .rpc("accept_trade_offer", parameters: ["offer_id_in": offer.id])
+                    .rpc("accept_trade_offer", params: ["offer_id_in": AnyCodable(offer.id)])
                     .execute()
                     .value
                 
@@ -482,7 +482,7 @@ struct InboxView: View {
         Task {
             do {
                 let result: Bool = try await SupabaseManager.client
-                    .rpc("decline_trade_offer", parameters: ["offer_id_in": offerId])
+                    .rpc("decline_trade_offer", params: ["offer_id_in": AnyCodable(offerId)])
                     .execute()
                     .value
                 
@@ -503,7 +503,7 @@ struct InboxView: View {
         }
     }
     
-    private func formatNumber(_ number: Int) -> String {
+    static func formatNumber(_ number: Int) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.groupingSeparator = ","
@@ -514,7 +514,7 @@ struct InboxView: View {
         Task {
             do {
                 let result: Bool = try await SupabaseManager.client
-                    .rpc("cancel_trade_offer", parameters: ["offer_id_in": offerId])
+                    .rpc("cancel_trade_offer", params: ["offer_id_in": AnyCodable(offerId)])
                     .execute()
                     .value
                 
@@ -596,11 +596,10 @@ struct OfferCardView: View {
                 }
                 .frame(width: 40, height: 40)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                .background(Color(red: 51/255, green: 51/255, blue: 51/255))
                 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(offer.profiles.username ?? offer.profiles.fullName ?? "unknown")
-                        .font(.custom("MonumentExtended-Regular", size: 16))
+                        .font(.monumentExtended(size: 16))
                         .foregroundColor(.white)
                     
                     Text(getTimeAgo(offer.createdAt))
@@ -624,7 +623,7 @@ struct OfferCardView: View {
             // They're Offering Section
             VStack(alignment: .leading, spacing: 12) {
                 Text("they're offering")
-                    .font(.custom("MonumentExtended-Regular", size: 12))
+                    .font(.monumentExtended(size: 12))
                     .foregroundColor(Color(red: 136/255, green: 136/255, blue: 136/255))
                     .textCase(.uppercase)
                     .tracking(1)
@@ -652,8 +651,8 @@ struct OfferCardView: View {
                             .font(.system(size: 22))
                             .foregroundColor(Color(red: 255/255, green: 215/255, blue: 0/255))
                         
-                        Text("+\(formatNumber(currency))")
-                            .font(.custom("MonumentExtended-Regular", size: 14))
+                        Text("+\(InboxView.formatNumber(currency))")
+                            .font(.monumentExtended(size: 14))
                             .foregroundColor(Color(red: 255/255, green: 215/255, blue: 0/255))
                             .tracking(0.5)
                     }
@@ -685,7 +684,7 @@ struct OfferCardView: View {
             if !offer.requestedItems.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("for your")
-                        .font(.custom("MonumentExtended-Regular", size: 12))
+                        .font(.monumentExtended(size: 12))
                         .foregroundColor(Color(red: 136/255, green: 136/255, blue: 136/255))
                         .textCase(.uppercase)
                         .tracking(1)
@@ -714,7 +713,7 @@ struct OfferCardView: View {
                     // Decline Button
                     Button(action: onDecline) {
                         Text("Decline")
-                            .font(.custom("MonumentExtended-Regular", size: 14))
+                            .font(.monumentExtended(size: 14))
                             .foregroundColor(Color(red: 255/255, green: 68/255, blue: 68/255))
                             .tracking(0.5)
                             .frame(maxWidth: .infinity)
@@ -730,7 +729,7 @@ struct OfferCardView: View {
                     // Accept Button
                     Button(action: onAccept) {
                         Text("Accept")
-                            .font(.custom("MonumentExtended-Regular", size: 14))
+                            .font(.monumentExtended(size: 14))
                             .foregroundColor(.white)
                             .tracking(0.5)
                             .frame(maxWidth: .infinity)
@@ -752,7 +751,7 @@ struct OfferCardView: View {
                     // Cancel Button
                     Button(action: onCancel) {
                         Text("Cancel")
-                            .font(.custom("MonumentExtended-Regular", size: 14))
+                            .font(.monumentExtended(size: 14))
                             .foregroundColor(Color(red: 255/255, green: 165/255, blue: 0/255))
                             .tracking(0.5)
                             .frame(maxWidth: .infinity)
@@ -874,7 +873,7 @@ struct ConfirmTradeModal: View {
                 // Header
                 HStack {
                     Text("Confirm Trade")
-                        .font(.custom("MonumentExtended-Regular", size: 22))
+                        .font(.monumentExtended(size: 22))
                         .foregroundColor(.white)
                         .tracking(1)
                     
@@ -908,7 +907,7 @@ struct ConfirmTradeModal: View {
                                     .foregroundColor(Color(red: 76/255, green: 175/255, blue: 80/255))
                                 
                                 Text("You Will Receive")
-                                    .font(.custom("MonumentExtended-Regular", size: 16))
+                                    .font(.monumentExtended(size: 16))
                                     .foregroundColor(.white)
                                     .tracking(0.5)
                             }
@@ -934,8 +933,8 @@ struct ConfirmTradeModal: View {
                                         .font(.system(size: 24))
                                         .foregroundColor(Color(red: 76/255, green: 175/255, blue: 80/255))
                                     
-                                    Text("+\(formatNumber(currency)) coins")
-                                        .font(.custom("MonumentExtended-Regular", size: 16))
+                                    Text("+\(InboxView.formatNumber(currency)) coins")
+                                        .font(.monumentExtended(size: 16))
                                         .foregroundColor(Color(red: 76/255, green: 175/255, blue: 80/255))
                                         .tracking(0.5)
                                 }
@@ -965,7 +964,7 @@ struct ConfirmTradeModal: View {
                                     .foregroundColor(Color(red: 255/255, green: 107/255, blue: 107/255))
                                 
                                 Text("You Will Give")
-                                    .font(.custom("MonumentExtended-Regular", size: 16))
+                                    .font(.monumentExtended(size: 16))
                                     .foregroundColor(.white)
                                     .tracking(0.5)
                             }
@@ -994,7 +993,7 @@ struct ConfirmTradeModal: View {
                 HStack(spacing: 12) {
                     Button(action: onCancel) {
                         Text("Cancel")
-                            .font(.custom("MonumentExtended-Regular", size: 14))
+                            .font(.monumentExtended(size: 14))
                             .foregroundColor(.white)
                             .tracking(0.5)
                             .frame(maxWidth: .infinity)
@@ -1013,7 +1012,7 @@ struct ConfirmTradeModal: View {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 22))
                                 Text("Accept")
-                                    .font(.custom("MonumentExtended-Regular", size: 14))
+                                    .font(.monumentExtended(size: 14))
                             }
                         }
                         .foregroundColor(.white)

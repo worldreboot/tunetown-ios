@@ -10,7 +10,7 @@ struct TooltipView: View {
         if !isDismissed {
             VStack(spacing: 0) {
                 Text(text)
-                    .font(.custom("MonumentExtended-Regular", size: 14))
+                    .font(.monumentExtended(size: 14))
                     .fontWeight(.semibold)
                     .foregroundColor(color == Color(red: 1.0, green: 0.84, blue: 0.0) ? .black : .white)
                     .padding(.vertical, 12)

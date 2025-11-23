@@ -122,13 +122,15 @@ class CrateService {
         dropCount: Int,
         artistImageUrl: String?
     ) async throws -> GetOrCreateCrateResponse {
-        let params: [String: Any] = [
-            "p_artist_spotify_id": artistSpotifyId,
-            "p_artist_name": artistName,
-            "p_price": price,
-            "p_drop_count": dropCount,
-            "p_artist_image_url": artistImageUrl as Any
+        var params: [String: AnyCodable] = [
+            "p_artist_spotify_id": AnyCodable(artistSpotifyId),
+            "p_artist_name": AnyCodable(artistName),
+            "p_price": AnyCodable(price),
+            "p_drop_count": AnyCodable(dropCount)
         ]
+        if let imageUrl = artistImageUrl {
+            params["p_artist_image_url"] = AnyCodable(imageUrl)
+        }
         
         let response: GetOrCreateCrateResponse = try await SupabaseManager.client
             .rpc("get_or_create_artist_crate", params: params)
@@ -143,11 +145,13 @@ class CrateService {
         quantity: Int,
         artistImageUrl: String?
     ) async throws -> PurchaseCrateResponse {
-        let params: [String: Any] = [
-            "p_crate_id": crateId,
-            "p_quantity": quantity,
-            "p_artist_image_url": artistImageUrl as Any
+        var params: [String: AnyCodable] = [
+            "p_crate_id": AnyCodable(crateId),
+            "p_quantity": AnyCodable(quantity)
         ]
+        if let imageUrl = artistImageUrl {
+            params["p_artist_image_url"] = AnyCodable(imageUrl)
+        }
         
         let response: PurchaseCrateResponse = try await SupabaseManager.client
             .rpc("purchase_artist_crate", params: params)
@@ -158,9 +162,9 @@ class CrateService {
     }
     
     func prepareCrateDrop(purchaseId: Int, crateId: Int) async throws -> PrepareCrateDropResponse {
-        let params: [String: Any] = [
-            "p_purchase_id": purchaseId,
-            "p_crate_id": crateId
+        let params: [String: AnyCodable] = [
+            "p_purchase_id": AnyCodable(purchaseId),
+            "p_crate_id": AnyCodable(crateId)
         ]
         
         let response: PrepareCrateDropResponse = try await SupabaseManager.client
@@ -172,9 +176,9 @@ class CrateService {
     }
     
     func finalizeCrateUnbox(purchaseId: Int, crateId: Int) async throws -> FinalizeCrateUnboxResponse {
-        let params: [String: Any] = [
-            "p_purchase_id": purchaseId,
-            "p_crate_id": crateId
+        // Note: finalize_crate_unbox only takes p_purchase_id, not p_crate_id
+        let params: [String: AnyCodable] = [
+            "p_purchase_id": AnyCodable(purchaseId)
         ]
         
         let response: FinalizeCrateUnboxResponse = try await SupabaseManager.client
@@ -183,6 +187,73 @@ class CrateService {
             .value
         
         return response
+    }
+    
+    func syncDiscography(
+        artistName: String,
+        artistSpotifyId: String?,
+        artistDeezerId: String?,
+        forceRefresh: Bool = false
+    ) async throws {
+        var requestBody: [String: AnyCodable] = [
+            "artistName": AnyCodable(artistName),
+            "cacheKey": AnyCodable(artistSpotifyId ?? artistName),
+            "identifier": AnyCodable(artistSpotifyId ?? artistName),
+            "forceRefresh": AnyCodable(forceRefresh)
+        ]
+        
+        if let deezerId = artistDeezerId {
+             // Convert to Int if possible, as backend might expect number
+            if let intId = Int(deezerId) {
+                requestBody["artistId"] = AnyCodable(intId)
+            } else {
+                requestBody["artistId"] = AnyCodable(deezerId)
+            }
+        }
+        
+        // Supabase Functions invoke wrapper
+        try await SupabaseManager.client.functions.invoke(
+            "discography-cache",
+            options: FunctionInvokeOptions(
+                body: requestBody
+            )
+        )
+    }
+
+    func openLootbox(
+        userId: String,
+        artistId: String,
+        packSize: Int,
+        purchaseId: Int,
+        crateId: Int
+    ) async throws -> OpenLootboxResponse {
+        let params: [String: AnyCodable] = [
+            "p_user_id": AnyCodable(userId),
+            "p_artist_id": AnyCodable(artistId),
+            "p_pack_size": AnyCodable(packSize),
+            "p_purchase_id": AnyCodable(purchaseId),
+            "p_crate_id": AnyCodable(crateId)
+        ]
+        
+        // open_lootbox returns a table, so we get an array and take the first element
+        let response: [OpenLootboxResponse] = try await SupabaseManager.client
+            .rpc("open_lootbox", params: params)
+            .execute()
+            .value
+        
+        guard let firstResult = response.first else {
+            throw NSError(domain: "CrateService", code: -1, userInfo: [NSLocalizedDescriptionKey: "No result returned from open_lootbox"])
+        }
+        
+        // Log decoded response for debugging
+        print("🔍 Decoded response - cards count: \(firstResult.cards?.count ?? 0)")
+        if let cards = firstResult.cards {
+            print("🔍 cards_payload decoded successfully with \(cards.count) items")
+        } else {
+            print("⚠️ cards_payload is nil in decoded response")
+        }
+        
+        return firstResult
     }
 }
 

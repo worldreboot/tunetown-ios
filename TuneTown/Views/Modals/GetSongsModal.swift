@@ -20,7 +20,7 @@ struct GetSongsModal: View {
                     RoundedRectangle(cornerRadius: 3)
                         .fill(Color.gray)
                         .frame(width: 40, height: 5)
-                        .padding(.top, 12)
+                        .padding(.top, 8)
                         .padding(.bottom, 20)
                     
                     // Close Button
@@ -42,7 +42,7 @@ struct GetSongsModal: View {
                     // Header
                     VStack(spacing: 12) {
                         Text("Artist Shop")
-                            .font(.custom("MonumentExtended-Regular", size: 24))
+                            .font(.monumentExtended(size: 24))
                             .foregroundColor(.white)
                         
                         CurrencyDisplay(
@@ -59,7 +59,7 @@ struct GetSongsModal: View {
                             .padding(.leading, 12)
                         
                         TextField("Search for artists...", text: $viewModel.searchQuery)
-                            .font(.custom("MonumentExtended-Regular", size: 16))
+                            .font(.monumentExtended(size: 16))
                             .foregroundColor(.white)
                             .focused($isSearchFocused)
                             .padding(.vertical, 10)
@@ -85,7 +85,7 @@ struct GetSongsModal: View {
                             ProgressView()
                                 .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
                             Text("Searching artists...")
-                                .font(.custom("MonumentExtended-Regular", size: 16))
+                                .font(.monumentExtended(size: 16))
                                 .foregroundColor(.gray)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -96,7 +96,7 @@ struct GetSongsModal: View {
                                 .font(.system(size: 48))
                                 .foregroundColor(.gray)
                             Text(viewModel.searchQuery.count >= 2 ? "No artists found" : "Search for an artist to get started")
-                                .font(.custom("MonumentExtended-Regular", size: 16))
+                                .font(.monumentExtended(size: 16))
                                 .foregroundColor(.gray)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,18 +153,23 @@ struct ArtistCrateCard: View {
                         .offset(x: -8, y: -8)
                     }
                     
-                    Image(systemName: "cube.box.fill")
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 90, height: 90)
-                        .foregroundColor(.brown)
+                    AsyncImage(url: Bundle.main.url(forResource: "crate-icon", withExtension: "png")) { image in
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    } placeholder: {
+                        Image(systemName: "cube.box.fill")
+                            .resizable()
+                            .foregroundColor(.brown)
+                    }
+                    .frame(width: 90, height: 90)
                 }
                 .frame(width: 90, height: 90)
                 
                 // Crate Info
                 VStack(alignment: .leading, spacing: 4) {
                     Text(crate.artistName)
-                        .font(.custom("MonumentExtended-Regular", size: 18))
+                        .font(.monumentExtended(size: 18))
                         .fontWeight(.semibold)
                         .foregroundColor(.white)
                         .lineLimit(2)
@@ -184,26 +189,6 @@ struct ArtistCrateCard: View {
             .cornerRadius(12)
         }
         .buttonStyle(PlainButtonStyle())
-    }
-}
-
-extension View {
-    func cornerRadius(_ radius: CGFloat, corners: UIRectCorner) -> some View {
-        clipShape(RoundedCorner(radius: radius, corners: corners))
-    }
-}
-
-struct RoundedCorner: Shape {
-    var radius: CGFloat = .infinity
-    var corners: UIRectCorner = .allCorners
-
-    func path(in rect: CGRect) -> Path {
-        let path = UIBezierPath(
-            roundedRect: rect,
-            byRoundingCorners: corners,
-            cornerRadii: CGSize(width: radius, height: radius)
-        )
-        return Path(path.cgPath)
     }
 }
 

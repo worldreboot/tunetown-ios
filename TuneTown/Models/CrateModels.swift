@@ -120,7 +120,7 @@ struct CrateDrop: Codable, Identifiable {
 }
 
 // UI Model for Purchased Crates
-struct PurchasedCrate: Identifiable {
+struct PurchasedCrate: Identifiable, Codable {
     let id: String
     let originalPurchaseId: Int?
     let crateId: Int
@@ -185,17 +185,26 @@ struct PurchaseCrateResponse: Codable {
 }
 
 struct PrepareCrateDropResponse: Codable {
-    let success: Bool
+    let success: Bool?
     let error: String?
     
     enum CodingKeys: String, CodingKey {
         case success
         case error
     }
+    
+    // Computed property to determine if the operation was successful
+    var isSuccessful: Bool {
+        if let success = success {
+            return success
+        }
+        // If success field is not present, treat absence of error as success
+        return error == nil
+    }
 }
 
 struct FinalizeCrateUnboxResponse: Codable {
-    let success: Bool
+    let success: Bool?
     let drop: FinalizedDrop?
     let error: String?
     
@@ -203,6 +212,15 @@ struct FinalizeCrateUnboxResponse: Codable {
         case success
         case drop
         case error
+    }
+    
+    // Computed property to determine if the operation was successful
+    var isSuccessful: Bool {
+        if let success = success {
+            return success
+        }
+        // If success field is not present, treat absence of error as success
+        return error == nil
     }
 }
 
@@ -213,6 +231,147 @@ struct FinalizedDrop: Codable {
     enum CodingKeys: String, CodingKey {
         case trackName = "track_name"
         case artistName = "artist_name"
+    }
+}
+
+// MARK: - Open Lootbox Models
+struct OpenLootboxResponse: Codable {
+    let openingId: Int?
+    let craftNumber: Int?
+    let dropTrackId: String?
+    let dropPayload: [String: AnyCodable]?
+    let cards: [AnyCodable]? // Changed from [LootboxCard]? to [AnyCodable]? to avoid strict decoding issues
+    let userDropId: Int?
+    let remainingQuantity: Int?
+    
+    enum CodingKeys: String, CodingKey {
+        case openingId = "opening_id"
+        case craftNumber = "craft_number"
+        case dropTrackId = "drop_track_id"
+        case dropPayload = "drop_payload"
+        case cards = "cards"  // RETURNS TABLE defines column as 'cards', not 'cards_payload'
+        case userDropId = "user_drop_id"
+        case remainingQuantity = "remaining_quantity"
+    }
+    
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        
+        // Debug: Log all available keys
+        let allKeys = container.allKeys
+        let keyNames = allKeys.map { $0.stringValue }.joined(separator: ", ")
+        print("🔍 Available keys in response: \(keyNames)")
+        
+        openingId = try? container.decode(Int.self, forKey: .openingId)
+        craftNumber = try? container.decode(Int.self, forKey: .craftNumber)
+        dropTrackId = try? container.decode(String.self, forKey: .dropTrackId)
+        dropPayload = try? container.decode([String: AnyCodable].self, forKey: .dropPayload)
+        userDropId = try? container.decode(Int.self, forKey: .userDropId)
+        remainingQuantity = try? container.decode(Int.self, forKey: .remainingQuantity)
+        
+        // Custom decoding for cards to handle JSONB array
+        // RETURNS TABLE defines column as 'cards', PostgreSQL uses that name in result
+        if container.contains(.cards) {
+            print("🔍 Found 'cards' key in container")
+            do {
+                cards = try container.decode([AnyCodable].self, forKey: .cards)
+                print("✅ Successfully decoded cards with \(cards?.count ?? 0) items")
+            } catch {
+                print("⚠️ Failed to decode cards as [AnyCodable]: \(error)")
+                print("⚠️ Error details: \(error.localizedDescription)")
+                // Try as optional to see if it's NULL or a different type
+                if let rawValue = try? container.decodeIfPresent(AnyCodable.self, forKey: .cards) {
+                    if rawValue.value is NSNull {
+                        print("⚠️ cards is NULL in response - function may have failed to build cards_payload")
+                        cards = nil
+                    } else {
+                        print("🔍 Raw cards value type: \(type(of: rawValue.value))")
+                        if let arrayValue = rawValue.value as? [Any] {
+                            print("🔍 Converting raw array to AnyCodable array...")
+                            cards = arrayValue.map { AnyCodable($0) }
+                            print("✅ Converted cards with \(cards?.count ?? 0) items")
+                        } else {
+                            print("⚠️ cards is not an array, it's: \(type(of: rawValue.value))")
+                            cards = nil
+                        }
+                    }
+                } else {
+                    cards = nil
+                }
+            }
+        } else {
+            let keyNames = allKeys.map { $0.stringValue }.joined(separator: ", ")
+            print("⚠️ 'cards' key not found in container. Available keys: \(keyNames)")
+            print("⚠️ The database function's cards column is missing from the response.")
+            print("⚠️ This suggests cards_payload variable in the function may be NULL or not set.")
+            print("⚠️ Check the function logic that builds cards_payload.")
+            cards = nil
+        }
+    }
+}
+
+struct LootboxCard: Codable, Identifiable {
+    let trackId: String
+    let title: String
+    let rank: Double?
+    let duration: Int?
+    let albumId: String?
+    let albumTitle: String?
+    let previewUrl: String?
+    let coverUrl: String?
+    let backgroundColor: String?
+    let borderColor: String?
+    let isDrop: Bool?
+    let craftNumber: Int?
+    
+    var id: String { trackId }
+    
+    enum CodingKeys: String, CodingKey {
+        case trackId = "track_id"
+        case title
+        case rank
+        case duration
+        case albumId = "album_id"
+        case albumTitle = "album_title"
+        case previewUrl = "preview_url"
+        case coverUrl = "cover_url"
+        case backgroundColor = "background_color"
+        case borderColor = "border_color"
+        case isDrop = "is_drop"
+        case craftNumber = "craft_number"
+    }
+    
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        
+        // Handle trackId (String or Int)
+        if let idInt = try? container.decode(Int.self, forKey: .trackId) {
+            trackId = String(idInt)
+        } else {
+            trackId = try container.decode(String.self, forKey: .trackId)
+        }
+        
+        // Handle title
+        title = try container.decode(String.self, forKey: .title)
+        
+        // Handle optional fields
+        rank = try? container.decode(Double.self, forKey: .rank)
+        duration = try? container.decode(Int.self, forKey: .duration)
+        
+        // Handle albumId (String or Int)
+        if let albumIdInt = try? container.decode(Int.self, forKey: .albumId) {
+            albumId = String(albumIdInt)
+        } else {
+            albumId = try? container.decode(String.self, forKey: .albumId)
+        }
+        
+        albumTitle = try? container.decode(String.self, forKey: .albumTitle)
+        previewUrl = try? container.decode(String.self, forKey: .previewUrl)
+        coverUrl = try? container.decode(String.self, forKey: .coverUrl)
+        backgroundColor = try? container.decode(String.self, forKey: .backgroundColor)
+        borderColor = try? container.decode(String.self, forKey: .borderColor)
+        isDrop = try? container.decode(Bool.self, forKey: .isDrop)
+        craftNumber = try? container.decode(Int.self, forKey: .craftNumber)
     }
 }
 

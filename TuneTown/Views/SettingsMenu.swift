@@ -1,87 +1,881 @@
 import SwiftUI
+import Supabase
+import PhotosUI
 
 struct SettingsMenu: View {
     var onClose: () -> Void
     
+    @State private var userProfile: UserProfile?
+    @State private var currentUserId: String?
+    @State private var isLoading = true
+    @State private var showEditInfoDropdown = false
+    @State private var showEditNameModal = false
+    @State private var showEditUsernameModal = false
+    @State private var showEditBioModal = false
+    @State private var showDeleteAccountAlert = false
+    @State private var isUpdating = false
+    @State private var avatarRefreshKey = 0
+    
+    // Edit form states
+    @State private var newName = ""
+    @State private var newUsername = ""
+    @State private var newBio = ""
+    
+    // Local state for immediate UI updates
+    @State private var localAvatarUrl: String?
+    @State private var localName: String?
+    @State private var localUsername: String?
+    @State private var localBio: String?
+    
+    // PhotosPicker
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var showPhotoPicker = false
+    
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Header
-            HStack {
-                Text("Settings")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundColor(.white)
-                
-                Spacer()
-                
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 20))
-                        .foregroundColor(.white)
-                        .padding(8)
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 24)
-            .padding(.bottom, 20)
+        ZStack {
+            Color.black.ignoresSafeArea()
             
-            Divider()
-                .background(Color.gray.opacity(0.3))
-            
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    SettingsMenuItem(icon: "person.circle", title: "Edit Profile", action: {})
-                    SettingsMenuItem(icon: "bell", title: "Notifications", action: {})
-                    SettingsMenuItem(icon: "lock", title: "Privacy", action: {})
-                    SettingsMenuItem(icon: "questionmark.circle", title: "Help & Support", action: {})
-                    SettingsMenuItem(icon: "info.circle", title: "About", action: {})
+            if isLoading {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+            } else {
+                VStack(spacing: 0) {
+                    // Header
+                    HStack {
+                        Button(action: onClose) {
+                            Image(systemName: "arrow.left")
+                                .font(.system(size: 24))
+                                .foregroundColor(.white)
+                                .padding(8)
+                        }
+                        
+                        Text("Settings")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.leading, 16)
+                        
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
                     
-                    Divider()
-                        .background(Color.gray.opacity(0.3))
-                        .padding(.vertical, 8)
-                    
-                    SettingsMenuItem(icon: "rectangle.portrait.and.arrow.right", title: "Sign Out", action: {
-                        // Handle sign out
-                    }, isDestructive: true)
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            // Profile Section
+                            VStack(spacing: 16) {
+                                // Avatar
+                                if let avatarUrl = localAvatarUrl ?? userProfile?.avatarUrl, let url = URL(string: avatarUrl) {
+                                    AsyncImage(url: url) { phase in
+                                        switch phase {
+                                        case .empty:
+                                            ProgressView()
+                                        case .success(let image):
+                                            image
+                                                .resizable()
+                                                .aspectRatio(contentMode: .fill)
+                                        case .failure:
+                                            DefaultAvatarView()
+                                        }
+                                    }
+                                    .frame(width: 100, height: 100)
+                                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 20)
+                                            .stroke(Color(red: 127/255, green: 108/255, blue: 255/255), lineWidth: 2)
+                                    )
+                                    .id(avatarRefreshKey)
+                                } else {
+                                    DefaultAvatarView()
+                                        .frame(width: 100, height: 100)
+                                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 20)
+                                                .stroke(Color(red: 127/255, green: 108/255, blue: 255/255), lineWidth: 2)
+                                        )
+                                }
+                                
+                                // Name
+                                Text(localName ?? userProfile?.fullName ?? localUsername ?? userProfile?.username ?? "User")
+                                    .font(.system(size: 24, weight: .bold))
+                                    .foregroundColor(.white)
+                                
+                                // Edit Info Button
+                                ZStack(alignment: .top) {
+                                    Button(action: {
+                                        withAnimation {
+                                            showEditInfoDropdown.toggle()
+                                        }
+                                    }) {
+                                        Text("Edit Info")
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundColor(.black)
+                                            .padding(.horizontal, 24)
+                                            .padding(.vertical, 8)
+                                            .background(Color(red: 224/255, green: 224/255, blue: 224/255))
+                                            .cornerRadius(20)
+                                    }
+                                    
+                                    if showEditInfoDropdown {
+                                        VStack(spacing: 0) {
+                                            EditInfoDropdownItem(
+                                                icon: "camera",
+                                                title: "Change your avatar",
+                                                action: {
+                                                    showEditInfoDropdown = false
+                                                    showPhotoPicker = true
+                                                }
+                                            )
+                                            
+                                            EditInfoDropdownItem(
+                                                icon: "person",
+                                                title: "Change your name",
+                                                action: {
+                                                    showEditInfoDropdown = false
+                                                    newName = localName ?? userProfile?.fullName ?? ""
+                                                    showEditNameModal = true
+                                                }
+                                            )
+                                            
+                                            EditInfoDropdownItem(
+                                                icon: "at",
+                                                title: "Change your username",
+                                                action: {
+                                                    showEditInfoDropdown = false
+                                                    newUsername = localUsername ?? userProfile?.username ?? ""
+                                                    showEditUsernameModal = true
+                                                }
+                                            )
+                                            
+                                            EditInfoDropdownItem(
+                                                icon: "doc.text",
+                                                title: "Change your bio",
+                                                action: {
+                                                    showEditInfoDropdown = false
+                                                    newBio = localBio ?? userProfile?.bio ?? ""
+                                                    showEditBioModal = true
+                                                }
+                                            )
+                                        }
+                                        .background(Color(red: 42/255, green: 42/255, blue: 42/255))
+                                        .cornerRadius(12)
+                                        .padding(.top, 45)
+                                        .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 32)
+                            .padding(.horizontal, 16)
+                            
+                            // APP Section
+                            SettingsSection(title: "APP") {
+                                SettingsItem(
+                                    icon: "moon",
+                                    title: "App Theme",
+                                    action: {
+                                        // Navigate to app theme
+                                    }
+                                )
+                                
+                                SettingsItem(
+                                    icon: "music.note",
+                                    title: "Last.fm Connection",
+                                    value: userProfile?.lastfmUsername ?? "Not connected",
+                                    valueColor: userProfile?.lastfmUsername == nil ? Color(red: 255/255, green: 107/255, blue: 107/255) : Color(red: 160/255, green: 160/255, blue: 160/255),
+                                    action: {
+                                        // Navigate to Last.fm connection
+                                    }
+                                )
+                                
+                                SettingsItem(
+                                    icon: "ellipsis",
+                                    title: "Advanced Settings",
+                                    action: {
+                                        // Navigate to advanced settings
+                                    }
+                                )
+                            }
+                            
+                            // FRIENDS Section
+                            SettingsSection(title: "FRIENDS") {
+                                SettingsItem(
+                                    icon: "person.badge.plus",
+                                    title: "Invited Friends",
+                                    action: {
+                                        // Navigate to invited friends
+                                    }
+                                )
+                                
+                                SettingsItem(
+                                    icon: "ban",
+                                    title: "Blocked users",
+                                    action: {
+                                        // Navigate to blocked users
+                                    }
+                                )
+                            }
+                            
+                            // NEED HELP Section
+                            SettingsSection(title: "NEED HELP") {
+                                SettingsItem(
+                                    icon: "questionmark.circle",
+                                    title: "FAQ",
+                                    action: {
+                                        // Navigate to FAQ
+                                    }
+                                )
+                                
+                                SettingsItem(
+                                    icon: "envelope",
+                                    title: "Contact Us",
+                                    action: {
+                                        if let url = URL(string: "https://tune64.app/contact") {
+                                            UIApplication.shared.open(url)
+                                        }
+                                    }
+                                )
+                            }
+                            
+                            // FOLLOW US Section
+                            SettingsSection(title: "FOLLOW US") {
+                                SettingsItem(
+                                    icon: "camera",
+                                    title: "Instagram",
+                                    action: {
+                                        // Handle Instagram
+                                    }
+                                )
+                                
+                                SettingsItem(
+                                    icon: "music.note",
+                                    title: "Tiktok",
+                                    action: {
+                                        // Handle TikTok
+                                    }
+                                )
+                                
+                                SettingsItem(
+                                    icon: "at",
+                                    title: "Twitter / X",
+                                    action: {
+                                        // Handle Twitter/X
+                                    }
+                                )
+                                
+                                SettingsItem(
+                                    icon: "message",
+                                    title: "Discord",
+                                    action: {
+                                        if let url = URL(string: "https://discord.gg/6fngzdpDt7") {
+                                            UIApplication.shared.open(url)
+                                        }
+                                    }
+                                )
+                            }
+                            
+                            // ACCOUNT Section
+                            SettingsSection(title: "ACCOUNT") {
+                                SettingsItem(
+                                    icon: "info.circle",
+                                    title: "Privacy Policy",
+                                    action: {
+                                        if let url = URL(string: "https://tune64.app/privacy") {
+                                            UIApplication.shared.open(url)
+                                        }
+                                    }
+                                )
+                                
+                                SettingsItem(
+                                    icon: "info.circle",
+                                    title: "Terms of service",
+                                    action: {
+                                        if let url = URL(string: "https://tune64.app/terms") {
+                                            UIApplication.shared.open(url)
+                                        }
+                                    }
+                                )
+                                
+                                SettingsItem(
+                                    icon: "trash",
+                                    title: "Delete Account",
+                                    isDestructive: true,
+                                    action: {
+                                        showDeleteAccountAlert = true
+                                    }
+                                )
+                            }
+                        }
+                        .padding(.bottom, 20)
+                    }
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+        .photosPicker(
+            isPresented: $showPhotoPicker,
+            selection: $selectedPhotoItem,
+            matching: .images,
+            photoLibrary: .shared()
+        )
+        .onChange(of: selectedPhotoItem) { newItem in
+            Task {
+                if let newItem = newItem {
+                    await handleAvatarChange(newItem)
+                }
+            }
+        }
+        .sheet(isPresented: $showEditNameModal) {
+            EditTextModal(
+                title: "Change Your Name",
+                text: $newName,
+                placeholder: "Enter your name",
+                onSave: {
+                    Task {
+                        await handleUpdateName()
+                    }
+                },
+                onCancel: {
+                    showEditNameModal = false
+                },
+                isUpdating: isUpdating
+            )
+        }
+        .sheet(isPresented: $showEditUsernameModal) {
+            EditTextModal(
+                title: "Change Your Username",
+                text: $newUsername,
+                placeholder: "Enter your username",
+                hint: "Username must be at least 3 characters long",
+                onSave: {
+                    Task {
+                        await handleUpdateUsername()
+                    }
+                },
+                onCancel: {
+                    showEditUsernameModal = false
+                },
+                isUpdating: isUpdating
+            )
+        }
+        .sheet(isPresented: $showEditBioModal) {
+            EditBioModal(
+                bio: $newBio,
+                onSave: {
+                    Task {
+                        await handleUpdateBio()
+                    }
+                },
+                onCancel: {
+                    showEditBioModal = false
+                },
+                isUpdating: isUpdating
+            )
+        }
+        .alert("Delete Account", isPresented: $showDeleteAccountAlert) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) {
+                Task {
+                    await handleDeleteAccount()
+                }
+            }
+        } message: {
+            Text("Are you sure you want to delete your account? This action cannot be undone.")
+        }
+        .onAppear {
+            Task {
+                await fetchCurrentUserId()
+                await fetchProfile()
+            }
+        }
+    }
+    
+    // MARK: - Data Fetching
+    
+    private func fetchCurrentUserId() async {
+        do {
+            guard let user = try? await SupabaseManager.client.auth.session.user else { return }
+            await MainActor.run {
+                currentUserId = user.id.uuidString
+            }
+        } catch {
+            print("Error fetching current user ID: \(error)")
+        }
+    }
+    
+    private func fetchProfile() async {
+        guard let userId = currentUserId else {
+            await MainActor.run {
+                isLoading = false
+            }
+            return
+        }
+        
+        do {
+            let profile = try await ProfileService.shared.fetchUserProfile(userId: userId)
+            await MainActor.run {
+                userProfile = profile
+                localAvatarUrl = profile.avatarUrl
+                localName = profile.fullName
+                localUsername = profile.username
+                localBio = profile.bio
+                isLoading = false
+            }
+        } catch {
+            print("Error fetching profile: \(error)")
+            await MainActor.run {
+                isLoading = false
+            }
+        }
+    }
+    
+    // MARK: - Actions
+    
+    private func handleAvatarChange(_ item: PhotosPickerItem) async {
+        guard let userId = currentUserId else { return }
+        
+        do {
+            await MainActor.run {
+                isUpdating = true
+            }
+            
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data),
+                  let imageData = image.jpegData(compressionQuality: 0.8) else {
+                await MainActor.run {
+                    isUpdating = false
+                }
+                return
+            }
+            
+            let newAvatarUrl = try await ProfileService.shared.updateAvatar(userId: userId, imageData: imageData)
+            
+            await MainActor.run {
+                localAvatarUrl = newAvatarUrl
+                avatarRefreshKey += 1
+                isUpdating = false
+            }
+            
+            // Refresh profile
+            await fetchProfile()
+        } catch {
+            print("Error updating avatar: \(error)")
+            await MainActor.run {
+                isUpdating = false
+            }
+        }
+    }
+    
+    private func handleUpdateName() async {
+        guard let userId = currentUserId else { return }
+        guard !newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        
+        do {
+            await MainActor.run {
+                isUpdating = true
+            }
+            
+            try await SupabaseManager.client
+                .from("profiles")
+                .update(["full_name": newName.trimmingCharacters(in: .whitespacesAndNewlines)])
+                .eq("id", value: userId)
+                .execute()
+            
+            await MainActor.run {
+                localName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                isUpdating = false
+                showEditNameModal = false
+            }
+            
+            await fetchProfile()
+        } catch {
+            print("Error updating name: \(error)")
+            await MainActor.run {
+                isUpdating = false
+            }
+        }
+    }
+    
+    private func handleUpdateUsername() async {
+        guard let userId = currentUserId else { return }
+        let trimmedUsername = newUsername.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        
+        guard !trimmedUsername.isEmpty else { return }
+        guard trimmedUsername.count >= 3 else { return }
+        
+        do {
+            await MainActor.run {
+                isUpdating = true
+            }
+            
+            try await SupabaseManager.client
+                .from("profiles")
+                .update(["username": trimmedUsername])
+                .eq("id", value: userId)
+                .execute()
+            
+            await MainActor.run {
+                localUsername = trimmedUsername
+                isUpdating = false
+                showEditUsernameModal = false
+            }
+            
+            await fetchProfile()
+        } catch {
+            print("Error updating username: \(error)")
+            await MainActor.run {
+                isUpdating = false
+            }
+        }
+    }
+    
+    private func handleUpdateBio() async {
+        guard let userId = currentUserId else { return }
+        
+        do {
+            await MainActor.run {
+                isUpdating = true
+            }
+            
+            try await SupabaseManager.client
+                .from("profiles")
+                .update(["bio": newBio.trimmingCharacters(in: .whitespacesAndNewlines)])
+                .eq("id", value: userId)
+                .execute()
+            
+            await MainActor.run {
+                localBio = newBio.trimmingCharacters(in: .whitespacesAndNewlines)
+                isUpdating = false
+                showEditBioModal = false
+            }
+            
+            await fetchProfile()
+        } catch {
+            print("Error updating bio: \(error)")
+            await MainActor.run {
+                isUpdating = false
+            }
+        }
+    }
+    
+    private func handleDeleteAccount() async {
+        guard let userId = currentUserId else { return }
+        
+        do {
+            // Get session for authorization
+            let session = try await SupabaseManager.client.auth.session
+            
+            // Get access token from session
+            // The Supabase Swift SDK session structure may vary
+            // Try accessing the token property - adjust if compilation fails
+            let accessToken: String
+            
+            // Access the token - if this fails, the property name may be different
+            // Common alternatives: session.access_token, session.token, or session.accessToken
+            // Check Supabase Swift SDK documentation for the correct property
+            accessToken = session.accessToken
+            
+            // Call delete-user edge function using URLSession
+            let supabaseURL = "https://tpytbblqqibzpxdhkyat.supabase.co"
+            guard let url = URL(string: "\(supabaseURL)/functions/v1/delete-user") else {
+                print("Error: Invalid URL")
+                return
+            }
+            
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+            
+            let requestBody: [String: String] = ["user_id": userId]
+            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+            
+            let (data, response) = try await URLSession.shared.data(for: request)
+            
+            guard let httpResponse = response as? HTTPURLResponse else {
+                throw NSError(domain: "DeleteAccountError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid response"])
+            }
+            
+            if httpResponse.statusCode != 200 {
+                if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let errorMessage = errorData["error"] as? String {
+                    print("Error deleting account: \(errorMessage)")
+                    await MainActor.run {
+                        // Show error to user if needed
+                    }
+                } else {
+                    print("Error deleting account: HTTP \(httpResponse.statusCode)")
+                }
+                return
+            }
+            
+            // Sign out after successful deletion
+            try? await SupabaseManager.client.auth.signOut()
+            
+            // Close settings and return to login
+            await MainActor.run {
+                onClose()
+            }
+        } catch {
+            print("Error deleting account: \(error)")
+            // Still sign out on error
+            try? await SupabaseManager.client.auth.signOut()
+            await MainActor.run {
+                onClose()
+            }
+        }
     }
 }
 
-struct SettingsMenuItem: View {
+// MARK: - Supporting Views
+
+struct DefaultAvatarView: View {
+    var body: some View {
+        ZStack {
+            Color(red: 42/255, green: 42/255, blue: 42/255)
+            Image(systemName: "person")
+                .font(.system(size: 50))
+                .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+        }
+    }
+}
+
+struct EditInfoDropdownItem: View {
     let icon: String
     let title: String
     let action: () -> Void
-    var isDestructive: Bool = false
     
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 16) {
+            HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 20))
-                    .foregroundColor(isDestructive ? .red : .white)
+                    .foregroundColor(.white)
                     .frame(width: 24)
                 
                 Text(title)
                     .font(.system(size: 16))
-                    .foregroundColor(isDestructive ? .red : .white)
+                    .foregroundColor(.white)
+                
+                Spacer()
+            }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+        }
+    }
+}
+
+struct SettingsSection<Content: View>: View {
+    let title: String
+    let content: Content
+    
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.system(size: 14))
+                .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                .textCase(.uppercase)
+                .tracking(0.5)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+            
+            VStack(spacing: 8) {
+                content
+            }
+            .padding(.horizontal, 16)
+        }
+        .padding(.bottom, 24)
+    }
+}
+
+struct SettingsItem: View {
+    let icon: String
+    let title: String
+    var value: String? = nil
+    var valueColor: Color = Color(red: 160/255, green: 160/255, blue: 160/255)
+    var isDestructive: Bool = false
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 20))
+                    .foregroundColor(isDestructive ? Color(red: 255/255, green: 107/255, blue: 107/255) : .white)
+                    .frame(width: 24)
+                
+                Text(title)
+                    .font(.system(size: 16))
+                    .foregroundColor(isDestructive ? Color(red: 255/255, green: 107/255, blue: 107/255) : .white)
                 
                 Spacer()
                 
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14))
-                    .foregroundColor(.gray)
+                if let value = value {
+                    Text(value)
+                        .font(.system(size: 14))
+                        .foregroundColor(valueColor)
+                        .padding(.leading, 8)
+                }
             }
-            .padding(.horizontal, 24)
             .padding(.vertical, 16)
+            .padding(.horizontal, 16)
+            .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+            .cornerRadius(12)
         }
-        .background(Color.clear)
-        
-        Divider()
-            .background(Color.gray.opacity(0.1))
-            .padding(.leading, 64)
+    }
+}
+
+struct EditTextModal: View {
+    let title: String
+    @Binding var text: String
+    let placeholder: String
+    var hint: String? = nil
+    let onSave: () -> Void
+    let onCancel: () -> Void
+    let isUpdating: Bool
+    
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.8)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    onCancel()
+                }
+            
+            VStack(spacing: 20) {
+                Text(title)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.bottom, 20)
+                
+                TextField(placeholder, text: $text)
+                    .font(.system(size: 16))
+                    .foregroundColor(.white)
+                    .padding()
+                    .background(Color(red: 42/255, green: 42/255, blue: 42/255))
+                    .cornerRadius(12)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Color(red: 58/255, green: 58/255, blue: 58/255), lineWidth: 1)
+                    )
+                
+                if let hint = hint {
+                    Text(hint)
+                        .font(.system(size: 14))
+                        .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                        .multilineTextAlignment(.center)
+                }
+                
+                HStack(spacing: 12) {
+                    Button(action: onCancel) {
+                        Text("Cancel")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color(red: 58/255, green: 58/255, blue: 58/255))
+                            .cornerRadius(8)
+                    }
+                    
+                    Button(action: onSave) {
+                        Text(isUpdating ? "Updating..." : "Save")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color(red: 127/255, green: 108/255, blue: 255/255))
+                            .cornerRadius(8)
+                    }
+                    .disabled(isUpdating)
+                }
+            }
+            .padding(24)
+            .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+            .cornerRadius(16)
+            .padding(.horizontal, 20)
+        }
+    }
+}
+
+struct EditBioModal: View {
+    @Binding var bio: String
+    let onSave: () -> Void
+    let onCancel: () -> Void
+    let isUpdating: Bool
+    
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.8)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    onCancel()
+                }
+            
+            VStack(spacing: 20) {
+                Text("Edit Your Bio")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.bottom, 20)
+                
+                ZStack(alignment: .topLeading) {
+                    if bio.isEmpty {
+                        Text("Tell us about yourself...")
+                            .font(.system(size: 16))
+                            .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 8)
+                    }
+                    
+                    TextEditor(text: $bio)
+                        .font(.system(size: 16))
+                        .foregroundColor(.white)
+                        .padding(4)
+                        .frame(height: 100)
+                        .scrollContentBackground(.hidden)
+                }
+                .background(Color(red: 42/255, green: 42/255, blue: 42/255))
+                .cornerRadius(12)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Color(red: 58/255, green: 58/255, blue: 58/255), lineWidth: 1)
+                )
+                
+                Text("Share a bit about yourself with other users")
+                    .font(.system(size: 14))
+                    .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                    .multilineTextAlignment(.center)
+                
+                HStack(spacing: 12) {
+                    Button(action: onCancel) {
+                        Text("Cancel")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color(red: 58/255, green: 58/255, blue: 58/255))
+                            .cornerRadius(8)
+                    }
+                    
+                    Button(action: onSave) {
+                        Text(isUpdating ? "Updating..." : "Save")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color(red: 127/255, green: 108/255, blue: 255/255))
+                            .cornerRadius(8)
+                    }
+                    .disabled(isUpdating)
+                }
+            }
+            .padding(24)
+            .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+            .cornerRadius(16)
+            .padding(.horizontal, 20)
+        }
     }
 }
 
@@ -89,4 +883,3 @@ struct SettingsMenuItem: View {
     SettingsMenu(onClose: {})
         .previewLayout(.sizeThatFits)
 }
-

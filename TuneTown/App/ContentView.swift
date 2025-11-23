@@ -58,7 +58,11 @@ struct ContentView: View {
                         case 3:
                             InboxView()
                         case 4:
-                            ProfileView()
+                            ProfileView(onSettingsPress: {
+                                withAnimation(.easeOut(duration: 0.25)) {
+                                    isSettingsMenuVisible = true
+                                }
+                            })
                         default:
                             HomeView(onSettingsPress: {
                                 withAnimation(.easeOut(duration: 0.25)) {

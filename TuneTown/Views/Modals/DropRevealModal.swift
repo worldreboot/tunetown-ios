@@ -115,20 +115,20 @@ struct DropRevealModal: View {
         drop: Drop(
             id: 1,
             userId: "test",
-            spotifyTrackId: nil,
+            spotifyTrackId: nil as String?,
             trackName: "Test Track",
             artistName: "Test Artist",
             albumName: "Test Album",
-            imageUrl: nil,
-            spotifyPopularity: nil,
+            imageUrl: nil as String?,
+            spotifyPopularity: nil as Int?,
             rarityTier: "common",
-            sourceData: nil,
+            sourceData: nil as [String: AnyCodable]?,
             droppedAt: "",
             isOpened: true
         ),
         isVisible: .constant(true),
         onClose: {},
-        onNextDrop: nil,
+        onNextDrop: nil as (() -> Void)?,
         hasNextDrop: false
     )
 }

@@ -80,7 +80,7 @@ struct ArtistDiscographyView: View {
                             }
                             
                             Text(data.artistDisplayName)
-                                .font(.custom("MonumentExtended-Regular", size: 28))
+                                .font(.monumentExtended(size: 28))
                                 .foregroundColor(.white)
                                 .multilineTextAlignment(.center)
                             
@@ -111,7 +111,8 @@ struct ArtistDiscographyView: View {
                                 )
                             }
                             
-                            if let totalTracks = data.totalTrackCount, totalTracks > 0 {
+                            if data.totalTrackCount > 0 {
+                                let totalTracks = data.totalTrackCount
                                 Text("\(data.ownedCount) / \(totalTracks) tracks")
                                     .font(.system(size: 14))
                                     .foregroundColor(.gray)
@@ -582,8 +583,6 @@ private func getLevelFromXP(_ xp: Int) -> Int {
     }
     return level
 }
-
-private struct AnyCodable: Codable {}
 
 #Preview {
     NavigationView {

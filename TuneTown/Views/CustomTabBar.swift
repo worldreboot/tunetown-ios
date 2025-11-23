@@ -24,61 +24,63 @@ struct CustomTabBar: View {
         GeometryReader { geometry in
             let safeAreaBottom = geometry.safeAreaInsets.bottom
             
-            HStack(spacing: 0) {
-                ForEach(0..<tabs.count, id: \.self) { index in
-                    Button(action: {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            selectedTab = index
-                            triggerTabAnimation(for: index)
-                        }
-                    }) {
-                        ZStack {
-                            // Animated background
-                            RoundedRectangle(cornerRadius: 16)
-                                .fill(Color.white.opacity(tabAnimations[index] ?? 0))
-                                .frame(width: 40, height: 40)
-                            
-                            VStack(spacing: 4) {
-                                ZStack {
-                                    Image(systemName: selectedTab == index ? tabs[index].activeIcon : tabs[index].icon)
-                                        .font(.system(size: 24))
-                                        .foregroundColor(selectedTab == index ? .white : Color(red: 68/255, green: 68/255, blue: 68/255))
-                                    
-                                    // Notification badge for inbox
-                                    if index == 3 && incomingOffersCount > 0 {
-                                        VStack {
-                                            HStack {
+            VStack(spacing: 0) {
+                Spacer()
+                HStack(spacing: 0) {
+                    ForEach(0..<tabs.count, id: \.self) { index in
+                        Button(action: {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                selectedTab = index
+                                triggerTabAnimation(for: index)
+                            }
+                        }) {
+                            ZStack {
+                                // Animated background
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(Color.white.opacity(tabAnimations[index] ?? 0))
+                                    .frame(width: 35, height: 35)
+                                
+                                VStack(spacing: 2) {
+                                    ZStack {
+                                        Image(systemName: selectedTab == index ? tabs[index].activeIcon : tabs[index].icon)
+                                            .font(.system(size: 22))
+                                            .foregroundColor(selectedTab == index ? .white : Color(red: 68/255, green: 68/255, blue: 68/255))
+                                        
+                                        // Notification badge for inbox
+                                        if index == 3 && incomingOffersCount > 0 {
+                                            VStack {
+                                                HStack {
+                                                    Spacer()
+                                                    Text(incomingOffersCount > 99 ? "99+" : "\(incomingOffersCount)")
+                                                        .font(.system(size: 10, weight: .bold))
+                                                        .foregroundColor(.white)
+                                                        .padding(.horizontal, 6)
+                                                        .padding(.vertical, 2)
+                                                        .background(Color(red: 1.0, green: 0.27, blue: 0.27))
+                                                        .clipShape(Capsule())
+                                                        .overlay(
+                                                            Capsule()
+                                                                .stroke(Color.black, lineWidth: 2)
+                                                        )
+                                                }
                                                 Spacer()
-                                                Text(incomingOffersCount > 99 ? "99+" : "\(incomingOffersCount)")
-                                                    .font(.system(size: 10, weight: .bold))
-                                                    .foregroundColor(.white)
-                                                    .padding(.horizontal, 6)
-                                                    .padding(.vertical, 2)
-                                                    .background(Color(red: 1.0, green: 0.27, blue: 0.27))
-                                                    .clipShape(Capsule())
-                                                    .overlay(
-                                                        Capsule()
-                                                            .stroke(Color.black, lineWidth: 2)
-                                                    )
                                             }
-                                            Spacer()
+                                            .frame(width: 35, height: 35)
+                                            .offset(x: 6, y: -6)
                                         }
-                                        .frame(width: 40, height: 40)
-                                        .offset(x: 8, y: -8)
                                     }
                                 }
                             }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 60)
                         }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 85)
                     }
                 }
+                .frame(height: 60)
+                .padding(.bottom, safeAreaBottom)
+                .background(Color.black)
             }
-            .frame(height: 85)
-            .padding(.bottom, max(safeAreaBottom, 5))
-            .background(Color.black)
         }
-        .frame(height: 90)
         .onAppear {
             // Fetch incoming offers count
             Task {

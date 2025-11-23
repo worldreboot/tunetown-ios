@@ -43,9 +43,9 @@ class DropService {
     
     func openDrop(dropId: Int, userId: String) async throws -> Drop {
         // First, update the drop to mark it as opened
-        let updateData: [String: Any] = [
-            "is_opened": true,
-            "opened_at": ISO8601DateFormatter().string(from: Date())
+        let updateData: [String: AnyCodable] = [
+            "is_opened": AnyCodable(true),
+            "opened_at": AnyCodable(ISO8601DateFormatter().string(from: Date()))
         ]
         
         let updatedDrop: Drop = try await SupabaseManager.client

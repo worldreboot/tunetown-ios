@@ -44,7 +44,7 @@ struct ArtistCollectionSummary: Codable, Identifiable, Hashable {
     
     enum CodingKeys: String, CodingKey {
         case id = "artist_id"
-        case artistId = "artist_id"
+        case artistId
         case artistName = "artist_name"
         case artistImageUrl = "artist_image_url"
         case collectedTrackCount = "collected_track_count"

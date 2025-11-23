@@ -62,7 +62,7 @@ struct CreateTradeModal: View {
                             .clipShape(RoundedRectangle(cornerRadius: 16))
                             
                             Text(currentProfile?.username ?? currentProfile?.fullName ?? "orb_explorer_809")
-                                .font(.custom("MonumentExtended-Regular", size: 16))
+                                .font(.monumentExtended(size: 16))
                                 .foregroundColor(.white)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -88,19 +88,29 @@ struct CreateTradeModal: View {
                         
                         // Description Input
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("what are you looking for?")
-                                .font(.system(size: 14))
-                                .foregroundColor(.gray)
-                                .padding(.horizontal, 20)
-                            
-                            TextEditor(text: $composeText)
-                                .font(.system(size: 16))
-                                .foregroundColor(.white)
-                                .frame(minHeight: 180)
-                                .padding(16)
-                                .background(Color.white.opacity(0.05))
-                                .cornerRadius(12)
-                                .padding(.horizontal, 20)
+                            ZStack(alignment: .topLeading) {
+                                TextEditor(text: $composeText)
+                                    .font(.system(size: 16))
+                                    .foregroundColor(.white)
+                                    .frame(minHeight: 180)
+                                    .padding(16)
+                                    .background(Color.white.opacity(0.05))
+                                    .cornerRadius(12)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .stroke(Color.white.opacity(0.05), lineWidth: 1)
+                                    )
+                                
+                                if composeText.isEmpty {
+                                    Text("what are you looking for?")
+                                        .font(.system(size: 16))
+                                        .foregroundColor(.gray)
+                                        .padding(.horizontal, 20)
+                                        .padding(.vertical, 24)
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                            .padding(.horizontal, 20)
                         }
                     }
                     .padding(.bottom, 40)
@@ -137,11 +147,13 @@ struct CreateTradeModal: View {
                                         endPoint: .bottomTrailing
                                     )
                                 )
-                                .frame(width: 100, height: 36)
+                                .frame(height: 36)
                             
                             Text(isPublishing ? "Posting…" : "Post Trade")
-                                .font(.custom("MonumentExtended-Regular", size: 12))
+                                .font(.monumentExtended(size: 12))
                                 .foregroundColor(.white)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
                         }
                     }
                     .disabled(isPublishing || selectedInventory.isEmpty)

@@ -57,11 +57,11 @@ struct SocialTradeCard: View {
                             }
                         }
                         .frame(width: 40, height: 40)
-                        .clipShape(Circle())
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                         
                         VStack(alignment: .leading, spacing: 2) {
                             Text(listing.profiles?.username ?? listing.profiles?.fullName ?? "unknown")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.monumentExtended(size: 14))
                                 .foregroundColor(.white)
                             
                             if let createdAt = listing.createdAt {
@@ -139,7 +139,7 @@ struct SocialTradeCard: View {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 18))
                         Text("Make Offer")
-                            .font(.custom("MonumentExtended-Regular", size: 14))
+                            .font(.monumentExtended(size: 14))
                             .fontWeight(.bold)
                     }
                     .foregroundColor(.white)

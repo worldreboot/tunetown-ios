@@ -166,13 +166,13 @@ struct ProfileName: View {
         VStack(spacing: 4) {
             if let fullName = fullName ?? username {
                 Text(fullName)
-                    .font(.custom("MonumentExtended-Regular", size: getNameFontSize(fullName)))
+                    .font(.monumentExtended(size: getNameFontSize(fullName)))
                     .foregroundColor(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             } else {
                 Text("Anonymous")
-                    .font(.custom("MonumentExtended-Regular", size: 28))
+                    .font(.monumentExtended(size: 28))
                     .foregroundColor(.white)
             }
             
@@ -303,7 +303,7 @@ struct WelcomeCard: View {
         VStack(spacing: 20) {
             VStack(spacing: 8) {
                 Text("Welcome\nto your space")
-                    .font(.custom("MonumentExtended-Regular", size: 20))
+                    .font(.monumentExtended(size: 20))
                     .foregroundColor(.white)
                     .multilineTextAlignment(.center)
                 Text("A place to flex your music and taste")
@@ -325,10 +325,10 @@ struct WelcomeCard: View {
                 HStack(spacing: 12) {
                     Image(systemName: "plus")
                         .font(.system(size: 24))
-                        .foregroundColor(.black)
+                        .foregroundColor(.white)
                     Text("Create your space\ntile by tile")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.black)
+                        .foregroundColor(.white)
                         .multilineTextAlignment(.center)
                 }
                 .padding(20)
@@ -349,7 +349,7 @@ struct EmptySpaceCard: View {
     var body: some View {
         VStack(spacing: 8) {
             Text("This user hasn't\nflexed their taste and music")
-                .font(.custom("MonumentExtended-Regular", size: 20))
+                .font(.monumentExtended(size: 20))
                 .foregroundColor(Color(red: 170/255, green: 170/255, blue: 170/255))
                 .multilineTextAlignment(.center)
             Text("Their space is empty.")
@@ -621,7 +621,7 @@ struct ArtistTileView: View {
             
             if let artistName = tile.artistName {
                 Text(artistName)
-                    .font(.custom("MonumentExtended-Regular", size: 12))
+                    .font(.monumentExtended(size: 12))
                     .foregroundColor(Color(hex: textColor) ?? .white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 12)
@@ -704,7 +704,7 @@ struct AlbumTileView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let albumName = tile.albumName {
                     Text(albumName)
-                        .font(.custom("MonumentExtended-Regular", size: 13))
+                        .font(.monumentExtended(size: 13))
                         .foregroundColor(Color(hex: tile.iconColor ?? "#7F6CFF") ?? Color(red: 127/255, green: 108/255, blue: 255/255))
                         .lineLimit(1)
                 }
@@ -867,35 +867,6 @@ struct EditingModeBar: View {
         .padding(.vertical, 8)
         .background(Color(red: 229/255, green: 229/255, blue: 229/255))
         .cornerRadius(20)
-    }
-}
-
-// MARK: - Color Extension
-
-extension Color {
-    init?(hex: String) {
-        let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var int: UInt64 = 0
-        Scanner(string: hex).scanHexInt64(&int)
-        let a, r, g, b: UInt64
-        switch hex.count {
-        case 3: // RGB (12-bit)
-            (a, r, g, b) = (255, (int >> 8) * 17, (int >> 4 & 0xF) * 17, (int & 0xF) * 17)
-        case 6: // RGB (24-bit)
-            (a, r, g, b) = (255, int >> 16, int >> 8 & 0xFF, int & 0xFF)
-        case 8: // ARGB (32-bit)
-            (a, r, g, b) = (int >> 24, int >> 16 & 0xFF, int >> 8 & 0xFF, int & 0xFF)
-        default:
-            return nil
-        }
-        
-        self.init(
-            .sRGB,
-            red: Double(r) / 255,
-            green: Double(g) / 255,
-            blue:  Double(b) / 255,
-            opacity: Double(a) / 255
-        )
     }
 }
 

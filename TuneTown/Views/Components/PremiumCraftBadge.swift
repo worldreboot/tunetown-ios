@@ -3,12 +3,44 @@ import SwiftUI
 struct PremiumCraftBadge: View {
     let craftNumber: Int
     let fontSize: CGFloat
+    let rarityTier: String?
     
     @State private var glowProgress: Double = 0
     @State private var shimmerOffset: CGFloat = -100
     
+    init(craftNumber: Int, fontSize: CGFloat, rarityTier: String? = nil) {
+        self.craftNumber = craftNumber
+        self.fontSize = fontSize
+        self.rarityTier = rarityTier
+    }
+    
     private var badgeStyle: PremiumBadgeVisual? {
         PremiumBadgeStyles.style(for: craftNumber)
+    }
+    
+    // For library cards, get premium badge style based on rarity instead of craft number
+    private var rarityBasedBadgeStyle: PremiumBadgeVisual? {
+        guard let rarityTier = rarityTier else {
+            return badgeStyle
+        }
+        let normalized = normalizeRarity(rarityTier)
+        switch normalized {
+        case "epic":
+            return PremiumBadgeStyles.epic // Epic-specific purple/gold gradient
+        case "rare":
+            return PremiumBadgeStyles.style(for: 1) // craft1 = gold
+        case "uncommon":
+            return PremiumBadgeStyles.style(for: 2) // craft2 = silver
+        case "common":
+            return PremiumBadgeStyles.style(for: 3) // craft3 = bronze
+        default:
+            return PremiumBadgeStyles.style(for: 3) // default to bronze
+        }
+    }
+    
+    // For library cards, use rarity-based premium badge styling
+    private var shouldUseRarityStyling: Bool {
+        rarityTier != nil
     }
     
     private var displayText: String {
@@ -16,30 +48,35 @@ struct PremiumCraftBadge: View {
     }
     
     var body: some View {
-        if let style = badgeStyle {
+        // If rarityTier is provided (library cards), use rarity-based premium badge styling
+        // craft1 (gold) for rare, craft2 (silver) for uncommon, craft3 (bronze) for common
+        // Otherwise use premium badge styling based on craft number (1, 2, 3)
+        let styleToUse = shouldUseRarityStyling ? rarityBasedBadgeStyle : badgeStyle
+        
+        if let style = styleToUse {
             ZStack {
                 // Outer glow (blurred)
-                RoundedRectangle(cornerRadius: fontSize * 0.65)
+                RoundedRectangle(cornerRadius: fontSize * 0.9)
                     .fill(Color(hex: style.glowColor) ?? Color.clear)
                     .opacity(0.4 + glowProgress * 0.6)
                     .blur(radius: 2)
                     .frame(
-                        width: fontSize * 2.8 + glowProgress * fontSize * 0.12,
+                        width: fontSize * 3.8 + glowProgress * fontSize * 0.12,
                         height: fontSize * 2.8 + glowProgress * fontSize * 0.12
                     )
                 
                 // Inner glow
-                RoundedRectangle(cornerRadius: fontSize * 0.55)
+                RoundedRectangle(cornerRadius: fontSize * 0.75)
                     .fill(Color(hex: style.glowColor) ?? Color.clear)
                     .opacity(0.3 + glowProgress * 0.45)
                     .blur(radius: 1)
                     .frame(
-                        width: fontSize * 2.2 + glowProgress * fontSize * 0.1,
+                        width: fontSize * 3.2 + glowProgress * fontSize * 0.1,
                         height: fontSize * 2.2 + glowProgress * fontSize * 0.1
                     )
                 
                 // Badge background with gradient
-                RoundedRectangle(cornerRadius: fontSize * 0.45)
+                RoundedRectangle(cornerRadius: fontSize * 0.65)
                     .fill(
                         LinearGradient(
                             gradient: Gradient(colors: [
@@ -50,35 +87,67 @@ struct PremiumCraftBadge: View {
                             endPoint: .bottomTrailing
                         )
                     )
-                    .frame(width: fontSize * 1.9, height: fontSize * 1.9)
+                    .frame(width: fontSize * 3.2, height: fontSize * 2.2)
                     .overlay(
-                        RoundedRectangle(cornerRadius: fontSize * 0.45)
+                        RoundedRectangle(cornerRadius: fontSize * 0.65)
                             .stroke(Color.white.opacity(0.18), lineWidth: 1.2)
-                    )
-                    .overlay(
-                        // Shimmer effect
-                        GeometryReader { geometry in
-                            LinearGradient(
-                                gradient: Gradient(stops: [
-                                    .init(color: .white.opacity(0), location: 0),
-                                    .init(color: .white.opacity(0.95), location: 0.5),
-                                    .init(color: .white.opacity(0), location: 1)
-                                ]),
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .frame(width: 80)
-                            .offset(x: shimmerOffset)
-                            .mask(
-                                RoundedRectangle(cornerRadius: fontSize * 0.45)
-                            )
-                        }
                     )
                 
                 // Craft number text
                 Text(displayText)
-                    .font(.system(size: fontSize, weight: .bold, design: .rounded))
+                    .font(.monumentExtended(size: fontSize))
                     .foregroundColor(Color(hex: style.textColor) ?? .black)
+                    .padding(.horizontal, fontSize * 1.2)
+                    .padding(.vertical, fontSize * 0.3)
+                
+                // Sheen effect overlay - only for silver (uncommon) and gold (rare) rarities
+                Group {
+                    if let rarityTier = rarityTier {
+                        let normalized = normalizeRarity(rarityTier)
+                        if normalized == "uncommon" || normalized == "rare" {
+                            GeometryReader { geometry in
+                                LinearGradient(
+                                    gradient: Gradient(stops: [
+                                        .init(color: .clear, location: 0.0),
+                                        .init(color: .clear, location: 0.4),
+                                        .init(color: Color.white.opacity(0.4), location: 0.5),
+                                        .init(color: .clear, location: 0.6),
+                                        .init(color: .clear, location: 1.0)
+                                    ]),
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: fontSize * 2.0)
+                                .offset(x: shimmerOffset)
+                                .blendMode(.overlay)
+                            }
+                            .frame(width: fontSize * 3.2, height: fontSize * 2.2)
+                            .clipShape(RoundedRectangle(cornerRadius: fontSize * 0.65))
+                        }
+                    } else {
+                        // For non-library cards (no rarityTier), show sheen for craft 1 and 2 (gold and silver)
+                        if craftNumber == 1 || craftNumber == 2 {
+                            GeometryReader { geometry in
+                                LinearGradient(
+                                    gradient: Gradient(stops: [
+                                        .init(color: .clear, location: 0.0),
+                                        .init(color: .clear, location: 0.4),
+                                        .init(color: Color.white.opacity(0.4), location: 0.5),
+                                        .init(color: .clear, location: 0.6),
+                                        .init(color: .clear, location: 1.0)
+                                    ]),
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: fontSize * 2.0)
+                                .offset(x: shimmerOffset)
+                                .blendMode(.overlay)
+                            }
+                            .frame(width: fontSize * 3.2, height: fontSize * 2.2)
+                            .clipShape(RoundedRectangle(cornerRadius: fontSize * 0.65))
+                        }
+                    }
+                }
             }
             .onAppear {
                 // Pulsing glow animation
@@ -89,23 +158,35 @@ struct PremiumCraftBadge: View {
                     glowProgress = 1.0
                 }
                 
-                // Shimmer animation
-                withAnimation(
-                    .linear(duration: 1.0)
-                    .repeatForever(autoreverses: false)
-                ) {
-                    shimmerOffset = 200
+                // Sheen sweep animation - only for silver (uncommon) and gold (rare) rarities
+                let shouldShowSheen: Bool
+                if let rarityTier = rarityTier {
+                    let normalized = normalizeRarity(rarityTier)
+                    shouldShowSheen = normalized == "uncommon" || normalized == "rare"
+                } else {
+                    // For non-library cards, show sheen for craft 1 and 2 (gold and silver)
+                    shouldShowSheen = craftNumber == 1 || craftNumber == 2
+                }
+                
+                if shouldShowSheen {
+                    withAnimation(
+                        .linear(duration: 2.5)
+                        .repeatForever(autoreverses: false)
+                    ) {
+                        shimmerOffset = fontSize * 3.2 + fontSize * 2.0
+                    }
                 }
             }
         } else {
-            // Non-premium craft number (simple display)
+            // Non-premium craft number (fallback - use bronze if no rarity)
+            let fallbackColor = Color.white.opacity(0.6)
             Text(displayText)
-                .font(.system(size: fontSize, weight: .semibold, design: .rounded))
-                .foregroundColor(.white.opacity(0.6))
-                .padding(.horizontal, fontSize * 0.5)
+                .font(.monumentExtended(size: fontSize))
+                .foregroundColor(fallbackColor)
+                .padding(.horizontal, fontSize * 1.2)
                 .padding(.vertical, fontSize * 0.35)
                 .background(
-                    RoundedRectangle(cornerRadius: fontSize * 0.3)
+                    RoundedRectangle(cornerRadius: fontSize * 0.5)
                         .fill(Color.white.opacity(0.1))
                 )
         }
@@ -117,7 +198,9 @@ struct PremiumCraftBadge: View {
         PremiumCraftBadge(craftNumber: 1, fontSize: 16)
         PremiumCraftBadge(craftNumber: 2, fontSize: 16)
         PremiumCraftBadge(craftNumber: 3, fontSize: 16)
-        PremiumCraftBadge(craftNumber: 42, fontSize: 16)
+        PremiumCraftBadge(craftNumber: 42, fontSize: 16, rarityTier: "common")
+        PremiumCraftBadge(craftNumber: 43, fontSize: 16, rarityTier: "uncommon")
+        PremiumCraftBadge(craftNumber: 44, fontSize: 16, rarityTier: "rare")
     }
     .padding()
     .background(Color.black)

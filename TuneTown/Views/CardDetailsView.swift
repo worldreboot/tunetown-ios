@@ -190,6 +190,38 @@ struct CardDetailsView: View {
                     case paletteAlbumSpotifyId = "palette_album_spotify_id"
                     case albumArtPalettes = "album_art_palettes"
                 }
+                
+                init(from decoder: Decoder) throws {
+                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                    
+                    id = try container.decode(Int.self, forKey: .id)
+                    imageUrl = try container.decode(String.self, forKey: .imageUrl)
+                    trackName = try container.decode(String.self, forKey: .trackName)
+                    artistName = try container.decode(String.self, forKey: .artistName)
+                    albumName = try container.decodeIfPresent(String.self, forKey: .albumName)
+                    rarityTier = try container.decode(String.self, forKey: .rarityTier)
+                    craftNumber = try container.decodeIfPresent(Int.self, forKey: .craftNumber)
+                    spotifyPopularity = try container.decodeIfPresent(Int.self, forKey: .spotifyPopularity)
+                    spotifyTrackId = try container.decodeIfPresent(String.self, forKey: .spotifyTrackId)
+                    sourceData = try container.decodeIfPresent([String: AnyCodable].self, forKey: .sourceData)
+                    paletteAlbumSpotifyId = try container.decodeIfPresent(String.self, forKey: .paletteAlbumSpotifyId)
+                    
+                    // Handle album_art_palettes which can be an array, a single object, or null
+                    if container.contains(.albumArtPalettes) {
+                        if let palettesArray = try? container.decode([AlbumArtPalettes].self, forKey: .albumArtPalettes) {
+                            // It's an array
+                            albumArtPalettes = palettesArray
+                        } else if let singlePalette = try? container.decode(AlbumArtPalettes.self, forKey: .albumArtPalettes) {
+                            // It's a single object - wrap it in an array
+                            albumArtPalettes = [singlePalette]
+                        } else {
+                            // It's null or couldn't decode
+                            albumArtPalettes = nil
+                        }
+                    } else {
+                        albumArtPalettes = nil
+                    }
+                }
             }
             
             let response: CardResponse = try await SupabaseManager.client
@@ -301,9 +333,6 @@ private struct FocusModalView: View {
         .presentationBackground(.clear)
     }
 }
-
-// Helper struct for decoding AnyCodable (if needed)
-private struct AnyCodable: Codable {}
 
 #Preview {
     NavigationView {

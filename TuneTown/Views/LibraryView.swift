@@ -18,6 +18,8 @@ struct LibraryView: View {
     @State private var debouncedSearchQuery = ""
     @State private var isSearchActive = false
     @State private var sortByRarity = false
+    @State private var firstTradeUserCards: [UserCard] = []
+    @State private var isLoadingTradeUserCards = false
     
     // Grid layout constants
     private let numColumns = 2
@@ -110,7 +112,7 @@ struct LibraryView: View {
                     // Title
                     HStack {
                         Text("library")
-                            .font(.custom("MonumentExtended-Regular", size: 32))
+                            .font(.monumentExtended(size: 32))
                             .foregroundColor(.white)
                             .padding(.horizontal, 20)
                             .padding(.top, 10)
@@ -217,7 +219,7 @@ struct LibraryView: View {
                     LazyVGrid(columns: [
                         GridItem(.flexible(), spacing: wrapperMargin * 2),
                         GridItem(.flexible(), spacing: wrapperMargin * 2)
-                    ], spacing: wrapperMargin * 2) {
+                    ], spacing: wrapperMargin) {
                         ForEach(filteredCards) { card in
                             NavigationLink(destination: CardDetailsView(cardId: card.id)) {
                                 CardView(
@@ -258,7 +260,7 @@ struct LibraryView: View {
                     LazyVGrid(columns: [
                         GridItem(.flexible(), spacing: wrapperMargin * 2),
                         GridItem(.flexible(), spacing: wrapperMargin * 2)
-                    ], spacing: wrapperMargin * 2) {
+                    ], spacing: wrapperMargin) {
                         ForEach(filteredArtists) { artist in
                             NavigationLink(
                                 destination: ArtistDiscographyView(
@@ -289,22 +291,67 @@ struct LibraryView: View {
     
     // MARK: - Rarities View
     private var raritiesView: some View {
-        ScrollView {
-            VStack(spacing: 32) {
-                let rarityOrder = ["epic", "rare", "uncommon", "common"]
-                ForEach(rarityOrder, id: \.self) { rarity in
-                    if let cards = cardsByRarity[rarity], !cards.isEmpty {
-                        RaritySectionView(
-                            rarity: rarity,
-                            cards: cards,
-                            cardWidth: cardWidth,
-                            cardHeight: cardHeight
-                        )
+        Group {
+            if isLoadingTradeUserCards {
+                Spacer()
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
+                Spacer()
+            } else if firstTradeUserCards.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 48))
+                        .foregroundColor(.gray)
+                    Text("No cards found from trade listings")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(.gray)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [
+                        GridItem(.flexible(), spacing: wrapperMargin * 2),
+                        GridItem(.flexible(), spacing: wrapperMargin * 2)
+                    ], spacing: wrapperMargin) {
+                        ForEach(firstTradeUserCards) { card in
+                            // Create a modified copy with epic rarity for display
+                            let epicCard = UserCard(
+                                id: card.id,
+                                imageUrl: card.imageUrl,
+                                trackName: card.trackName,
+                                artistName: card.artistName,
+                                rarityTier: "epic",
+                                craftNumber: card.craftNumber,
+                                paletteAlbumSpotifyId: card.paletteAlbumSpotifyId,
+                                albumArtPalettes: card.albumArtPalettes,
+                                droppedAt: card.droppedAt
+                            )
+                            
+                            NavigationLink(destination: CardDetailsView(cardId: card.id)) {
+                                CardView(
+                                    card: epicCard,
+                                    cardWidth: cardWidth,
+                                    cardHeight: cardHeight,
+                                    onPress: {}
+                                )
+                            }
+                            .padding(wrapperMargin)
+                        }
                     }
+                    .padding(.horizontal, gridPadding)
+                    .padding(.bottom, 100)
+                }
+                .refreshable {
+                    await refreshData()
                 }
             }
-            .padding(.horizontal, gridPadding)
-            .padding(.bottom, 100)
+        }
+        .onAppear {
+            if firstTradeUserCards.isEmpty {
+                Task {
+                    await fetchFirstTradeUserCards()
+                }
+            }
         }
     }
     
@@ -381,6 +428,9 @@ struct LibraryView: View {
             }
         } catch {
             print("Error fetching cards: \(error)")
+            await MainActor.run {
+                self.isLoading = false
+            }
         }
     }
     
@@ -445,6 +495,111 @@ struct LibraryView: View {
         await fetchArtists()
     }
     
+    private func fetchFirstTradeUserCards() async {
+        await MainActor.run {
+            isLoadingTradeUserCards = true
+        }
+        
+        do {
+            // Use the same structure as TradeView - reuse existing models
+            struct TradeListingResponse: Codable {
+                let id: String
+                let listerUserId: String
+                let wantsDescription: String?
+                let createdAt: String?
+                let isActive: Bool
+                let updatedAt: String?
+                let profiles: ProfileStub?
+                let tradeListingItems: [ListingItem]
+                
+                enum CodingKeys: String, CodingKey {
+                    case id
+                    case listerUserId = "lister_user_id"
+                    case wantsDescription = "wants_description"
+                    case createdAt = "created_at"
+                    case isActive = "is_active"
+                    case updatedAt = "updated_at"
+                    case profiles
+                    case tradeListingItems = "trade_listing_items"
+                }
+            }
+            
+            // Fetch the first active trade listing (most recent) - matching TradeView structure exactly
+            let response: [TradeListingResponse] = try await SupabaseManager.client
+                .from("trade_listings")
+                .select("""
+                    id, lister_user_id, wants_description, created_at, is_active, updated_at,
+                    profiles!inner (
+                        username, avatar_url, full_name
+                    ),
+                    trade_listing_items!inner (
+                        id, user_drop_id, user_inventory_id,
+                        drop:user_drops!left (
+                            id, track_name, artist_name, image_url, rarity_tier, palette_album_spotify_id, craft_number,
+                            album_art_palettes:palette_album_spotify_id (
+                                background_color, border_color
+                            )
+                        )
+                    )
+                """)
+                .eq("is_active", value: true)
+                .order("created_at", ascending: false)
+                .limit(1)
+                .execute()
+                .value
+            
+            // Filter to only listings that have drops (like TradeView does)
+            let validListings = response.filter { listing in
+                listing.tradeListingItems.contains { item in
+                    item.drop != nil
+                }
+            }
+            
+            guard let firstListing = validListings.first else {
+                print("No valid listings with drops found")
+                await MainActor.run {
+                    isLoadingTradeUserCards = false
+                }
+                return
+            }
+            
+            print("Found listing with \(firstListing.tradeListingItems.count) items")
+            
+            // Extract cards (drops) from the first listing - these are what the user is offering in their trade
+            var cards: [UserCard] = []
+            for item in firstListing.tradeListingItems {
+                if let drop = item.drop {
+                    cards.append(UserCard(
+                        id: drop.id,
+                        imageUrl: drop.imageUrl ?? "",
+                        trackName: drop.trackName ?? "Unknown Track",
+                        artistName: drop.artistName ?? "Unknown Artist",
+                        rarityTier: normalizeRarity(drop.rarityTier ?? "common"),
+                        craftNumber: drop.craftNumber,
+                        paletteAlbumSpotifyId: nil, // DropDetails doesn't have this field
+                        albumArtPalettes: drop.albumArtPalettes,
+                        droppedAt: nil
+                    ))
+                }
+            }
+            
+            print("Extracted \(cards.count) cards from listing")
+            
+            await MainActor.run {
+                self.firstTradeUserCards = cards
+                self.isLoadingTradeUserCards = false
+            }
+        } catch {
+            print("Error fetching cards from trade listings: \(error)")
+            if let error = error as? DecodingError {
+                print("Decoding error details: \(error)")
+            }
+            await MainActor.run {
+                isLoadingTradeUserCards = false
+            }
+        }
+    }
+    
     // Helper function to calculate level from XP
     private func getLevelFromXP(_ xp: Int) -> Int {
         var level = 1
@@ -483,6 +638,35 @@ private struct UserCardResponse: Codable {
         case paletteAlbumSpotifyId = "palette_album_spotify_id"
         case albumArtPalettes = "album_art_palettes"
         case droppedAt = "dropped_at"
+    }
+    
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        
+        id = try container.decode(Int.self, forKey: .id)
+        imageUrl = try container.decode(String.self, forKey: .imageUrl)
+        trackName = try container.decode(String.self, forKey: .trackName)
+        artistName = try container.decode(String.self, forKey: .artistName)
+        rarityTier = try container.decode(String.self, forKey: .rarityTier)
+        craftNumber = try container.decodeIfPresent(Int.self, forKey: .craftNumber)
+        paletteAlbumSpotifyId = try container.decodeIfPresent(String.self, forKey: .paletteAlbumSpotifyId)
+        droppedAt = try container.decodeIfPresent(String.self, forKey: .droppedAt)
+        
+        // Handle album_art_palettes which can be an array, a single object, or null
+        if container.contains(.albumArtPalettes) {
+            if let palettesArray = try? container.decode([AlbumArtPalettes].self, forKey: .albumArtPalettes) {
+                // It's an array
+                albumArtPalettes = palettesArray
+            } else if let singlePalette = try? container.decode(AlbumArtPalettes.self, forKey: .albumArtPalettes) {
+                // It's a single object - wrap it in an array
+                albumArtPalettes = [singlePalette]
+            } else {
+                // It's null or couldn't decode
+                albumArtPalettes = nil
+            }
+        } else {
+            albumArtPalettes = nil
+        }
     }
 }
 
@@ -584,7 +768,7 @@ struct RaritySectionView: View {
                     .frame(width: 4, height: 20)
                 
                 Text(rarityDisplayName)
-                    .font(.custom("MonumentExtended-Regular", size: 20))
+                    .font(.monumentExtended(size: 20))
                     .fontWeight(.semibold)
                     .foregroundColor(.white)
                 

@@ -28,8 +28,7 @@ class HomeViewModel: ObservableObject {
     // Crates
     @Published var purchasedCrates: [PurchasedCrate] = []
     @Published var isLoadingCrates = false
-    @Published var isUnboxing: String? = nil
-    @Published var unboxedCrates: Set<String> = []
+    @Published var unboxedCrates: Set<String> = [] // Track unboxed crates to filter them out
     
     // Trade Wall
     @Published var tradeProfileItems: [PlacedItem] = []
@@ -45,7 +44,12 @@ class HomeViewModel: ObservableObject {
     
     // Tooltips
     @Published var isTooltipDismissed = false
-    @Published var isCratesTooltipDismissed = false
+    @Published var isCratesTooltipDismissed = false {
+        didSet {
+            // Persist crates tooltip dismissal state
+            UserDefaults.standard.set(isCratesTooltipDismissed, forKey: "isCratesTooltipDismissed")
+        }
+    }
     @Published var isHundredCoinsTooltipDismissed = false
     
     // Modals
@@ -57,6 +61,10 @@ class HomeViewModel: ObservableObject {
     @Published var isGetSongsModalVisible = false
     @Published var isConfirmModalVisible = false
     @Published var shouldReopenShopAfterConfirm = false
+    
+    // Navigation
+    @Published var selectedCrateForDetails: PurchasedCrate? = nil
+    @Published var showCrateDetails = false
     
     // Shop
     @Published var searchQuery = ""
@@ -78,6 +86,8 @@ class HomeViewModel: ObservableObject {
     
     init() {
         setupSearchDebounce()
+        // Load persisted crates tooltip dismissal state
+        isCratesTooltipDismissed = UserDefaults.standard.bool(forKey: "isCratesTooltipDismissed")
     }
     
     func setUserId(_ userId: String?) {
@@ -275,38 +285,9 @@ class HomeViewModel: ObservableObject {
         await loadCrates()
     }
     
-    func unboxCrate(purchaseId: Int, crateId: Int, individualCrateId: String?) async throws {
-        isUnboxing = individualCrateId ?? "\(purchaseId)"
-        defer { isUnboxing = nil }
-        
-        // Prepare crate drop
-        let prepResponse = try await CrateService.shared.prepareCrateDrop(
-            purchaseId: purchaseId,
-            crateId: crateId
-        )
-        
-        guard prepResponse.success else {
-            throw NSError(domain: "HomeViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: prepResponse.error ?? "Failed to prepare crate"])
-        }
-        
-        // Finalize unbox
-        let finalizeResponse = try await CrateService.shared.finalizeCrateUnbox(
-            purchaseId: purchaseId,
-            crateId: crateId
-        )
-        
-        guard finalizeResponse.success else {
-            throw NSError(domain: "HomeViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: finalizeResponse.error ?? "Failed to finalize unbox"])
-        }
-        
-        // Track unboxed crate
-        if let individualCrateId = individualCrateId {
-            unboxedCrates.insert(individualCrateId)
-        }
-        
-        // Refresh crates
-        await loadCrates()
-    }
+    // Unboxing is now handled by navigating to CrateDetailsView
+    // The CrateDetailsView automatically calls open_lootbox when loaded
+    
     
     private func setupSearchDebounce() {
         searchCancellable = $searchQuery

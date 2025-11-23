@@ -351,7 +351,7 @@ struct ArtistPreview: View {
             
             if let artist = artist {
                 Text(artist.artistName)
-                    .font(.custom("MonumentExtended-Regular", size: 14))
+                    .font(.monumentExtended(size: 14))
                     .foregroundColor(Color(hex: textColor) ?? .white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 12)
@@ -402,7 +402,7 @@ struct AlbumPreview: View {
             if let album = album {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(album.albumName)
-                        .font(.custom("MonumentExtended-Regular", size: 13))
+                        .font(.monumentExtended(size: 13))
                         .foregroundColor(Color(hex: iconColor) ?? Color(red: 127/255, green: 108/255, blue: 255/255))
                         .lineLimit(1)
                     Text(album.artistName)
@@ -426,7 +426,7 @@ struct SongPreview: View {
         if let song = song {
             CardView(
                 card: UserCard(
-                    id: UUID().uuidString,
+                    id: Int.random(in: 1...Int.max),
                     imageUrl: song.imageUrl ?? "",
                     trackName: song.trackName,
                     artistName: song.artistName,
@@ -784,7 +784,7 @@ struct SongSelectionModal: View {
                                         }) {
                                             CardView(
                                                 card: UserCard(
-                                                    id: song.id.uuidString,
+                                                    id: abs(song.id.hashValue),
                                                     imageUrl: song.imageUrl ?? "",
                                                     trackName: song.trackName,
                                                     artistName: song.artistName,

@@ -19,29 +19,31 @@ struct HomeView: View {
                     VStack(spacing: 20) {
                         // App Title
                         Text("tune64")
-                            .font(.custom("MonumentExtended-Regular", size: min(UIScreen.main.bounds.width * 0.22, 80)))
+                            .font(.monumentExtended(size: min(UIScreen.main.bounds.width * 0.22, 80)))
                             .foregroundColor(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
                             .padding(.top, 20)
                             .padding(.bottom, 12)
                         
                         // App Icons & Tooltips
                         VStack(spacing: 0) {
                             ZStack(alignment: .top) {
-                                // App Icon (Currency Icon)
+                                // App Icon
                                 Button(action: {
                                     // Navigate to rhythm-game
                                 }) {
-                                    AsyncImage(url: Bundle.main.url(forResource: "currency", withExtension: "png")) { image in
+                                    AsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
                                         image
                                             .resizable()
                                             .aspectRatio(contentMode: .fit)
                                     } placeholder: {
-                                        Image(systemName: "dollarsign.circle.fill")
+                                        Image(systemName: "music.note.circle.fill")
                                             .resizable()
                                             .aspectRatio(contentMode: .fit)
                                     }
                                     .frame(width: 200, height: 200)
-                                    .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                                    .foregroundColor(.white)
                                     .offset(y: hoverAnimationY)
                                 }
                                 
@@ -57,10 +59,22 @@ struct HomeView: View {
                             }
                         }
                         .frame(height: 240)
+                        .padding(.bottom, -30) // Reduce gap between app icon and crates
                         .onAppear {
-                            withAnimation(Animation.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
-                                hoverAnimationY = -20
+                            // Start the hovering animation - continuous loop
+                            // Use a slight delay to ensure the view is fully rendered
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                withAnimation(
+                                    Animation.easeInOut(duration: 2.0)
+                                        .repeatForever(autoreverses: true)
+                                ) {
+                                    hoverAnimationY = -20
+                                }
                             }
+                        }
+                        .onDisappear {
+                            // Reset animation when view disappears
+                            hoverAnimationY = 0
                         }
                         
                         // Featured Crates Section
@@ -79,26 +93,14 @@ struct HomeView: View {
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 16) {
                                         ForEach(viewModel.purchasedCrates) { crate in
-                                            CrateItemView(
-                                                crate: crate,
-                                                isUnboxing: viewModel.isUnboxing == (crate.originalPurchaseId?.description ?? crate.id)
-                                            ) {
-                                                // Navigate to crate details
-                                                // For now, handle unboxing directly
-                                                if !crate.isOpened {
-                                                    Task {
-                                                        do {
-                                                            try await viewModel.unboxCrate(
-                                                                purchaseId: crate.originalPurchaseId ?? Int(crate.id) ?? 0,
-                                                                crateId: crate.crateId,
-                                                                individualCrateId: crate.id
-                                                            )
-                                                        } catch {
-                                                            print("Unbox error: \(error)")
-                                                        }
-                                                    }
-                                                }
+                                            NavigationLink(destination: CrateDetailsView(crate: crate)) {
+                                                CrateItemView(
+                                                    crate: crate,
+                                                    isUnboxing: false
+                                                    // NavigationLink handles the tap - CrateDetailsView will handle unboxing
+                                                )
                                             }
+                                            .buttonStyle(PlainButtonStyle())
                                         }
                                     }
                                     .padding(.horizontal, 8)
@@ -129,7 +131,7 @@ struct HomeView: View {
                                 HStack {
                                     Image(systemName: "music.note")
                                     Text("Get Songs")
-                                        .font(.custom("MonumentExtended-Regular", size: 16))
+                                        .font(.monumentExtended(size: 16))
                                 }
                                 .foregroundColor(.white)
                                 .padding(.vertical, 12)
@@ -234,8 +236,8 @@ struct HomeView: View {
         // Get current user
         do {
             let session = try await SupabaseManager.client.auth.session
-            currentUserId = session.user.id
-            viewModel.setUserId(session.user.id)
+            currentUserId = session.user.id.uuidString
+            viewModel.setUserId(session.user.id.uuidString)
             
             // Load all data in parallel
             async let profileTask = viewModel.loadProfile()

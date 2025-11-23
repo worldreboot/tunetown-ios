@@ -126,7 +126,7 @@ struct TradeView: View {
                             }
                         }
                         .padding(.horizontal, 20)
-                        .padding(.top, 100)
+                        .padding(.top, 20)
                         .padding(.bottom, 100)
                     }
                     .refreshable {
@@ -136,37 +136,43 @@ struct TradeView: View {
             }
             
             // Floating Plus Button
-            VStack {
-                Spacer()
-                HStack {
+            GeometryReader { geometry in
+                let safeAreaBottom = geometry.safeAreaInsets.bottom
+                let tabBarHeight: CGFloat = 60
+                let buttonOffset = tabBarHeight + safeAreaBottom + 16 // 16px spacing above nav bar
+                
+                VStack {
                     Spacer()
-                    Button(action: {
-                        handleOpenCreateModal()
-                    }) {
-                        ZStack {
-                            Circle()
-                                .fill(
-                                    LinearGradient(
-                                        gradient: Gradient(colors: [
-                                            Color(red: 1.0, green: 0.43, blue: 0.78),
-                                            Color(red: 127/255, green: 108/255, blue: 255/255),
-                                            Color(red: 79/255, green: 70/255, blue: 229/255)
-                                        ]),
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
+                    HStack {
+                        Spacer()
+                        Button(action: {
+                            handleOpenCreateModal()
+                        }) {
+                            ZStack {
+                                Circle()
+                                    .fill(
+                                        LinearGradient(
+                                            gradient: Gradient(colors: [
+                                                Color(red: 1.0, green: 0.43, blue: 0.78),
+                                                Color(red: 127/255, green: 108/255, blue: 255/255),
+                                                Color(red: 79/255, green: 70/255, blue: 229/255)
+                                            ]),
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
                                     )
-                                )
-                                .frame(width: 56, height: 56)
-                                .shadow(color: Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.4), radius: 8, x: 0, y: 4)
-                            
-                            Text("+")
-                                .font(.custom("MonumentExtended-Regular", size: 32))
-                                .fontWeight(.bold)
-                                .foregroundColor(.white)
+                                    .frame(width: 56, height: 56)
+                                    .shadow(color: Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.4), radius: 8, x: 0, y: 4)
+                                
+                                Text("+")
+                                    .font(.monumentExtended(size: 32))
+                                    .fontWeight(.bold)
+                                    .foregroundColor(.white)
+                            }
                         }
+                        .padding(.trailing, 24)
+                        .padding(.bottom, buttonOffset)
                     }
-                    .padding(.trailing, 24)
-                    .padding(.bottom, 24)
                 }
             }
         }
@@ -279,7 +285,7 @@ struct TradeView: View {
             .overlay(
                 HStack(spacing: 8) {
                     Text("trade")
-                        .font(.custom("MonumentExtended-Regular", size: 32))
+                        .font(.monumentExtended(size: 32))
                         .foregroundColor(.white)
                         .opacity(isSearchFocused ? 0 : 1)
                         .animation(.easeInOut(duration: 0.25), value: isSearchFocused)
@@ -319,7 +325,7 @@ struct TradeView: View {
         do {
             guard let user = try? await SupabaseManager.client.auth.session.user else { return }
             await MainActor.run {
-                self.userId = user.id
+                self.userId = user.id.uuidString
             }
             
             // Fetch profile
@@ -829,12 +835,16 @@ struct TradeView: View {
             
             let trimmed = composeText.trimmingCharacters(in: .whitespaces)
             
+            var params: [String: AnyCodable] = [
+                "drop_ids_to_list": AnyCodable(dropIds),
+                "inventory_ids_to_list": AnyCodable(inventoryIds)
+            ]
+            if !trimmed.isEmpty {
+                params["wants_description_in"] = AnyCodable(trimmed)
+            }
+            
             let listingId: String = try await SupabaseManager.client
-                .rpc("create_trade_listing", parameters: [
-                    "drop_ids_to_list": dropIds,
-                    "inventory_ids_to_list": inventoryIds,
-                    "wants_description_in": trimmed.isEmpty ? nil : trimmed
-                ])
+                .rpc("create_trade_listing", params: params)
                 .execute()
                 .value
             
@@ -908,18 +918,23 @@ struct TradeView: View {
             
             let currencyAmount = Double(offerCurrency) ?? 0
             
+            var offerParams: [String: AnyCodable] = [
+                "receiver_user_id_in": AnyCodable(listing.listerUserId),
+                "proposer_drop_ids_in": AnyCodable(proposerDropIds),
+                "proposer_inventory_ids_in": AnyCodable(proposerInventoryIds),
+                "receiver_drop_ids_in": AnyCodable(receiverDropIds),
+                "receiver_inventory_ids_in": AnyCodable(receiverInventoryIds),
+                "proposer_currency_offered_in": AnyCodable(currencyAmount),
+                "receiver_currency_requested_in": AnyCodable(0),
+                "source_listing_id_in": AnyCodable(listing.id)
+            ]
+            let trimmedMessage = offerMessage.trimmingCharacters(in: .whitespaces)
+            if !trimmedMessage.isEmpty {
+                offerParams["message_in"] = AnyCodable(trimmedMessage)
+            }
+            
             let offerId: String = try await SupabaseManager.client
-                .rpc("create_trade_offer", parameters: [
-                    "receiver_user_id_in": listing.listerUserId,
-                    "proposer_drop_ids_in": proposerDropIds,
-                    "proposer_inventory_ids_in": proposerInventoryIds,
-                    "receiver_drop_ids_in": receiverDropIds,
-                    "receiver_inventory_ids_in": receiverInventoryIds,
-                    "proposer_currency_offered_in": currencyAmount,
-                    "receiver_currency_requested_in": 0,
-                    "source_listing_id_in": listing.id,
-                    "message_in": offerMessage.trimmingCharacters(in: .whitespaces).isEmpty ? nil : offerMessage.trimmingCharacters(in: .whitespaces)
-                ])
+                .rpc("create_trade_offer", params: offerParams)
                 .execute()
                 .value
             

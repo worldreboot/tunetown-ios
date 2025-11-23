@@ -9,6 +9,7 @@ enum ProfileTab {
 
 struct ProfileView: View {
     var targetUserId: String? = nil
+    var onSettingsPress: (() -> Void)? = nil
     
     @State private var activeTab: ProfileTab = .space
     @State private var profile: ProfileData?
@@ -73,7 +74,7 @@ struct ProfileView: View {
     
     var body: some View {
         ZStack {
-            Color(hex: profileBackgroundColor) ?? Color.black
+            (Color(hex: profileBackgroundColor) ?? Color.black)
                 .ignoresSafeArea()
             
             if loading {
@@ -92,16 +93,20 @@ struct ProfileView: View {
                                 // Navigate back if viewing other user
                             },
                             onSettings: {
-                                // Navigate to settings
+                                onSettingsPress?()
                             },
                             onBlockUser: { userId in
-                                handleBlockUser(userId)
+                                Task {
+                                    await handleBlockUser(userId)
+                                }
                             },
                             onUnblockUser: { userId in
-                                handleUnblockUser(userId)
+                                Task {
+                                    await handleUnblockUser(userId)
+                                }
                             }
                         )
-                        .padding(.top, 50)
+                        .padding(.top, 20)
                         
                         // Profile Picture
                         ProfilePicture(
@@ -363,6 +368,10 @@ struct ProfileView: View {
             ColorPickerModal(
                 title: "Choose Text Color",
                 selectedColor: $artistTextColor,
+                colors: [
+                    "#FFFFFF", "#000000", "#FF0000", "#00FF00", "#0000FF",
+                    "#FFFF00", "#FF00FF", "#00FFFF", "#FFA500", "#800080"
+                ],
                 onDismiss: {
                     showColorPicker = false
                 }
@@ -470,7 +479,7 @@ struct ProfileView: View {
         do {
             guard let user = try? await SupabaseManager.client.auth.session.user else { return }
             await MainActor.run {
-                currentUserId = user.id
+                currentUserId = user.id.uuidString
             }
         } catch {
             print("Error fetching current user ID: \(error)")
@@ -540,7 +549,17 @@ struct ProfileView: View {
             guard let userId = currentUserId else { return }
             
             // Fetch user drops with artist data - filtering manually after fetch
-            let dropsResponse: [[String: Any?]] = try await SupabaseManager.client
+            struct DropArtistData: Codable {
+                let artistName: String?
+                let artistSpotifyId: String?
+                
+                enum CodingKeys: String, CodingKey {
+                    case artistName = "artist_name"
+                    case artistSpotifyId = "artist_spotify_id"
+                }
+            }
+            
+            let dropsResponse: [DropArtistData] = try await SupabaseManager.client
                 .from("user_drops")
                 .select("artist_name, artist_spotify_id")
                 .eq("user_id", value: userId)
@@ -550,8 +569,8 @@ struct ProfileView: View {
             // Get unique artists - filter out nulls
             var uniqueArtistsMap: [String: String] = [:]
             for drop in dropsResponse {
-                if let artistId = drop["artist_spotify_id"] as? String,
-                   let artistName = drop["artist_name"] as? String,
+                if let artistId = drop.artistSpotifyId,
+                   let artistName = drop.artistName,
                    !artistId.isEmpty,
                    !artistName.isEmpty {
                     uniqueArtistsMap[artistId] = artistName
@@ -597,7 +616,57 @@ struct ProfileView: View {
             guard let userId = currentUserId else { return }
             
             // Fetch user drops - filter nulls after fetch
-            let response: [[String: Any?]] = try await SupabaseManager.client
+            struct SongResponse: Codable {
+                let trackName: String?
+                let artistName: String?
+                let imageUrl: String?
+                let spotifyTrackId: String?
+                let rarityTier: String?
+                let craftNumber: Int?
+                let paletteAlbumSpotifyId: String?
+                let albumArtPalettes: [AlbumArtPalettes]?
+                
+                enum CodingKeys: String, CodingKey {
+                    case trackName = "track_name"
+                    case artistName = "artist_name"
+                    case imageUrl = "image_url"
+                    case spotifyTrackId = "spotify_track_id"
+                    case rarityTier = "rarity_tier"
+                    case craftNumber = "craft_number"
+                    case paletteAlbumSpotifyId = "palette_album_spotify_id"
+                    case albumArtPalettes = "album_art_palettes"
+                }
+                
+                init(from decoder: Decoder) throws {
+                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                    
+                    trackName = try container.decodeIfPresent(String.self, forKey: .trackName)
+                    artistName = try container.decodeIfPresent(String.self, forKey: .artistName)
+                    imageUrl = try container.decodeIfPresent(String.self, forKey: .imageUrl)
+                    spotifyTrackId = try container.decodeIfPresent(String.self, forKey: .spotifyTrackId)
+                    rarityTier = try container.decodeIfPresent(String.self, forKey: .rarityTier)
+                    craftNumber = try container.decodeIfPresent(Int.self, forKey: .craftNumber)
+                    paletteAlbumSpotifyId = try container.decodeIfPresent(String.self, forKey: .paletteAlbumSpotifyId)
+                    
+                    // Handle album_art_palettes which can be an array, a single object, or null
+                    if container.contains(.albumArtPalettes) {
+                        if let palettesArray = try? container.decode([AlbumArtPalettes].self, forKey: .albumArtPalettes) {
+                            // It's an array
+                            albumArtPalettes = palettesArray
+                        } else if let singlePalette = try? container.decode(AlbumArtPalettes.self, forKey: .albumArtPalettes) {
+                            // It's a single object - wrap it in an array
+                            albumArtPalettes = [singlePalette]
+                        } else {
+                            // It's null or couldn't decode
+                            albumArtPalettes = nil
+                        }
+                    } else {
+                        albumArtPalettes = nil
+                    }
+                }
+            }
+            
+            let response: [SongResponse] = try await SupabaseManager.client
                 .from("user_drops")
                 .select("""
                     track_name,
@@ -622,27 +691,23 @@ struct ProfileView: View {
             var seenTrackIds: Set<String> = []
             
             for item in response {
-                guard let trackId = item["spotify_track_id"] as? String,
-                      let trackName = item["track_name"] as? String,
+                guard let trackId = item.spotifyTrackId,
+                      let trackName = item.trackName,
                       !trackId.isEmpty,
                       !trackName.isEmpty,
                       !seenTrackIds.contains(trackId) else { continue }
                 seenTrackIds.insert(trackId)
                 
-                let palettes = item["album_art_palettes"] as? [[String: Any?]]
-                let palette = palettes?.first
+                let palette = item.albumArtPalettes?.first
                 
                 songs.append(SongOption(
-                    trackName: item["track_name"] as? String ?? "",
-                    artistName: item["artist_name"] as? String ?? "",
-                    imageUrl: item["image_url"] as? String,
+                    trackName: trackName,
+                    artistName: item.artistName ?? "",
+                    imageUrl: item.imageUrl,
                     spotifyTrackId: trackId,
-                    rarityTier: item["rarity_tier"] as? String ?? "common",
-                    craftNumber: item["craft_number"] as? Int,
-                    albumArtPalettes: palette != nil ? AlbumArtPalettes(
-                        backgroundColor: palette?["background_color"] as? String,
-                        borderColor: palette?["border_color"] as? String
-                    ) : nil
+                    rarityTier: item.rarityTier ?? "common",
+                    craftNumber: item.craftNumber,
+                    albumArtPalettes: palette
                 ))
             }
             
@@ -659,7 +724,21 @@ struct ProfileView: View {
             guard let userId = currentUserId else { return }
             
             // Fetch albums - filter nulls after fetch
-            let response: [[String: Any?]] = try await SupabaseManager.client
+            struct AlbumResponse: Codable {
+                let albumName: String?
+                let artistName: String?
+                let imageUrl: String?
+                let paletteAlbumSpotifyId: String?
+                
+                enum CodingKeys: String, CodingKey {
+                    case albumName = "album_name"
+                    case artistName = "artist_name"
+                    case imageUrl = "image_url"
+                    case paletteAlbumSpotifyId = "palette_album_spotify_id"
+                }
+            }
+            
+            let response: [AlbumResponse] = try await SupabaseManager.client
                 .from("user_drops")
                 .select("album_name, artist_name, image_url, palette_album_spotify_id")
                 .eq("user_id", value: userId)
@@ -670,17 +749,17 @@ struct ProfileView: View {
             var seenAlbumIds: Set<String> = []
             
             for item in response {
-                guard let albumId = item["palette_album_spotify_id"] as? String,
-                      let albumName = item["album_name"] as? String,
+                guard let albumId = item.paletteAlbumSpotifyId,
+                      let albumName = item.albumName,
                       !albumId.isEmpty,
                       !albumName.isEmpty,
                       !seenAlbumIds.contains(albumId) else { continue }
                 seenAlbumIds.insert(albumId)
                 
                 albums.append(AlbumOption(
-                    albumName: item["album_name"] as? String ?? "",
-                    artistName: item["artist_name"] as? String ?? "",
-                    imageUrl: item["image_url"] as? String,
+                    albumName: albumName,
+                    artistName: item.artistName ?? "",
+                    imageUrl: item.imageUrl,
                     paletteAlbumSpotifyId: albumId
                 ))
             }
@@ -699,7 +778,11 @@ struct ProfileView: View {
               blockerId != blockedId else { return }
         
         do {
-            let response: [[String: Any]] = try await SupabaseManager.client
+            struct BlockResponse: Codable {
+                let id: Int
+            }
+            
+            let response: [BlockResponse] = try await SupabaseManager.client
                 .from("user_blocks")
                 .select("*")
                 .eq("blocker_user_id", value: blockerId)
@@ -805,9 +888,9 @@ struct ProfileView: View {
         do {
             guard let userId = currentUserId else { return }
             
-            var tileData: [String: Any] = [
-                "user_id": userId,
-                "tile_type": selectedTileType.lowercased()
+            var tileData: [String: AnyCodable] = [
+                "user_id": AnyCodable(userId),
+                "tile_type": AnyCodable(selectedTileType.lowercased())
             ]
             
             // If editing, update existing tile instead of creating new one
@@ -819,7 +902,7 @@ struct ProfileView: View {
                     .execute()
             } else {
                 // Create new tile
-                tileData["created_at"] = ISO8601DateFormatter().string(from: Date())
+                tileData["created_at"] = AnyCodable(ISO8601DateFormatter().string(from: Date()))
                 
                 try await SupabaseManager.client
                     .from("user_space_tiles")
@@ -828,27 +911,41 @@ struct ProfileView: View {
             }
             
             if selectedTileType == "Artist", let artist = selectedArtist {
-                tileData["artist_name"] = artist.artistName
-                tileData["artist_spotify_id"] = artist.artistSpotifyId
-                tileData["artist_image_url"] = artist.imageUrl
-                tileData["text_color"] = artistTextColor
+                tileData["artist_name"] = AnyCodable(artist.artistName)
+                tileData["artist_spotify_id"] = AnyCodable(artist.artistSpotifyId)
+                if let imageUrl = artist.imageUrl {
+                    tileData["artist_image_url"] = AnyCodable(imageUrl)
+                }
+                tileData["text_color"] = AnyCodable(artistTextColor)
             } else if selectedTileType == "Song", let song = selectedSong {
-                tileData["song_name"] = song.trackName
-                tileData["artist_name"] = song.artistName
-                tileData["song_spotify_id"] = song.spotifyTrackId
-                tileData["song_image_url"] = song.imageUrl
-                tileData["rarity_tier"] = song.rarityTier
-                tileData["craft_number"] = song.craftNumber
-                tileData["background_color"] = song.albumArtPalettes?.backgroundColor
-                tileData["border_color"] = song.albumArtPalettes?.borderColor
+                tileData["song_name"] = AnyCodable(song.trackName)
+                tileData["artist_name"] = AnyCodable(song.artistName)
+                tileData["song_spotify_id"] = AnyCodable(song.spotifyTrackId)
+                if let imageUrl = song.imageUrl {
+                    tileData["song_image_url"] = AnyCodable(imageUrl)
+                }
+                tileData["rarity_tier"] = AnyCodable(song.rarityTier)
+                if let craftNumber = song.craftNumber {
+                    tileData["craft_number"] = AnyCodable(craftNumber)
+                }
+                if let bgColor = song.albumArtPalettes?.backgroundColor {
+                    tileData["background_color"] = AnyCodable(bgColor)
+                }
+                if let borderColor = song.albumArtPalettes?.borderColor {
+                    tileData["border_color"] = AnyCodable(borderColor)
+                }
             } else if selectedTileType == "Album", let album = selectedAlbum {
-                tileData["album_name"] = album.albumName
-                tileData["artist_name"] = album.artistName
-                tileData["album_spotify_id"] = album.paletteAlbumSpotifyId
-                tileData["album_image_url"] = album.imageUrl
-                tileData["background_color"] = albumBackgroundColor
-                tileData["icon_color"] = albumIconColor
-                tileData["background_image_url"] = albumBackgroundImage?.imageUrl
+                tileData["album_name"] = AnyCodable(album.albumName)
+                tileData["artist_name"] = AnyCodable(album.artistName)
+                tileData["album_spotify_id"] = AnyCodable(album.paletteAlbumSpotifyId)
+                if let imageUrl = album.imageUrl {
+                    tileData["album_image_url"] = AnyCodable(imageUrl)
+                }
+                tileData["background_color"] = AnyCodable(albumBackgroundColor)
+                tileData["icon_color"] = AnyCodable(albumIconColor)
+                if let bgImageUrl = albumBackgroundImage?.imageUrl {
+                    tileData["background_image_url"] = AnyCodable(bgImageUrl)
+                }
             } else if selectedTileType == "Picture", let picture = selectedPicture {
                 // Upload picture to Supabase storage first
                 guard let imageData = picture.jpegData(compressionQuality: 0.8) else {
@@ -874,8 +971,8 @@ struct ProfileView: View {
                         .from("images")
                         .getPublicURL(path: filePath)
                     
-                    tileData["picture_url"] = publicUrl.absoluteString
-                    tileData["picture_name"] = "Custom Picture"
+                    tileData["picture_url"] = AnyCodable(publicUrl.absoluteString)
+                    tileData["picture_name"] = AnyCodable("Custom Picture")
                 } catch {
                     print("Error uploading picture: \(error)")
                     await MainActor.run {
