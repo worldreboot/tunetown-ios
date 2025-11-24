@@ -7,7 +7,9 @@ struct RhythmGameNativeView: View {
     @State private var recentEvents: [JudgementEvent] = []
     
     init(width: Int = 375, height: Int = 812) {
+        print("🎮 [RhythmGameNativeView] init called with width=\(width), height=\(height)")
         _engine = StateObject(wrappedValue: RhythmGameEngine(width: width, height: height))
+        print("🎮 [RhythmGameNativeView] Engine created successfully")
     }
     
     var body: some View {
@@ -74,12 +76,16 @@ struct RhythmGameNativeView: View {
             }
         }
         .onAppear {
+            print("🎮 [RhythmGameNativeView] onAppear called")
             setupDefaultChart()
+            print("🎮 [RhythmGameNativeView] Chart setup complete, starting engine...")
             engine.start()
+            print("🎮 [RhythmGameNativeView] Engine started")
         }
     }
     
     private func setupDefaultChart() {
+        print("🎮 [RhythmGameNativeView] setupDefaultChart called")
         // Example chart - replace with your actual chart data
         let notes: [ChartNote] = [
             ChartNote(timeSeconds: 1.0, lane: 0, type: .tap, durationSeconds: 0.0, swipeDirection: .none),
@@ -89,8 +95,11 @@ struct RhythmGameNativeView: View {
             ChartNote(timeSeconds: 2.6, lane: 1, type: .swipe, durationSeconds: 0.0, swipeDirection: .up),
             ChartNote(timeSeconds: 3.0, lane: 2, type: .tap, durationSeconds: 0.0, swipeDirection: .none),
         ]
+        print("🎮 [RhythmGameNativeView] Setting chart with \(notes.count) notes")
         engine.setChart(notes: notes)
+        print("🎮 [RhythmGameNativeView] Setting options with travelTimeSeconds=2.2")
         engine.setOptions(travelTimeSeconds: 2.2)
+        print("🎮 [RhythmGameNativeView] Chart and options set successfully")
     }
     
     private func judgementText(_ type: JudgementType) -> String {

@@ -9,23 +9,38 @@ class OpenGLESViewController: UIViewController {
     private var engine: RhythmGameEngineBridge?
     private var audioTime: Double = 0.0
     private var lastFrameTime: CFTimeInterval = 0.0
+    private var frameCount: Int = 0
+    private var touchPointerIdMap: [UITouch: Int32] = [:]
+    private var nextPointerId: Int32 = 0
     
     var onEventsReceived: (([JudgementEvent]) -> Void)?
     var onAccuracyUpdate: ((Float) -> Void)?
     var onFinished: ((Bool) -> Void)?
     
     func setEngine(_ engine: RhythmGameEngineBridge) {
+        print("🎮 [OpenGLESViewController] setEngine called")
         self.engine = engine
+        print("🎮 [OpenGLESViewController] Engine set successfully")
+    }
+    
+    override func loadView() {
+        print("🎮 [OpenGLESViewController] loadView() called")
+        self.view = GLKView(frame: .zero)
+        print("🎮 [OpenGLESViewController] GLKView created in loadView()")
     }
     
     override func viewDidLoad() {
+        print("🎮 [OpenGLESViewController] viewDidLoad called")
         super.viewDidLoad()
         setupOpenGL()
+        print("🎮 [OpenGLESViewController] viewDidLoad completed")
     }
     
     override func viewWillAppear(_ animated: Bool) {
+        print("🎮 [OpenGLESViewController] viewWillAppear called (animated=\(animated))")
         super.viewWillAppear(animated)
         startDisplayLink()
+        print("🎮 [OpenGLESViewController] viewWillAppear completed, display link started")
     }
     
     override func viewWillDisappear(_ animated: Bool) {
@@ -38,22 +53,28 @@ class OpenGLESViewController: UIViewController {
     }
     
     private func setupOpenGL() {
+        print("🎮 [OpenGLESViewController] setupOpenGL called")
         context = EAGLContext(api: .openGLES2)
         
         guard let context = context else {
-            print("Failed to create OpenGL ES context")
+            print("❌ [OpenGLESViewController] ERROR: Failed to create OpenGL ES context")
             return
         }
         
+        print("🎮 [OpenGLESViewController] OpenGL ES context created successfully")
         EAGLContext.setCurrent(context)
+        print("🎮 [OpenGLESViewController] OpenGL ES context set as current")
         
         guard let view = self.view as? GLKView else {
+            print("❌ [OpenGLESViewController] ERROR: View is not a GLKView")
             return
         }
         
+        print("🎮 [OpenGLESViewController] GLKView found, configuring...")
         view.context = context
         view.drawableDepthFormat = .format24
         view.enableSetNeedsDisplay = false
+        print("🎮 [OpenGLESViewController] GLKView configured successfully")
     }
     
     private func startDisplayLink() {
@@ -71,6 +92,9 @@ class OpenGLESViewController: UIViewController {
         guard let view = self.view as? GLKView,
               let context = context,
               EAGLContext.setCurrent(context) else {
+            if lastFrameTime == 0 {
+                print("⚠️ [OpenGLESViewController] update() called but context not ready (first frame)")
+            }
             return
         }
         
@@ -81,12 +105,23 @@ class OpenGLESViewController: UIViewController {
         let deltaTime = currentTime - lastFrameTime
         lastFrameTime = currentTime
         
+        // Log first few frames
+        frameCount += 1
+        if frameCount <= 3 {
+            print("🎮 [OpenGLESViewController] Frame #\(frameCount), deltaTime=\(String(format: "%.4f", deltaTime))")
+        }
+        
         // Update audio time (you should replace this with actual audio playback time)
         audioTime += deltaTime
         
         // Update and render
         engine?.update(withAudioTimeSeconds: audioTime)
         engine?.render()
+        
+        // Log periodically
+        if frameCount <= 10 || frameCount % 300 == 0 {
+            print("🎮 [OpenGLESViewController] Frame #\(frameCount), audioTime=\(String(format: "%.2f", audioTime))")
+        }
         
         // Poll events and update callbacks
         if let events = engine?.pollEvents(), !events.isEmpty {
@@ -137,10 +172,27 @@ class OpenGLESViewController: UIViewController {
         
         for touch in touches {
             let location = touch.location(in: view)
-            let pointerId = touch.hash
+            
+            // Get or assign a stable pointer ID for this touch
+            // Use a map to track touches and assign sequential IDs to avoid Int32 overflow
+            let pointerId: Int32
+            if action == 0 { // ACTION_DOWN - assign new ID
+                pointerId = nextPointerId
+                touchPointerIdMap[touch] = pointerId
+                nextPointerId = (nextPointerId + 1) % Int32.max // Wrap around to avoid overflow
+            } else {
+                // For ACTION_UP or ACTION_MOVE, use existing ID or fallback
+                pointerId = touchPointerIdMap[touch] ?? 0
+            }
+            
+            // Clean up on ACTION_UP
+            if action == 1 { // ACTION_UP
+                touchPointerIdMap.removeValue(forKey: touch)
+            }
+            
             engine.onInput(
                 withAction: Int32(action),
-                pointerId: Int32(pointerId),
+                pointerId: pointerId,
                 x: Float(location.x * UIScreen.main.scale),
                 y: Float(location.y * UIScreen.main.scale),
                 timeSeconds: time
@@ -161,11 +213,17 @@ struct OpenGLESView: UIViewControllerRepresentable {
     var onFinished: ((Bool) -> Void)?
     
     func makeUIViewController(context: Context) -> OpenGLESViewController {
+        print("🎮 [OpenGLESView] makeUIViewController called")
         let viewController = OpenGLESViewController()
-        viewController.view = GLKView(frame: .zero)
+        
+        // Don't set the view manually - let the view controller create it in viewDidLoad
+        // This ensures viewDidLoad is called properly
+        print("🎮 [OpenGLESView] ViewController created, view will be created in viewDidLoad")
         
         // Set the engine bridge
+        print("🎮 [OpenGLESView] Setting engine bridge...")
         viewController.setEngine(engine.bridge)
+        print("🎮 [OpenGLESView] Engine bridge set")
         
         // Set up callbacks
         viewController.onEventsReceived = { events in
@@ -192,8 +250,27 @@ struct OpenGLESView: UIViewControllerRepresentable {
     }
     
     func updateUIViewController(_ uiViewController: OpenGLESViewController, context: Context) {
+        print("🎮 [OpenGLESView] updateUIViewController called")
+        
+        // Ensure view is loaded and OpenGL is set up
+        if uiViewController.view.superview == nil {
+            print("🎮 [OpenGLESView] View not yet in hierarchy, ensuring setup...")
+            _ = uiViewController.view // Force view to load
+        }
+        
         // Update the engine reference if needed
         uiViewController.setEngine(engine.bridge)
+        print("🎮 [OpenGLESView] Engine bridge updated")
+        
+        // Update view size if needed
+        if let glkView = uiViewController.view as? GLKView {
+            let width = Int(glkView.bounds.width * UIScreen.main.scale)
+            let height = Int(glkView.bounds.height * UIScreen.main.scale)
+            if width > 0 && height > 0 {
+                print("🎮 [OpenGLESView] Resizing engine to \(width)x\(height)")
+                engine.resize(width: width, height: height)
+            }
+        }
     }
 }
 

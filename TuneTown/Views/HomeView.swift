@@ -32,6 +32,7 @@ struct HomeView: View {
                             ZStack(alignment: .top) {
                                 // App Icon
                                 Button(action: {
+                                    print("🎮 [HomeView] Rhythm game button tapped, setting showRhythmGame = true")
                                     showRhythmGame = true
                                 }) {
                                     AsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
@@ -193,11 +194,15 @@ struct HomeView: View {
                     .toolbar {
                         ToolbarItem(placement: .navigationBarTrailing) {
                             Button("Close") {
+                                print("🎮 [HomeView] Close button tapped, setting showRhythmGame = false")
                                 showRhythmGame = false
                             }
                             .foregroundColor(.white)
                         }
                     }
+            }
+            .onAppear {
+                print("🎮 [HomeView] fullScreenCover appeared, RhythmGameNativeView should be visible")
             }
         }
         .overlay {

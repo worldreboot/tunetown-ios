@@ -15,10 +15,14 @@
 @implementation RhythmGameEngineBridge
 
 - (instancetype)initWithWidth:(int)width height:(int)height {
+    NSLog(@"🎮 [RhythmGameEngineBridge] initWithWidth:%d height:%d called", width, height);
     self = [super init];
     if (self) {
+        NSLog(@"🎮 [RhythmGameEngineBridge] Creating C++ engine...");
         _engine = new RhythmGameEngine(width, height);
+        NSLog(@"🎮 [RhythmGameEngineBridge] C++ engine created, calling start()...");
         _engine->start();
+        NSLog(@"🎮 [RhythmGameEngineBridge] Engine started successfully");
     }
     return self;
 }
@@ -41,7 +45,9 @@
                      types:(NSArray<NSNumber *> *)types
                  durations:(NSArray<NSNumber *> *)durations
                 directions:(NSArray<NSNumber *> *)directions {
+    NSLog(@"🎮 [RhythmGameEngineBridge] setChartWithTimes called with %lu notes", (unsigned long)times.count);
     if (!_engine || times.count == 0) {
+        NSLog(@"❌ [RhythmGameEngineBridge] ERROR: Engine is nil or no notes provided");
         return;
     }
     
@@ -73,19 +79,28 @@
     }
     
     _engine->setChart(chart);
+    NSLog(@"🎮 [RhythmGameEngineBridge] Chart set successfully with %lu notes", (unsigned long)count);
 }
 
 - (void)setOptionsWithTravelTimeSeconds:(float)travelTimeSeconds {
+    NSLog(@"🎮 [RhythmGameEngineBridge] setOptionsWithTravelTimeSeconds called with %f", travelTimeSeconds);
     if (_engine) {
         GameOptions options;
         options.travelTimeSeconds = travelTimeSeconds;
         _engine->setOptions(options);
+        NSLog(@"🎮 [RhythmGameEngineBridge] Options set successfully");
+    } else {
+        NSLog(@"❌ [RhythmGameEngineBridge] ERROR: Engine is nil");
     }
 }
 
 - (void)start {
+    NSLog(@"🎮 [RhythmGameEngineBridge] start() called");
     if (_engine) {
         _engine->start();
+        NSLog(@"🎮 [RhythmGameEngineBridge] start() completed");
+    } else {
+        NSLog(@"❌ [RhythmGameEngineBridge] ERROR: Engine is nil");
     }
 }
 

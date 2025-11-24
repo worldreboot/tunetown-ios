@@ -81,7 +81,9 @@ GLuint buildProgram(const char* vertexSrc, const char* fragmentSrc) {
 }  // namespace
 
 RhythmGameEngine::RhythmGameEngine(int width, int height) : width_(width), height_(height) {
+    fprintf(stderr, "[%s] Constructor called with width=%d, height=%d\n", kTag, width, height);
     initializeChart();
+    fprintf(stderr, "[%s] Chart initialized with %zu notes\n", kTag, chart_.notes.size());
     noteStates_ = std::vector<NoteState>(chart_.notes.size());
     pendingEvents_.clear();
     // Don't initialize GL resources here - wait until OpenGL context is ready
@@ -89,6 +91,7 @@ RhythmGameEngine::RhythmGameEngine(int width, int height) : width_(width), heigh
     program_ = 0; // Mark as uninitialized
     buildBackground();
     updateLaneMetrics();
+    fprintf(stderr, "[%s] Constructor completed\n", kTag);
 }
 
 RhythmGameEngine::~RhythmGameEngine() {
@@ -124,6 +127,7 @@ void RhythmGameEngine::initializeChart() {
 }
 
 void RhythmGameEngine::initializeGlResources() {
+    fprintf(stderr, "[%s] initializeGlResources() called\n", kTag);
     const char* vertexShader = R"(
         attribute vec2 aPosition;
         attribute vec4 aColor;
@@ -145,11 +149,13 @@ void RhythmGameEngine::initializeGlResources() {
         }
     )";
 
+    fprintf(stderr, "[%s] Compiling shaders...\n", kTag);
     program_ = buildProgram(vertexShader, fragmentShader);
     if (program_ == 0) {
-        fprintf(stderr, "[%s] Failed to build shader program\n", kTag);
+        fprintf(stderr, "[%s] ❌ ERROR: Failed to build shader program\n", kTag);
         return;
     }
+    fprintf(stderr, "[%s] ✅ Shader program built successfully (program_=%u)\n", kTag, program_);
 
     positionHandle_ = glGetAttribLocation(program_, "aPosition");
     colorHandle_ = glGetAttribLocation(program_, "aColor");
@@ -181,6 +187,7 @@ void RhythmGameEngine::resize(int width, int height) {
 }
 
 void RhythmGameEngine::setChart(const ChartData& chart) {
+    fprintf(stderr, "[%s] setChart() called with %zu notes\n", kTag, chart.notes.size());
     chart_ = chart;
     for (auto& note : chart_.notes) {
         note.lane = std::max(0, std::min(kLaneCount - 1, note.lane));
@@ -194,11 +201,14 @@ void RhythmGameEngine::setChart(const ChartData& chart) {
     noteStates_ = std::vector<NoteState>(chart_.notes.size());
     rebuildLaneLookups();
     pendingEvents_.clear();
+    fprintf(stderr, "[%s] setChart() completed\n", kTag);
 }
 
 void RhythmGameEngine::setOptions(const GameOptions& options) {
+    fprintf(stderr, "[%s] setOptions() called with travelTimeSeconds=%f\n", kTag, options.travelTimeSeconds);
     options_ = options;
     travelTimeSeconds_ = std::max(0.5f, options.travelTimeSeconds);
+    fprintf(stderr, "[%s] setOptions() completed, travelTimeSeconds_=%f\n", kTag, travelTimeSeconds_);
 }
 
 void RhythmGameEngine::start() {
@@ -252,10 +262,13 @@ void RhythmGameEngine::update(double audioTimeSeconds) {
 void RhythmGameEngine::render() {
     // Lazy initialization: Initialize GL resources when OpenGL context is ready
     if (program_ == 0) {
+        fprintf(stderr, "[%s] render() called but program_ is 0, initializing GL resources...\n", kTag);
         initializeGlResources();
         if (program_ == 0) {
+            fprintf(stderr, "[%s] ❌ ERROR: Failed to initialize GL resources, skipping render\n", kTag);
             return; // Failed to initialize, skip rendering
         }
+        fprintf(stderr, "[%s] ✅ GL resources initialized, proceeding with render\n", kTag);
     }
 
     glViewport(0, 0, width_, height_);

@@ -50,7 +50,9 @@ class RhythmGameEngine: ObservableObject {
     @Published var events: [JudgementEvent] = []
     
     init(width: Int, height: Int) {
+        print("🎮 [RhythmGameEngine-Swift] init called with width=\(width), height=\(height)")
         self.bridge = RhythmGameEngineBridge(width: Int32(width), height: Int32(height))
+        print("🎮 [RhythmGameEngine-Swift] Bridge created successfully")
     }
     
     func resize(width: Int, height: Int) {
@@ -87,7 +89,9 @@ class RhythmGameEngine: ObservableObject {
     }
     
     func start() {
+        print("🎮 [RhythmGameEngine-Swift] start() called")
         bridge.start()
+        print("🎮 [RhythmGameEngine-Swift] start() completed")
     }
     
     func stop() {
