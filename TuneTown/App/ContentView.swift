@@ -1,11 +1,24 @@
 import SwiftUI
 import Supabase
 
+// Environment key to hide tab bar
+struct HideTabBarKey: EnvironmentKey {
+    static let defaultValue: ((Bool) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var hideTabBar: ((Bool) -> Void)? {
+        get { self[HideTabBarKey.self] }
+        set { self[HideTabBarKey.self] = newValue }
+    }
+}
+
 struct ContentView: View {
     @State private var isAuthenticated = false
     @State private var isLoading = true
     @State private var selectedTab = 0
     @State private var isSettingsMenuVisible = false
+    @State private var shouldHideTabBar = false
     
     init() {
         // Customize TabBar appearance (fallback for default TabView if needed)
@@ -72,12 +85,19 @@ struct ContentView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .environment(\.hideTabBar, { shouldHide in
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            shouldHideTabBar = shouldHide
+                        }
+                    })
                     
                     // Custom Tab Bar
-                    VStack {
-                        Spacer()
-                        CustomTabBar(selectedTab: $selectedTab)
-                            .ignoresSafeArea(edges: .bottom)
+                    if !shouldHideTabBar {
+                        VStack {
+                            Spacer()
+                            CustomTabBar(selectedTab: $selectedTab)
+                                .ignoresSafeArea(edges: .bottom)
+                        }
                     }
                     
                     // Settings Menu Overlay

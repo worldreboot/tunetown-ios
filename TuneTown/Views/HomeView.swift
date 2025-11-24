@@ -9,6 +9,7 @@ struct HomeView: View {
     @State private var hoverAnimationY: CGFloat = 0
     @State private var wallWidth: CGFloat = UIScreen.main.bounds.width - 30
     @State private var wallHeight: CGFloat = 500
+    @State private var showRhythmGame: Bool = false
     
     var body: some View {
         NavigationView {
@@ -31,7 +32,7 @@ struct HomeView: View {
                             ZStack(alignment: .top) {
                                 // App Icon
                                 Button(action: {
-                                    // Navigate to rhythm-game
+                                    showRhythmGame = true
                                 }) {
                                     AsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
                                         image
@@ -184,6 +185,20 @@ struct HomeView: View {
         }
         .sheet(isPresented: $viewModel.isConfirmModalVisible) {
             PurchaseConfirmationModal(isVisible: $viewModel.isConfirmModalVisible, viewModel: viewModel)
+        }
+        .fullScreenCover(isPresented: $showRhythmGame) {
+            NavigationView {
+                RhythmGameNativeView()
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            Button("Close") {
+                                showRhythmGame = false
+                            }
+                            .foregroundColor(.white)
+                        }
+                    }
+            }
         }
         .overlay {
             // Drop Reveal Modal

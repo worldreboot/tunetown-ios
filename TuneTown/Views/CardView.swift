@@ -13,6 +13,7 @@ struct CardView: View {
     var enable3DGestures: Bool = false
     var borderWidth: CGFloat = 12
     var staticBackgroundColor: String? = nil
+    var isInteractive: Bool = true // When false, disables Button interaction (for use in NavigationLinks)
     
     @State private var isPressed = false
     @State private var rotationX: Double = 0
@@ -151,161 +152,169 @@ struct CardView: View {
         }
     }
     
-    var body: some View {
-        Button(action: {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                isPressed = true
+    private var cardContent: some View {
+        ZStack {
+            // Epic Aura Layer
+            if isEpic {
+                epicRainbowAura
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                    isPressed = false
-                }
-                onPress()
-            }
-        }) {
-            ZStack {
-                // Epic Aura Layer
-                if isEpic {
-                    epicRainbowAura
-                }
-                
-                VStack(spacing: 0) {
-                    // Album Art - Top Half (Full Width, No Borders)
-                    ZStack {
-                        AsyncImage(url: URL(string: card.imageUrl)) { phase in
-                            switch phase {
-                            case .empty:
-                                ProgressView()
-                                    .frame(width: cardWidth, height: cardHeight * 0.6)
-                            case .success(let image):
-                                image
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fill)
-                            case .failure:
-                                Image(systemName: "music.note")
-                                    .font(.system(size: 40))
-                                    .foregroundColor(.white.opacity(0.5))
-                            @unknown default:
-                                EmptyView()
-                            }
+            
+            VStack(spacing: 0) {
+                // Album Art - Top Half (Full Width, No Borders)
+                ZStack {
+                    AsyncImage(url: URL(string: card.imageUrl)) { phase in
+                        switch phase {
+                        case .empty:
+                            ProgressView()
+                                .frame(width: cardWidth, height: cardHeight * 0.6)
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                        case .failure:
+                            Image(systemName: "music.note")
+                                .font(.system(size: 40))
+                                .foregroundColor(.white.opacity(0.5))
+                        @unknown default:
+                            EmptyView()
                         }
-                        .mask(
-                            LinearGradient(
-                                gradient: Gradient(stops: [
-                                    .init(color: .black, location: 0.0),
-                                    .init(color: .black, location: 0.7),
-                                    .init(color: .clear, location: 1.0)
-                                ]),
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        
-                        // Gradient overlay for smooth transition to bottom half color
+                    }
+                    .mask(
                         LinearGradient(
                             gradient: Gradient(stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .clear, location: 0.5),
-                                .init(color: backgroundColor.opacity(0.6), location: 0.8),
-                                .init(color: backgroundColor, location: 1.0)
+                                .init(color: .black, location: 0.0),
+                                .init(color: .black, location: 0.7),
+                                .init(color: .clear, location: 1.0)
                             ]),
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                    }
-                    .frame(width: cardWidth, height: cardHeight * 0.6)
-                    .clipped()
-                    .clipShape(
-                        UnevenRoundedRectangle(
-                            topLeadingRadius: 28,
-                            bottomLeadingRadius: 0,
-                            bottomTrailingRadius: 0,
-                            topTrailingRadius: 28
-                        )
                     )
                     
-                    // Bottom Half - Background with Border
-                    ZStack {
-                        // Background
-                        UnevenRoundedRectangle(
+                    // Gradient overlay for smooth transition to bottom half color
+                    LinearGradient(
+                        gradient: Gradient(stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .clear, location: 0.5),
+                            .init(color: backgroundColor.opacity(0.6), location: 0.8),
+                            .init(color: backgroundColor, location: 1.0)
+                        ]),
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+                .frame(width: cardWidth, height: cardHeight * 0.6)
+                .clipped()
+                .clipShape(
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 28,
+                        bottomLeadingRadius: 0,
+                        bottomTrailingRadius: 0,
+                        topTrailingRadius: 28
+                    )
+                )
+                
+                // Bottom Half - Background with Border
+                ZStack {
+                    // Background
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 0,
+                        bottomLeadingRadius: 28,
+                        bottomTrailingRadius: 28,
+                        topTrailingRadius: 0
+                    )
+                    .fill(backgroundColor)
+                    .frame(width: cardWidth, height: cardHeight * 0.4)
+                    .overlay(
+                        // Animated border (sides and bottom only, U-shaped)
+                        AnimatedBorderView(
+                            borderType: borderType,
+                            borderWidth: borderWidth,
+                            cornerRadius: 28,
+                            customBorderColor: card.albumArtPalettes?.borderColor,
                             topLeadingRadius: 0,
+                            topTrailingRadius: 0,
                             bottomLeadingRadius: 28,
                             bottomTrailingRadius: 28,
-                            topTrailingRadius: 0
+                            isOpenTop: true // Use U-shaped border
                         )
-                        .fill(backgroundColor)
                         .frame(width: cardWidth, height: cardHeight * 0.4)
-                        .overlay(
-                            // Animated border (sides and bottom only, U-shaped)
-                            AnimatedBorderView(
-                                borderType: borderType,
-                                borderWidth: borderWidth,
-                                cornerRadius: 28,
-                                customBorderColor: card.albumArtPalettes?.borderColor,
-                                topLeadingRadius: 0,
-                                topTrailingRadius: 0,
-                                bottomLeadingRadius: 28,
-                                bottomTrailingRadius: 28,
-                                isOpenTop: true // Use U-shaped border
-                            )
-                            .frame(width: cardWidth, height: cardHeight * 0.4)
-                        )
-                        
-                        // Text Content Area - Centered in bottom half
-                        VStack {
+                    )
+                    
+                    // Text Content Area - Centered in bottom half
+                    VStack {
+                        Spacer()
+                        HStack {
                             Spacer()
-                            HStack {
-                                Spacer()
-                                VStack(alignment: .center, spacing: 4) {
-                                    // Title with auto-scroll
-                                    titleView
-                                    
-                                    // Artist name
-                                    artistView
-                                    
-                                    // Collection Name & Token ID
-                                    if let collectionName = collectionName {
-                                        collectionNameView(collectionName)
-                                    }
-                                    if let tokenId = tokenId {
-                                        tokenIdView(tokenId)
-                                    }
+                            VStack(alignment: .center, spacing: 4) {
+                                // Title with auto-scroll
+                                titleView
+                                
+                                // Artist name
+                                artistView
+                                
+                                // Collection Name & Token ID
+                                if let collectionName = collectionName {
+                                    collectionNameView(collectionName)
                                 }
-                                .frame(width: cardWidth - borderWidth * 2)
-                                Spacer()
+                                if let tokenId = tokenId {
+                                    tokenIdView(tokenId)
+                                }
                             }
-                            .padding(.horizontal, textHorizontalPadding)
+                            .frame(width: cardWidth - borderWidth * 2)
                             Spacer()
                         }
-                        .frame(width: cardWidth, height: cardHeight * 0.4)
+                        .padding(.horizontal, textHorizontalPadding)
+                        Spacer()
                     }
-                    .clipped() // Clip to remove any border artifacts extending outside bounds
+                    .frame(width: cardWidth, height: cardHeight * 0.4)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
-                
-                // Craft Number Badge (Top Right, protruding)
-                if let craftNumber = card.craftNumber {
-                    craftNumberBadge(craftNumber)
-                }
+                .clipped() // Clip to remove any border artifacts extending outside bounds
             }
-            .padding(.top, 16) // Space for badge that protrudes upward
-            .scaleEffect(isPressed ? 0.96 : 1.0)
-            .rotation3DEffect(
-                .degrees(rotationX),
-                axis: (x: 1, y: 0, z: 0),
-                perspective: 0.5
-            )
-            .rotation3DEffect(
-                .degrees(rotationY),
-                axis: (x: 0, y: 1, z: 0),
-                perspective: 0.5
-            )
-            .if(enable3DGestures) { view in
-                view.gesture(dragGesture)
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
+            
+            // Craft Number Badge (Top Right, protruding)
+            if let craftNumber = card.craftNumber {
+                craftNumberBadge(craftNumber)
             }
         }
-        .buttonStyle(PlainButtonStyle())
+        .padding(.top, 16) // Space for badge that protrudes upward
+        .scaleEffect(isPressed ? 0.96 : 1.0)
+        .rotation3DEffect(
+            .degrees(rotationX),
+            axis: (x: 1, y: 0, z: 0),
+            perspective: 0.5
+        )
+        .rotation3DEffect(
+            .degrees(rotationY),
+            axis: (x: 0, y: 1, z: 0),
+            perspective: 0.5
+        )
+        .if(enable3DGestures) { view in
+            view.gesture(dragGesture)
+        }
+    }
+    
+    var body: some View {
+        if isInteractive {
+            Button(action: {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                    isPressed = true
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                        isPressed = false
+                    }
+                    onPress()
+                }
+            }) {
+                cardContent
+            }
+            .buttonStyle(PlainButtonStyle())
+        } else {
+            cardContent
+        }
     }
     
     // MARK: - Title View with Auto-Scroll

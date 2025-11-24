@@ -27,6 +27,13 @@ targets:
       SWIFT_DEBUG_DYLIB_ENABLED: NO
       ENABLE_DEBUG_DYLIB: NO
       ENABLE_PREVIEWS: NO
+      CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+      CLANG_CXX_LIBRARY: "libc++"
+      OTHER_CPLUSPLUSFLAGS: "$(OTHER_CFLAGS) -fmodules"
+      SWIFT_OBJC_BRIDGING_HEADER: "TuneTown/Native/TuneTown-Bridging-Header.h"
+      HEADER_SEARCH_PATHS: "$(SRCROOT)/TuneTown/Native"
+    frameworks:
+      - OpenGLES
     dependencies:
       - package: supabase-swift
         product: Supabase

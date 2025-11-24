@@ -226,9 +226,11 @@ struct LibraryView: View {
                                     card: card,
                                     cardWidth: cardWidth,
                                     cardHeight: cardHeight,
-                                    onPress: {}
+                                    onPress: {},
+                                    isInteractive: false
                                 )
                             }
+                            .buttonStyle(PlainButtonStyle())
                             .padding(wrapperMargin)
                         }
                     }

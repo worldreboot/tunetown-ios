@@ -4,11 +4,11 @@ import Supabase
 struct CardDetailsView: View {
     let cardId: Int
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.hideTabBar) private var hideTabBar
     
     @State private var cardData: CardData?
     @State private var isLoading = true
     @State private var errorMessage: String?
-    @State private var isFocusModalVisible = false
     
     var body: some View {
         ZStack {
@@ -32,72 +32,28 @@ struct CardDetailsView: View {
                     .cornerRadius(8)
                 }
             } else if let cardData = cardData {
-                ScrollView {
-                    VStack(spacing: 24) {
-                        // Card Preview
-                        Button(action: {
-                            isFocusModalVisible = true
-                        }) {
-                            CardView(
-                                card: UserCard(
-                                    id: cardData.id,
-                                    imageUrl: cardData.imageUrl,
-                                    trackName: cardData.trackName,
-                                    artistName: cardData.artistName,
-                                    rarityTier: cardData.rarityTier,
-                                    craftNumber: cardData.craftNumber,
-                                    paletteAlbumSpotifyId: cardData.paletteAlbumSpotifyId,
-                                    albumArtPalettes: cardData.albumArtPalettes,
-                                    droppedAt: nil
-                                ),
-                                cardWidth: min(UIScreen.main.bounds.width * 0.75, 300),
-                                cardHeight: min(UIScreen.main.bounds.width * 0.75 * 1.5, 450),
-                                onPress: {}
-                            )
-                        }
-                        .padding(.top, 60)
-                        
-                        // Rhythm Game Section
-                        VStack(spacing: 12) {
-                            Text("Earn Rhythm Coins")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundColor(.white)
-                            
-                            Text("Tap along to this track's beat map to score bonus currency.")
-                                .font(.system(size: 13))
-                                .foregroundColor(Color(red: 183/255, green: 184/255, blue: 216/255))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                            
-                            Button(action: {
-                                // TODO: Navigate to rhythm game
-                            }) {
-                                VStack(spacing: 6) {
-                                    Text("Play Rhythm Game")
-                                        .font(.system(size: 16, weight: .bold))
-                                        .foregroundColor(.white)
-                                    
-                                    Text(cardData.spotifyTrackId != nil ? "Use this drop in the new game mode." : "Beat data is syncing for this drop.")
-                                        .font(.system(size: 13))
-                                        .foregroundColor(Color(red: 215/255, green: 216/255, blue: 255/255))
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                                .padding(.horizontal, 20)
-                                .background(
-                                    cardData.spotifyTrackId != nil ?
-                                    Color(red: 57/255, green: 66/255, blue: 255/255) :
-                                    Color(red: 57/255, green: 66/255, blue: 255/255).opacity(0.5)
-                                )
-                                .cornerRadius(20)
-                                .shadow(color: .black.opacity(0.3), radius: 10, x: 0, y: 5)
-                            }
-                            .disabled(cardData.spotifyTrackId == nil)
-                            .padding(.horizontal, 24)
-                            .padding(.top, 18)
-                        }
-                        .padding(.bottom, 32)
-                    }
+                // Expanded card view - centered on screen
+                VStack {
+                    Spacer()
+                    
+                    CardView(
+                        card: UserCard(
+                            id: cardData.id,
+                            imageUrl: cardData.imageUrl,
+                            trackName: cardData.trackName,
+                            artistName: cardData.artistName,
+                            rarityTier: cardData.rarityTier,
+                            craftNumber: cardData.craftNumber,
+                            paletteAlbumSpotifyId: cardData.paletteAlbumSpotifyId,
+                            albumArtPalettes: cardData.albumArtPalettes,
+                            droppedAt: nil
+                        ),
+                        cardWidth: min(UIScreen.main.bounds.width * 0.75, 300),
+                        cardHeight: min(UIScreen.main.bounds.width * 0.75 * 1.6, 480),
+                        onPress: {}
+                    )
+                    
+                    Spacer()
                 }
             }
         }
@@ -113,37 +69,16 @@ struct CardDetailsView: View {
                 }
             }
         }
-        .overlay(
-            // Back button overlay (positioned absolutely)
-            VStack {
-                HStack {
-                    Button(action: {
-                        dismiss()
-                    }) {
-                        Image(systemName: "arrow.back")
-                            .foregroundColor(.white)
-                            .font(.system(size: 24))
-                            .frame(width: 44, height: 44)
-                            .background(Color(red: 34/255, green: 36/255, blue: 58/255).opacity(0.85))
-                            .clipShape(Circle())
-                            .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 2)
-                    }
-                    .padding(.leading, 18)
-                    .padding(.top, 38)
-                    
-                    Spacer()
-                }
-                Spacer()
-            }
-            .allowsHitTesting(true)
-        )
-        .sheet(isPresented: $isFocusModalVisible) {
-            FocusModalView(cardData: cardData!)
-        }
         .onAppear {
+            // Hide tab bar when this view appears
+            hideTabBar?(true)
             Task {
                 await fetchCardData()
             }
+        }
+        .onDisappear {
+            // Show tab bar when this view disappears
+            hideTabBar?(false)
         }
     }
     
@@ -293,45 +228,6 @@ private struct CardData {
     let spotifyTrackId: String?
     let paletteAlbumSpotifyId: String?
     let albumArtPalettes: AlbumArtPalettes?
-}
-
-private struct FocusModalView: View {
-    let cardData: CardData
-    @Environment(\.dismiss) private var dismiss
-    
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.75)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    dismiss()
-                }
-            
-            VStack {
-                Spacer()
-                
-                CardView(
-                    card: UserCard(
-                        id: cardData.id,
-                        imageUrl: cardData.imageUrl,
-                        trackName: cardData.trackName,
-                        artistName: cardData.artistName,
-                        rarityTier: cardData.rarityTier,
-                        craftNumber: cardData.craftNumber,
-                        paletteAlbumSpotifyId: cardData.paletteAlbumSpotifyId,
-                        albumArtPalettes: cardData.albumArtPalettes,
-                        droppedAt: nil
-                    ),
-                    cardWidth: UIScreen.main.bounds.width * 0.85,
-                    cardHeight: UIScreen.main.bounds.width * 0.85 * 1.5,
-                    onPress: {}
-                )
-                
-                Spacer()
-            }
-        }
-        .presentationBackground(.clear)
-    }
 }
 
 #Preview {
