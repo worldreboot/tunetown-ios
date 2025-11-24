@@ -35,16 +35,19 @@ struct AlbumArtPalettes: Codable, Hashable {
 }
 
 struct ArtistCollectionSummary: Codable, Identifiable, Hashable {
-    let id: String // artist_id
-    let artistId: String
+    let id: String // artist_id (used for Identifiable protocol)
     let artistName: String?
     let artistImageUrl: String?
     let collectedTrackCount: Int
     let totalCoreTracks: Int
     
+    // Computed property for convenience (returns id)
+    var artistId: String {
+        return id
+    }
+    
     enum CodingKeys: String, CodingKey {
         case id = "artist_id"
-        case artistId
         case artistName = "artist_name"
         case artistImageUrl = "artist_image_url"
         case collectedTrackCount = "collected_track_count"

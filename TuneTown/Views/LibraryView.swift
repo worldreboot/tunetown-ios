@@ -266,7 +266,8 @@ struct LibraryView: View {
                                 destination: ArtistDiscographyView(
                                     artistName: artist.artistName ?? "Unknown Artist",
                                     artistId: artist.artistId,
-                                    artistSpotifyId: artist.artistId
+                                    artistSpotifyId: artist.artistId,
+                                    trackId: nil
                                 )
                             ) {
                                 ArtistCardView(
@@ -276,6 +277,7 @@ struct LibraryView: View {
                                     onPress: {}
                                 )
                             }
+                            .buttonStyle(PlainButtonStyle())
                             .padding(wrapperMargin)
                         }
                     }
@@ -452,7 +454,7 @@ struct LibraryView: View {
             if !artistIds.isEmpty {
                 struct XPResponse: Codable {
                     let artistSpotifyId: String
-                    let artistXp: Int
+                    let artistXp: Int64
                     
                     enum CodingKeys: String, CodingKey {
                         case artistSpotifyId = "artist_spotify_id"
@@ -464,12 +466,12 @@ struct LibraryView: View {
                     .from("user_artist_progress")
                     .select("artist_spotify_id, artist_xp")
                     .eq("user_id", value: user.id)
-                    .in("artist_spotify_id", value: artistIds)
+                    .in("artist_spotify_id", values: artistIds)
                     .execute()
                     .value
                 
                 xpData.forEach { xp in
-                    levels[xp.artistSpotifyId] = getLevelFromXP(xp.artistXp)
+                    levels[xp.artistSpotifyId] = getLevelFromXP(Int(xp.artistXp))
                 }
             }
             
@@ -677,9 +679,28 @@ struct ArtistCardView: View {
     let cardWidth: CGFloat
     let onPress: () -> Void
     
+    // Get border color based on level (matching badge rarity tiers)
+    private var borderColor: Color {
+        guard let level = level else {
+            return Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2)
+        }
+        
+        let badgeStyle: PremiumBadgeVisual
+        if level >= 10 {
+            badgeStyle = PremiumBadgeStyles.epic // Epic style for high levels
+        } else if level >= 7 {
+            badgeStyle = PremiumBadgeStyles.craft1 // Gold
+        } else if level >= 4 {
+            badgeStyle = PremiumBadgeStyles.craft2 // Silver
+        } else {
+            badgeStyle = PremiumBadgeStyles.craft3 // Bronze
+        }
+        
+        return Color(hex: badgeStyle.borderColor) ?? Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2)
+    }
+    
     var body: some View {
-        Button(action: onPress) {
-            VStack(spacing: 8) {
+        VStack(spacing: 8) {
                 ZStack {
                     // Artist Image
                     if let imageUrl = artist.artistImageUrl, let url = URL(string: imageUrl) {
@@ -704,42 +725,40 @@ struct ArtistCardView: View {
                             .font(.system(size: 40))
                             .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
                     }
-                    
-                    // Level Badge
-                    if let level = level {
-                        VStack {
-                            Spacer()
-                            HStack {
-                                Spacer()
-                                Text("\(level)")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .padding(6)
-                                    .background(Color(red: 127/255, green: 108/255, blue: 255/255))
-                                    .clipShape(Circle())
-                                    .overlay(Circle().stroke(Color.black, lineWidth: 2))
-                                    .padding(8)
-                            }
-                        }
-                    }
                 }
                 .frame(width: cardWidth, height: cardWidth)
                 .background(Color.white.opacity(0.05))
                 .cornerRadius(16)
                 .overlay(
                     RoundedRectangle(cornerRadius: 16)
-                        .stroke(Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2), lineWidth: 1)
+                        .stroke(borderColor, lineWidth: 4)
+                )
+                .overlay(
+                    // Level Badge - Bottom Center, protruding downward
+                    Group {
+                        if let level = level {
+                            VStack {
+                                Spacer()
+                                HStack {
+                                    Spacer()
+                                    ArtistLevelBadge(level: level, fontSize: 14)
+                                    Spacer()
+                                }
+                            }
+                            .offset(y: 12) // Protrude downward, similar to craft badge protruding upward
+                        }
+                    }
+                    .frame(width: cardWidth, height: cardWidth)
                 )
                 
                 Text(artist.artistName ?? "Unknown Artist")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.monumentExtended(size: 13))
                     .foregroundColor(.white)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .frame(width: cardWidth)
-            }
+                    .padding(.top, 8)
         }
-        .buttonStyle(PlainButtonStyle())
     }
 }
 
