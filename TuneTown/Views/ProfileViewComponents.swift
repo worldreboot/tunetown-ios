@@ -462,25 +462,70 @@ struct SpaceTilesGrid: View {
                                 switch value {
                                 case .second(true, let drag):
                                     if let drag = drag, draggingTileId == tile.id {
-                                        // Calculate new position based on drop location
+                                        // Calculate new position based on drop location using actual layout
+                                        let currentPosition = layout[tile.id] ?? (x: 0, y: 0)
+                                        let newX = currentPosition.x + drag.translation.width
+                                        let newY = currentPosition.y + drag.translation.height
+                                        
+                                        // Find the closest tile position or column
                                         let tileWidth = spaceTileWidth + tileGap
-                                        let avgTileHeight = spaceTileWidth + tileGap
+                                        let targetColumn = Int(round(newX / tileWidth))
+                                        let clampedColumn = max(0, min(numColumns - 1, targetColumn))
                                         
-                                        let currentRow = index / numColumns
-                                        let currentCol = index % numColumns
+                                        // Find the best insertion point in the target column
+                                        var bestIndex = index
+                                        var minDistance: CGFloat = .infinity
                                         
-                                        let colOffset = Int(round(drag.translation.width / tileWidth))
-                                        let rowOffset = Int(round(drag.translation.height / avgTileHeight))
+                                        for (otherIndex, otherTile) in tiles.enumerated() {
+                                            if otherTile.id == tile.id { continue }
+                                            
+                                            let otherPosition = layout[otherTile.id] ?? (x: 0, y: 0)
+                                            let otherColumn = Int(round(otherPosition.x / tileWidth))
+                                            
+                                            if otherColumn == clampedColumn {
+                                                let distance = abs(newY - otherPosition.y)
+                                                if distance < minDistance {
+                                                    minDistance = distance
+                                                    // Insert before this tile if we're above it, after if below
+                                                    bestIndex = newY < otherPosition.y ? otherIndex : otherIndex + 1
+                                                }
+                                            }
+                                        }
                                         
-                                        let targetCol = max(0, min(numColumns - 1, currentCol + colOffset))
-                                        let targetRow = max(0, currentRow + rowOffset)
-                                        let targetIndex = min(tiles.count - 1, max(0, targetRow * numColumns + targetCol))
+                                        // If no tile found in column, append to end
+                                        if bestIndex == index {
+                                            // Check if we should place at end of column
+                                            var columnTiles: [(Int, SpaceTile)] = []
+                                            for (idx, t) in tiles.enumerated() {
+                                                if t.id == tile.id { continue }
+                                                let pos = layout[t.id] ?? (x: 0, y: 0)
+                                                let col = Int(round(pos.x / tileWidth))
+                                                if col == clampedColumn {
+                                                    columnTiles.append((idx, t))
+                                                }
+                                            }
+                                            if let lastInColumn = columnTiles.max(by: { 
+                                                let pos1 = layout[$0.1.id] ?? (x: 0, y: 0)
+                                                let pos2 = layout[$1.1.id] ?? (x: 0, y: 0)
+                                                return pos1.y < pos2.y
+                                            }) {
+                                                bestIndex = lastInColumn.0 + 1
+                                            } else {
+                                                // Place at beginning of column
+                                                bestIndex = clampedColumn < tiles.count ? clampedColumn : tiles.count
+                                            }
+                                        }
                                         
-                                        if targetIndex != index && targetIndex >= 0 && targetIndex < tiles.count {
+                                        // Clamp to valid range
+                                        bestIndex = max(0, min(tiles.count - 1, bestIndex))
+                                        
+                                        if bestIndex != index && bestIndex >= 0 && bestIndex < tiles.count {
                                             // Reorder tiles
                                             var newTiles = tiles
                                             let removedTile = newTiles.remove(at: index)
-                                            newTiles.insert(removedTile, at: targetIndex)
+                                            // Adjust insertion index if we removed a tile before it
+                                            let adjustedIndex = bestIndex > index ? bestIndex - 1 : bestIndex
+                                            newTiles.insert(removedTile, at: max(0, min(newTiles.count, adjustedIndex)))
                                             spaceTiles = newTiles
                                             onTileReorder(newTiles)
                                         }
@@ -524,7 +569,7 @@ struct SpaceTileView: View {
     let onDelete: () -> Void
     let onEdit: () -> Void
     
-    @State private var wobbleOffset: CGFloat = 0
+    @State private var wobbleAngle: Double = 0
     
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -544,7 +589,7 @@ struct SpaceTileView: View {
             }
             .frame(width: width, height: height)
             .cornerRadius(12)
-            .rotationEffect(.degrees(isEditingMode && !isDragging ? wobbleOffset : 0))
+            .rotationEffect(.degrees(isEditingMode && !isDragging ? wobbleAngle : 0))
             
             if isEditingMode {
                 HStack {
@@ -581,17 +626,28 @@ struct SpaceTileView: View {
                 stopWobbleAnimation()
             }
         }
+        .onChange(of: isDragging) { dragging in
+            if dragging {
+                stopWobbleAnimation()
+            } else if isEditingMode {
+                startWobbleAnimation()
+            }
+        }
     }
     
     private func startWobbleAnimation() {
-        withAnimation(.easeInOut(duration: 0.2).repeatForever(autoreverses: true)) {
-            wobbleOffset = 2
+        // Create a repeating animation that alternates between -2 and 2 degrees
+        withAnimation(
+            Animation.easeInOut(duration: 0.2)
+                .repeatForever(autoreverses: true)
+        ) {
+            wobbleAngle = 2
         }
     }
     
     private func stopWobbleAnimation() {
-        withAnimation {
-            wobbleOffset = 0
+        withAnimation(.easeInOut(duration: 0.2)) {
+            wobbleAngle = 0
         }
     }
 }

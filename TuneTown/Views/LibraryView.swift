@@ -269,7 +269,8 @@ struct LibraryView: View {
                                     artistName: artist.artistName ?? "Unknown Artist",
                                     artistId: artist.artistId,
                                     artistSpotifyId: artist.artistId,
-                                    trackId: nil
+                                    trackId: nil,
+                                    isFromCollectPage: false
                                 )
                             ) {
                                 ArtistCardView(

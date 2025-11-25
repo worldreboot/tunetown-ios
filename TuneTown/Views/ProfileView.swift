@@ -26,6 +26,9 @@ struct ProfileView: View {
     @State private var showAlbumBackgroundImagePicker = false
     @State private var showProfileBackgroundColorPicker = false
     @State private var showDropdown = false
+    @State private var pendingTileType: String? = nil
+    @State private var isTransitioningToChildModal = false
+    @State private var pendingPicturePicker = false
     
     @State private var selectedTileType: String = ""
     @State private var userArtists: [ArtistOption] = []
@@ -73,7 +76,8 @@ struct ProfileView: View {
     }
     
     var body: some View {
-        ZStack {
+        let _ = print("⚪ [DEBUG] ProfileView body computed, showTileModal: \(showTileModal), selectedTileType: '\(selectedTileType)'")
+        return ZStack {
             (Color(hex: profileBackgroundColor) ?? Color.black)
                 .ignoresSafeArea()
             
@@ -81,97 +85,114 @@ struct ProfileView: View {
                 ProgressView()
                     .progressViewStyle(CircularProgressViewStyle(tint: .white))
             } else {
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 0) {
-                        // Header
-                        ProfileHeader(
-                            targetUserId: targetUserId,
-                            currentUserId: currentUserId,
-                            isBlocked: isBlocked,
-                            showDropdown: $showDropdown,
-                            onBack: {
-                                // Navigate back if viewing other user
-                            },
-                            onSettings: {
-                                onSettingsPress?()
-                            },
-                            onBlockUser: { userId in
-                                Task {
-                                    await handleBlockUser(userId)
-                                }
-                            },
-                            onUnblockUser: { userId in
-                                Task {
-                                    await handleUnblockUser(userId)
-                                }
-                            }
-                        )
-                        .padding(.top, 20)
-                        
-                        // Profile Picture
-                        ProfilePicture(
-                            avatarUrl: profile?.avatarUrl,
-                            isBlocked: isBlocked && targetUserId != nil && currentUserId != targetUserId
-                        )
-                        .padding(.top, 20)
-                        .padding(.bottom, 20)
-                        
-                        // Name and Username
-                        ProfileName(
-                            fullName: profile?.fullName,
-                            username: profile?.username
-                        )
-                        .padding(.bottom, 8)
-                        
-                        // Bio
-                        if let bio = profile?.bio, !bio.isEmpty {
-                            Text(bio)
-                                .font(.system(size: 14))
-                                .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 20)
-                                .padding(.bottom, 30)
-                        }
-                        
-                        // Navigation Tabs
-                        ProfileTabs(activeTab: $activeTab)
-                            .padding(.bottom, 20)
-                        
-                        // Tab Content
-                        if activeTab == .space {
-                            SpaceContent(
-                                tiles: spaceTiles,
-                                isOwnProfile: targetUserId == nil || currentUserId == targetUserId,
-                                isEmpty: spaceTiles.isEmpty,
-                                isEditingMode: isEditingMode,
-                                spaceTileWidth: spaceTileWidth,
-                                spaceTileCardHeight: spaceTileCardHeight,
-                                tileGap: tileGap,
-                                numColumns: numColumns,
-                                draggingTileId: $draggingTileId,
-                                dragOffset: $dragOffset,
-                                spaceTiles: $spaceTiles,
-                                onDeleteTile: { tileId in
+                GeometryReader { geometry in
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            // Header
+                            ProfileHeader(
+                                targetUserId: targetUserId,
+                                currentUserId: currentUserId,
+                                isBlocked: isBlocked,
+                                showDropdown: $showDropdown,
+                                onBack: {
+                                    // Navigate back if viewing other user
+                                },
+                                onSettings: {
+                                    onSettingsPress?()
+                                },
+                                onBlockUser: { userId in
                                     Task {
-                                        await handleDeleteTile(tileId)
+                                        await handleBlockUser(userId)
                                     }
                                 },
-                                onEditTile: { tile in
-                                    handleEditTile(tile)
-                                },
-                                onCreatePress: {
-                                    showCreateModal = true
-                                },
-                                onTileReorder: { newTiles in
-                                    spaceTiles = newTiles
+                                onUnblockUser: { userId in
+                                    Task {
+                                        await handleUnblockUser(userId)
+                                    }
                                 }
                             )
-                        } else {
-                            // Recent tab placeholder
-                            RecentContent()
+                            .padding(.top, 20)
+                            
+                            // Profile Picture
+                            ProfilePicture(
+                                avatarUrl: profile?.avatarUrl,
+                                isBlocked: isBlocked && targetUserId != nil && currentUserId != targetUserId
+                            )
+                            .padding(.top, 20)
+                            .padding(.bottom, 20)
+                            
+                            // Name and Username
+                            ProfileName(
+                                fullName: profile?.fullName,
+                                username: profile?.username
+                            )
+                            .padding(.bottom, 8)
+                            
+                            // Bio
+                            if let bio = profile?.bio, !bio.isEmpty {
+                                Text(bio)
+                                    .font(.system(size: 14))
+                                    .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 20)
+                                    .padding(.bottom, 30)
+                            }
+                            
+                            // Navigation Tabs
+                            ProfileTabs(activeTab: $activeTab)
+                                .padding(.bottom, 20)
+                            
+                            // Tab Content
+                            if activeTab == .space {
+                                SpaceContent(
+                                    tiles: spaceTiles,
+                                    isOwnProfile: targetUserId == nil || currentUserId == targetUserId,
+                                    isEmpty: spaceTiles.isEmpty,
+                                    isEditingMode: isEditingMode,
+                                    spaceTileWidth: spaceTileWidth,
+                                    spaceTileCardHeight: spaceTileCardHeight,
+                                    tileGap: tileGap,
+                                    numColumns: numColumns,
+                                    draggingTileId: $draggingTileId,
+                                    dragOffset: $dragOffset,
+                                    spaceTiles: $spaceTiles,
+                                    onDeleteTile: { tileId in
+                                        Task {
+                                            await handleDeleteTile(tileId)
+                                        }
+                                    },
+                                    onEditTile: { tile in
+                                        handleEditTile(tile)
+                                    },
+                                    onCreatePress: {
+                                        showCreateModal = true
+                                    },
+                                    onTileReorder: { newTiles in
+                                        spaceTiles = newTiles
+                                    }
+                                )
+                            } else {
+                                // Recent tab placeholder
+                                RecentContent()
+                            }
                         }
+                        .padding(.bottom, {
+                            // Tab bar height (60) + safe area + floating button area (if visible) + extra spacing
+                            let tabBarHeight: CGFloat = 60
+                            let floatingButtonHeight: CGFloat = 80 // Approximate height of floating buttons
+                            let extraSpacing: CGFloat = 150 // Significantly increased spacing to ensure all content is visible
+                            
+                            // Check if floating buttons are visible
+                            let hasFloatingButtons = activeTab == .space && !spaceTiles.isEmpty && (targetUserId == nil || currentUserId == targetUserId)
+                            
+                            if hasFloatingButtons {
+                                return geometry.safeAreaInsets.bottom + tabBarHeight + floatingButtonHeight + extraSpacing
+                            } else {
+                                return geometry.safeAreaInsets.bottom + tabBarHeight + extraSpacing
+                            }
+                        }())
                     }
-                    .padding(.bottom, 100)
+                    .contentShape(Rectangle()) // Ensure the entire content area is scrollable
                 }
             }
             
@@ -200,54 +221,110 @@ struct ProfileView: View {
             
             // Floating Action Buttons
             if activeTab == .space && !spaceTiles.isEmpty && (targetUserId == nil || currentUserId == targetUserId) {
-                VStack {
-                    Spacer()
-                    if isEditingMode {
-                        EditingModeBar(
-                            profileBackgroundColor: profileBackgroundColor,
-                            onColorPicker: {
-                                showProfileBackgroundColorPicker = true
-                            },
-                            onAdd: {
-                                showCreateModal = true
-                            },
-                            onDone: {
-                                Task {
-                                    await saveSpaceTilePositions()
-                                    await saveProfileBackgroundColor()
-                                    isEditingMode = false
+                GeometryReader { geometry in
+                    VStack {
+                        Spacer()
+                        if isEditingMode {
+                            EditingModeBar(
+                                profileBackgroundColor: profileBackgroundColor,
+                                onColorPicker: {
+                                    showProfileBackgroundColorPicker = true
+                                },
+                                onAdd: {
+                                    showCreateModal = true
+                                },
+                                onDone: {
+                                    Task {
+                                        await saveSpaceTilePositions()
+                                        await saveProfileBackgroundColor()
+                                        isEditingMode = false
+                                    }
                                 }
-                            }
-                        )
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 30)
-                    } else {
-                        FloatingActionButtons(
-                            onAdd: {
-                                showCreateModal = true
-                            },
-                            onEdit: {
-                                isEditingMode = true
-                            }
-                        )
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 30)
+                            )
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, geometry.safeAreaInsets.bottom + 80) // Tab bar height (60) + safe area + padding
+                        } else {
+                            FloatingActionButtons(
+                                onAdd: {
+                                    showCreateModal = true
+                                },
+                                onEdit: {
+                                    isEditingMode = true
+                                }
+                            )
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, geometry.safeAreaInsets.bottom + 80) // Tab bar height (60) + safe area + padding
+                        }
                     }
                 }
             } else if activeTab == .space && spaceTiles.isEmpty && (targetUserId == nil || currentUserId == targetUserId) {
                 // Welcome card with create button when empty
             }
         }
-        .sheet(isPresented: $showCreateModal) {
+        .sheet(isPresented: $showCreateModal, onDismiss: {
+            print("🔵 [DEBUG] CreateTileModal dismissed")
+            print("🔵 [DEBUG] pendingTileType: \(pendingTileType ?? "nil")")
+            // Check for pending selection
+            if let tileType = pendingTileType {
+                print("🔵 [DEBUG] Found pending tile type: \(tileType)")
+                // Clear pending immediately
+                pendingTileType = nil
+                
+                Task { @MainActor in
+                    print("🔵 [DEBUG] Task started, waiting 0.3s...")
+                    // Wait for dismiss animation
+                    try? await Task.sleep(nanoseconds: 300_000_000) // 0.3s
+                    
+                    print("🔵 [DEBUG] Setting selectedTileType to: \(tileType)")
+                    // Update the data AND show the sheet in the same block
+                    selectedTileType = tileType
+                    print("🔵 [DEBUG] selectedTileType is now: \(selectedTileType)")
+                    print("🔵 [DEBUG] Setting showTileModal to true")
+                    showTileModal = true
+                    print("🔵 [DEBUG] showTileModal is now: \(showTileModal)")
+                }
+            } else {
+                print("🔵 [DEBUG] No pending tile type found")
+            }
+        }) {
             CreateTileModal(
                 onSelectType: { tileType in
-                    selectedTileType = tileType
+                    print("🟢 [DEBUG] CreateTileModal onSelectType called with: \(tileType)")
+                    pendingTileType = tileType
+                    print("🟢 [DEBUG] pendingTileType set to: \(pendingTileType ?? "nil")")
+                    print("🟢 [DEBUG] Setting showCreateModal to false")
                     showCreateModal = false
-                    showTileModal = true
                 }
             )
         }
-        .sheet(isPresented: $showTileModal) {
+        .sheet(isPresented: $showTileModal, onDismiss: {
+            print("🟡 [DEBUG] TileCreationModal dismissed")
+            print("🟡 [DEBUG] isTransitioningToChildModal: \(isTransitioningToChildModal)")
+            print("🟡 [DEBUG] pendingPicturePicker: \(pendingPicturePicker)")
+            print("🟡 [DEBUG] Other modals state - showCreateModal: \(showCreateModal), showArtistSelection: \(showArtistSelection), showSongSelection: \(showSongSelection), showAlbumSelection: \(showAlbumSelection), showAlbumBackgroundImagePicker: \(showAlbumBackgroundImagePicker), showColorPicker: \(showColorPicker), showAlbumBackgroundColorPicker: \(showAlbumBackgroundColorPicker), showAlbumIconColorPicker: \(showAlbumIconColorPicker)")
+            
+            // If we're pending the picture picker, show it after a delay
+            if pendingPicturePicker {
+                pendingPicturePicker = false
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                    print("🟣 [DEBUG] Showing picture picker after TileCreationModal dismissed")
+                    showPicturePicker = true
+                }
+            }
+            
+            // Reset selectedTileType only when TileCreationModal is dismissed AND we're not transitioning to a child modal
+            // Don't clear it if we're transitioning to a child modal (color picker, selection modals, picture picker, etc.)
+            if !isTransitioningToChildModal && !showCreateModal && !showArtistSelection && !showSongSelection && !showAlbumSelection && !showAlbumBackgroundImagePicker && !showColorPicker && !showAlbumBackgroundColorPicker && !showAlbumIconColorPicker && !showPicturePicker && !pendingPicturePicker {
+                print("🟡 [DEBUG] Clearing selectedTileType - no child modals are showing and not transitioning")
+                selectedTileType = ""
+            } else {
+                print("🟡 [DEBUG] Preserving selectedTileType - transitioning to child modal or child modal is showing")
+            }
+        }) {
+            let _ = print("🟠 [DEBUG] TileCreationModal sheet body closure evaluated")
+            let _ = print("🟠 [DEBUG] selectedTileType at sheet construction: '\(selectedTileType)' (isEmpty: \(selectedTileType.isEmpty))")
+            let _ = print("🟠 [DEBUG] showTileModal value: \(showTileModal)")
             TileCreationModal(
                 tileType: selectedTileType,
                 selectedArtist: $selectedArtist,
@@ -260,51 +337,105 @@ struct ProfileView: View {
                 albumIconColor: $albumIconColor,
                 showPicturePicker: $showPicturePicker,
                 onBack: {
+                    print("🔵 [DEBUG] TileCreationModal back button pressed")
                     showTileModal = false
-                    showCreateModal = true
+                    Task { @MainActor in
+                        // Small delay to ensure TileCreationModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        // Go back to CreateTileModal
+                        print("🔵 [DEBUG] Reopening CreateTileModal after TileCreationModal back")
+                        showCreateModal = true
+                    }
                 },
                 onChooseArtist: {
-                    Task {
-                        await fetchUserArtists()
-                    }
+                    isTransitioningToChildModal = true
                     showTileModal = false
-                    showArtistSelection = true
+                    Task { @MainActor in
+                        // Small delay to ensure TileCreationModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        showArtistSelection = true
+                        // Reset flag after a short delay to allow modal to open
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        isTransitioningToChildModal = false
+                    }
                 },
                 onChooseSong: {
-                    Task {
-                        await fetchUserSongs()
-                    }
+                    isTransitioningToChildModal = true
                     showTileModal = false
-                    showSongSelection = true
+                    Task { @MainActor in
+                        // Small delay to ensure TileCreationModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        showSongSelection = true
+                        // Reset flag after a short delay to allow modal to open
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        isTransitioningToChildModal = false
+                    }
                 },
                 onChooseAlbum: {
-                    Task {
-                        await fetchUserAlbums()
-                    }
+                    isTransitioningToChildModal = true
                     showTileModal = false
-                    showAlbumSelection = true
+                    Task { @MainActor in
+                        // Small delay to ensure TileCreationModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        showAlbumSelection = true
+                        // Reset flag after a short delay to allow modal to open
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        isTransitioningToChildModal = false
+                    }
                 },
                 onChoosePicture: {
-                    showPicturePicker = true
+                    print("🟣 [DEBUG] onChoosePicture called, selectedTileType: '\(selectedTileType)'")
+                    isTransitioningToChildModal = true
+                    pendingPicturePicker = true
+                    showTileModal = false
+                    // The picture picker will be shown in the onDismiss handler after the sheet is fully dismissed
                 },
                 onThemePress: {
-                    if selectedTileType == "Artist" {
-                        showColorPicker = true
-                    } else if selectedTileType == "Album" {
-                        showAlbumBackgroundColorPicker = true
+                    print("🟣 [DEBUG] onThemePress called, selectedTileType: '\(selectedTileType)'")
+                    isTransitioningToChildModal = true
+                    showTileModal = false
+                    Task { @MainActor in
+                        // Small delay to ensure TileCreationModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        if selectedTileType == "Artist" {
+                            print("🟣 [DEBUG] Showing color picker for Artist")
+                            showColorPicker = true
+                        } else if selectedTileType == "Album" {
+                            print("🟣 [DEBUG] Showing album background color picker")
+                            showAlbumBackgroundColorPicker = true
+                        }
+                        // Reset flag after a short delay to allow modal to open
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        isTransitioningToChildModal = false
                     }
                 },
                 onIconColorPress: {
-                    if selectedTileType == "Album" {
-                        showAlbumIconColorPicker = true
+                    print("🟣 [DEBUG] onIconColorPress called, selectedTileType: '\(selectedTileType)'")
+                    isTransitioningToChildModal = true
+                    showTileModal = false
+                    Task { @MainActor in
+                        // Small delay to ensure TileCreationModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        if selectedTileType == "Album" {
+                            print("🟣 [DEBUG] Showing album icon color picker")
+                            showAlbumIconColorPicker = true
+                        }
+                        // Reset flag after a short delay to allow modal to open
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        isTransitioningToChildModal = false
                     }
                 },
                 onBackgroundImagePress: {
-                    Task {
-                        await fetchUserSongs()
-                    }
+                    isTransitioningToChildModal = true
                     showTileModal = false
-                    showAlbumBackgroundImagePicker = true
+                    Task { @MainActor in
+                        // Small delay to ensure TileCreationModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        showAlbumBackgroundImagePicker = true
+                        // Reset flag after a short delay to allow modal to open
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        isTransitioningToChildModal = false
+                    }
                 },
                 onSave: {
                     Task {
@@ -313,6 +444,7 @@ struct ProfileView: View {
                 },
                 isSaving: isSavingTile
             )
+            .id(selectedTileType) // Force SwiftUI to recreate the view when tile type changes
         }
         .sheet(isPresented: $showArtistSelection) {
             ArtistSelectionModal(
@@ -320,15 +452,36 @@ struct ProfileView: View {
                 searchQuery: $artistSearchQuery,
                 selectedArtist: $selectedArtist,
                 onBack: {
+                    print("🔵 [DEBUG] ArtistSelectionModal back button pressed")
+                    print("🔵 [DEBUG] selectedTileType when back pressed: '\(selectedTileType)' (isEmpty: \(selectedTileType.isEmpty))")
                     showArtistSelection = false
-                    showTileModal = true
+                    Task { @MainActor in
+                        // Small delay to ensure ArtistSelectionModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        if !selectedTileType.isEmpty {
+                            print("🔵 [DEBUG] Reopening TileCreationModal after ArtistSelectionModal back, selectedTileType: '\(selectedTileType)'")
+                            showTileModal = true
+                        } else {
+                            print("🔵 [DEBUG] Cannot reopen TileCreationModal - selectedTileType is empty")
+                        }
+                    }
                 },
                 onSelect: { artist in
                     selectedArtist = artist
                     showArtistSelection = false
-                    showTileModal = true
+                    Task { @MainActor in
+                        // Small delay to ensure ArtistSelectionModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        showTileModal = true
+                    }
                 }
             )
+            .task {
+                // Fetch data when the sheet actually opens
+                if userArtists.isEmpty {
+                    await fetchUserArtists()
+                }
+            }
         }
         .sheet(isPresented: $showSongSelection) {
             SongSelectionModal(
@@ -338,15 +491,36 @@ struct ProfileView: View {
                 cardWidth: spaceTileWidth,
                 cardHeight: spaceTileCardHeight,
                 onBack: {
+                    print("🔵 [DEBUG] SongSelectionModal back button pressed")
+                    print("🔵 [DEBUG] selectedTileType when back pressed: '\(selectedTileType)' (isEmpty: \(selectedTileType.isEmpty))")
                     showSongSelection = false
-                    showTileModal = true
+                    Task { @MainActor in
+                        // Small delay to ensure SongSelectionModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        if !selectedTileType.isEmpty {
+                            print("🔵 [DEBUG] Reopening TileCreationModal after SongSelectionModal back, selectedTileType: '\(selectedTileType)'")
+                            showTileModal = true
+                        } else {
+                            print("🔵 [DEBUG] Cannot reopen TileCreationModal - selectedTileType is empty")
+                        }
+                    }
                 },
                 onSelect: { song in
                     selectedSong = song
                     showSongSelection = false
-                    showTileModal = true
+                    Task { @MainActor in
+                        // Small delay to ensure SongSelectionModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        showTileModal = true
+                    }
                 }
             )
+            .task {
+                // Fetch data when the sheet actually opens
+                if userSongs.isEmpty {
+                    await fetchUserSongs()
+                }
+            }
         }
         .sheet(isPresented: $showAlbumSelection) {
             AlbumSelectionModal(
@@ -354,15 +528,36 @@ struct ProfileView: View {
                 searchQuery: $albumSearchQuery,
                 selectedAlbum: $selectedAlbum,
                 onBack: {
+                    print("🔵 [DEBUG] AlbumSelectionModal back button pressed")
+                    print("🔵 [DEBUG] selectedTileType when back pressed: '\(selectedTileType)' (isEmpty: \(selectedTileType.isEmpty))")
                     showAlbumSelection = false
-                    showTileModal = true
+                    Task { @MainActor in
+                        // Small delay to ensure AlbumSelectionModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        if !selectedTileType.isEmpty {
+                            print("🔵 [DEBUG] Reopening TileCreationModal after AlbumSelectionModal back, selectedTileType: '\(selectedTileType)'")
+                            showTileModal = true
+                        } else {
+                            print("🔵 [DEBUG] Cannot reopen TileCreationModal - selectedTileType is empty")
+                        }
+                    }
                 },
                 onSelect: { album in
                     selectedAlbum = album
                     showAlbumSelection = false
-                    showTileModal = true
+                    Task { @MainActor in
+                        // Small delay to ensure AlbumSelectionModal is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        showTileModal = true
+                    }
                 }
             )
+            .task {
+                // Fetch data when the sheet actually opens
+                if userAlbums.isEmpty {
+                    await fetchUserAlbums()
+                }
+            }
         }
         .sheet(isPresented: $showColorPicker) {
             ColorPickerModal(
@@ -373,7 +568,31 @@ struct ProfileView: View {
                     "#FFFF00", "#FF00FF", "#00FFFF", "#FFA500", "#800080"
                 ],
                 onDismiss: {
+                    print("🟣 [DEBUG] ColorPickerModal dismissed (color selected)")
                     showColorPicker = false
+                    // Reopen TileCreationModal after color is selected
+                    if !selectedTileType.isEmpty {
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                            print("🟣 [DEBUG] Reopening TileCreationModal after color picker")
+                            showTileModal = true
+                        }
+                    }
+                },
+                onBack: {
+                    print("🟣 [DEBUG] ColorPickerModal back button pressed")
+                    print("🟣 [DEBUG] selectedTileType when back pressed: '\(selectedTileType)' (isEmpty: \(selectedTileType.isEmpty))")
+                    showColorPicker = false
+                    // Always reopen TileCreationModal when back is pressed (if we have a tile type)
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        if !selectedTileType.isEmpty {
+                            print("🟣 [DEBUG] Reopening TileCreationModal after back button, selectedTileType: '\(selectedTileType)'")
+                            showTileModal = true
+                        } else {
+                            print("🟣 [DEBUG] Cannot reopen TileCreationModal - selectedTileType is empty")
+                        }
+                    }
                 }
             )
         }
@@ -389,7 +608,31 @@ struct ProfileView: View {
                     "#1E3A8A", "#7C3AED", "#DC2626", "#059669", "#D97706"
                 ],
                 onDismiss: {
+                    print("🟣 [DEBUG] AlbumBackgroundColorPickerModal dismissed (color selected)")
                     showAlbumBackgroundColorPicker = false
+                    // Reopen TileCreationModal after color is selected
+                    if !selectedTileType.isEmpty {
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                            print("🟣 [DEBUG] Reopening TileCreationModal after album background color picker")
+                            showTileModal = true
+                        }
+                    }
+                },
+                onBack: {
+                    print("🟣 [DEBUG] AlbumBackgroundColorPickerModal back button pressed")
+                    print("🟣 [DEBUG] selectedTileType when back pressed: '\(selectedTileType)' (isEmpty: \(selectedTileType.isEmpty))")
+                    showAlbumBackgroundColorPicker = false
+                    // Always reopen TileCreationModal when back is pressed (if we have a tile type)
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        if !selectedTileType.isEmpty {
+                            print("🟣 [DEBUG] Reopening TileCreationModal after back button, selectedTileType: '\(selectedTileType)'")
+                            showTileModal = true
+                        } else {
+                            print("🟣 [DEBUG] Cannot reopen TileCreationModal - selectedTileType is empty")
+                        }
+                    }
                 }
             )
         }
@@ -404,7 +647,31 @@ struct ProfileView: View {
                     "#1E3A8A", "#7C3AED", "#DC2626", "#059669", "#D97706", "#F59E0B"
                 ],
                 onDismiss: {
+                    print("🟣 [DEBUG] AlbumIconColorPickerModal dismissed (color selected)")
                     showAlbumIconColorPicker = false
+                    // Reopen TileCreationModal after color is selected
+                    if !selectedTileType.isEmpty {
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                            print("🟣 [DEBUG] Reopening TileCreationModal after album icon color picker")
+                            showTileModal = true
+                        }
+                    }
+                },
+                onBack: {
+                    print("🟣 [DEBUG] AlbumIconColorPickerModal back button pressed")
+                    print("🟣 [DEBUG] selectedTileType when back pressed: '\(selectedTileType)' (isEmpty: \(selectedTileType.isEmpty))")
+                    showAlbumIconColorPicker = false
+                    // Always reopen TileCreationModal when back is pressed (if we have a tile type)
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        if !selectedTileType.isEmpty {
+                            print("🟣 [DEBUG] Reopening TileCreationModal after back button, selectedTileType: '\(selectedTileType)'")
+                            showTileModal = true
+                        } else {
+                            print("🟣 [DEBUG] Cannot reopen TileCreationModal - selectedTileType is empty")
+                        }
+                    }
                 }
             )
         }
@@ -429,16 +696,37 @@ struct ProfileView: View {
                 cardWidth: spaceTileWidth,
                 cardHeight: spaceTileCardHeight,
                 onBack: {
+                    print("🔵 [DEBUG] AlbumBackgroundImagePicker back button pressed")
+                    print("🔵 [DEBUG] selectedTileType when back pressed: '\(selectedTileType)' (isEmpty: \(selectedTileType.isEmpty))")
                     showAlbumBackgroundImagePicker = false
-                    showTileModal = true
+                    Task { @MainActor in
+                        // Small delay to ensure AlbumBackgroundImagePicker is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        if !selectedTileType.isEmpty {
+                            print("🔵 [DEBUG] Reopening TileCreationModal after AlbumBackgroundImagePicker back, selectedTileType: '\(selectedTileType)'")
+                            showTileModal = true
+                        } else {
+                            print("🔵 [DEBUG] Cannot reopen TileCreationModal - selectedTileType is empty")
+                        }
+                    }
                 },
                 onSelect: { song in
                     albumBackgroundImage = song
                     showAlbumBackgroundImagePicker = false
-                    showTileModal = true
+                    Task { @MainActor in
+                        // Small delay to ensure AlbumBackgroundImagePicker is fully dismissed
+                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                        showTileModal = true
+                    }
                 },
                 title: "Choose Background Image"
             )
+            .task {
+                // Reuse existing song data if available, otherwise fetch
+                if userSongs.isEmpty {
+                    await fetchUserSongs()
+                }
+            }
         }
         .photosPicker(
             isPresented: $showPicturePicker,
@@ -450,7 +738,30 @@ struct ProfileView: View {
                             if let data = try? await newItem.loadTransferable(type: Data.self),
                                let image = UIImage(data: data) {
                                 await MainActor.run {
+                                    print("🟣 [DEBUG] Picture selected, reopening TileCreationModal")
                                     selectedPicture = image
+                                    showPicturePicker = false
+                                    // Reopen TileCreationModal after picture is selected
+                                    if !selectedTileType.isEmpty {
+                                        Task { @MainActor in
+                                            try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                                            print("🟣 [DEBUG] Reopening TileCreationModal after picture selection")
+                                            showTileModal = true
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            // User cancelled - reopen TileCreationModal
+                            print("🟣 [DEBUG] Picture picker cancelled, reopening TileCreationModal")
+                            await MainActor.run {
+                                showPicturePicker = false
+                                if !selectedTileType.isEmpty {
+                                    Task { @MainActor in
+                                        try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+                                        print("🟣 [DEBUG] Reopening TileCreationModal after picture picker cancelled")
+                                        showTileModal = true
+                                    }
                                 }
                             }
                         }
@@ -893,23 +1204,7 @@ struct ProfileView: View {
                 "tile_type": AnyCodable(selectedTileType.lowercased())
             ]
             
-            // If editing, update existing tile instead of creating new one
-            if let tileId = editingTileId {
-                try await SupabaseManager.client
-                    .from("user_space_tiles")
-                    .update(tileData)
-                    .eq("id", value: tileId)
-                    .execute()
-            } else {
-                // Create new tile
-                tileData["created_at"] = AnyCodable(ISO8601DateFormatter().string(from: Date()))
-                
-                try await SupabaseManager.client
-                    .from("user_space_tiles")
-                    .insert(tileData)
-                    .execute()
-            }
-            
+            // Add type-specific data
             if selectedTileType == "Artist", let artist = selectedArtist {
                 tileData["artist_name"] = AnyCodable(artist.artistName)
                 tileData["artist_spotify_id"] = AnyCodable(artist.artistSpotifyId)
@@ -956,9 +1251,24 @@ struct ProfileView: View {
                     return
                 }
                 
+                // Get the authenticated user's ID from the session to ensure it matches auth.uid()
+                guard let session = try? await SupabaseManager.client.auth.session else {
+                    print("🔴 [DEBUG] Error: User not authenticated")
+                    await MainActor.run {
+                        isSavingTile = false
+                    }
+                    return
+                }
+                
+                // Convert UUID to lowercase to match PostgreSQL's UUID::text conversion
+                // PostgreSQL converts UUIDs to lowercase when casting to text, which the RLS policy uses
+                let authenticatedUserId = session.user.id.uuidString.lowercased()
                 let fileExt = "jpg"
-                let fileName = "\(userId)/\(Date().timeIntervalSince1970)_\(UUID().uuidString).\(fileExt)"
-                let filePath = "\(userId)/\(fileName)"
+                let fileName = "\(Date().timeIntervalSince1970)_\(UUID().uuidString).\(fileExt)"
+                let filePath = "\(authenticatedUserId)/\(fileName)"
+                
+                print("🟢 [DEBUG] Uploading picture - authenticatedUserId: \(authenticatedUserId)")
+                print("🟢 [DEBUG] Uploading picture - filePath: \(filePath)")
                 
                 // Upload to Supabase storage
                 do {
@@ -966,11 +1276,16 @@ struct ProfileView: View {
                         .from("images")
                         .upload(path: filePath, file: imageData, options: FileOptions(contentType: "image/jpeg", upsert: false))
                     
-                    // Get public URL
+                    // Get public URL from Supabase storage (this is the URL others can access)
                     let publicUrl = try SupabaseManager.client.storage
                         .from("images")
                         .getPublicURL(path: filePath)
                     
+                    print("🟢 [DEBUG] Picture uploaded successfully")
+                    print("🟢 [DEBUG] Public URL: \(publicUrl.absoluteString)")
+                    print("🟢 [DEBUG] Saving public URL to database (not local URI)")
+                    
+                    // Save the Supabase public URL to the database so others can see the image
                     tileData["picture_url"] = AnyCodable(publicUrl.absoluteString)
                     tileData["picture_name"] = AnyCodable("Custom Picture")
                 } catch {
@@ -982,10 +1297,22 @@ struct ProfileView: View {
                 }
             }
             
-            try await SupabaseManager.client
-                .from("user_space_tiles")
-                .insert(tileData)
-                .execute()
+            // If editing, update existing tile instead of creating new one
+            if let tileId = editingTileId {
+                try await SupabaseManager.client
+                    .from("user_space_tiles")
+                    .update(tileData)
+                    .eq("id", value: tileId)
+                    .execute()
+            } else {
+                // Create new tile
+                tileData["created_at"] = AnyCodable(ISO8601DateFormatter().string(from: Date()))
+                
+                try await SupabaseManager.client
+                    .from("user_space_tiles")
+                    .insert(tileData)
+                    .execute()
+            }
             
             await fetchSpaceTiles()
             
@@ -1060,10 +1387,36 @@ struct ProfileView: View {
                 actionLoading = false
                 showDropdown = false
             }
+            
+            // Show success alert
+            await MainActor.run {
+                if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+                   let rootViewController = windowScene.windows.first?.rootViewController {
+                    let alert = UIAlertController(
+                        title: "User Blocked",
+                        message: "This user has been blocked successfully. You will no longer see their content.",
+                        preferredStyle: .alert
+                    )
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    rootViewController.present(alert, animated: true)
+                }
+            }
         } catch {
             print("Error blocking user: \(error)")
             await MainActor.run {
                 actionLoading = false
+                
+                // Show error alert
+                if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+                   let rootViewController = windowScene.windows.first?.rootViewController {
+                    let alert = UIAlertController(
+                        title: "Error",
+                        message: "Failed to block user. Please try again.",
+                        preferredStyle: .alert
+                    )
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    rootViewController.present(alert, animated: true)
+                }
             }
         }
     }
@@ -1095,6 +1448,7 @@ struct ProfileView: View {
             }
         }
     }
+    
 }
 
 // MARK: - Supporting Views

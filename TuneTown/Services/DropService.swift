@@ -33,7 +33,7 @@ class DropService {
             .select()
             .eq("user_id", value: userId)
             .eq("is_opened", value: true)
-            .order("opened_at", ascending: false)
+            .order("dropped_at", ascending: false)
             .range(from: from, to: to)
             .execute()
             .value
@@ -43,9 +43,9 @@ class DropService {
     
     func openDrop(dropId: Int, userId: String) async throws -> Drop {
         // First, update the drop to mark it as opened
+        // Note: opened_at column doesn't exist, so we only update is_opened
         let updateData: [String: AnyCodable] = [
-            "is_opened": AnyCodable(true),
-            "opened_at": AnyCodable(ISO8601DateFormatter().string(from: Date()))
+            "is_opened": AnyCodable(true)
         ]
         
         let updatedDrop: Drop = try await SupabaseManager.client

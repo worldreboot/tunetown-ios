@@ -1,0 +1,376 @@
+import SwiftUI
+import Supabase
+
+struct RhythmGameSelectionView: View {
+    @State private var drops: [OpenedDrop] = []
+    @State private var dropPalettes: [Int: AlbumArtPalettes] = [:] // Store palettes by drop ID
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+    @State private var selectedDrop: OpenedDrop?
+    @State private var showLeaderboard = false
+    @State private var showGame = false
+    @State private var chartData: RhythmGameService.BeatChartResponse?
+    
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            
+            if isLoading {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+            } else if let error = errorMessage {
+                VStack(spacing: 20) {
+                    Text("Error loading drops")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                    Text(error)
+                        .font(.caption)
+                        .foregroundColor(.gray)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                    
+                    Button("Retry") {
+                        Task {
+                            await loadDrops()
+                        }
+                    }
+                    .foregroundColor(.white)
+                    .padding()
+                    .background(Color.blue)
+                    .cornerRadius(8)
+                }
+            } else if drops.isEmpty {
+                VStack(spacing: 20) {
+                    Image(systemName: "music.note.list")
+                        .font(.system(size: 60))
+                        .foregroundColor(.gray)
+                    Text("No drops available")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                    Text("Open some crates to get drops you can play!")
+                        .font(.caption)
+                        .foregroundColor(.gray)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                }
+            } else {
+                GeometryReader { geometry in
+                    let cardWidth = (geometry.size.width - 48) / 2 // 2 columns with padding
+                    let cardHeight = cardWidth * 1.6 // Maintain aspect ratio
+                    
+                    ScrollView {
+                        LazyVGrid(columns: [
+                            GridItem(.flexible(), spacing: 16),
+                            GridItem(.flexible(), spacing: 16)
+                        ], spacing: 16) {
+                            ForEach(drops) { drop in
+                                CardView(
+                                    card: convertDropToCard(drop),
+                                    cardWidth: cardWidth,
+                                    cardHeight: cardHeight,
+                                    onPress: {
+                                        print("🎮 [RhythmGameSelectionView] Drop tapped: \(drop.trackName) (ID: \(drop.id))")
+                                        selectedDrop = drop
+                                        Task {
+                                            await loadChartForDrop(drop)
+                                        }
+                                    },
+                                    isInteractive: true
+                                )
+                            }
+                        }
+                        .padding(16)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Play Rhythm Game")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            Task {
+                await loadDrops()
+            }
+        }
+        .overlay(
+            // Leaderboard slide-in from left
+            Group {
+                if showLeaderboard, let drop = selectedDrop, let chart = chartData {
+                    LeaderboardSlideInView(
+                        drop: drop,
+                        chartData: chart,
+                        onClose: {
+                            withAnimation {
+                                showLeaderboard = false
+                                selectedDrop = nil
+                                chartData = nil
+                            }
+                        },
+                        onPlay: {
+                            showLeaderboard = false
+                            showGame = true
+                        }
+                    )
+                    .transition(.move(edge: .leading))
+                    .zIndex(1000)
+                }
+            }
+        )
+        .fullScreenCover(isPresented: $showGame) {
+            if let drop = selectedDrop {
+                NavigationView {
+                    RhythmGameView(drop: drop)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .navigationBarTrailing) {
+                                Button("Close") {
+                                    showGame = false
+                                }
+                                .foregroundColor(.white)
+                            }
+                        }
+                }
+            }
+        }
+    }
+    
+    private func loadDrops() async {
+        isLoading = true
+        errorMessage = nil
+        
+        do {
+            guard let user = try? await SupabaseManager.client.auth.session.user else {
+                errorMessage = "User not authenticated"
+                isLoading = false
+                return
+            }
+            
+            // Fetch drops with album_art_palettes join, just like LibraryView
+            let response: [DropResponse] = try await SupabaseManager.client
+                .from("user_drops")
+                .select("""
+                    id,
+                    spotify_track_id,
+                    track_name,
+                    artist_name,
+                    album_name,
+                    image_url,
+                    spotify_popularity,
+                    rarity_tier,
+                    source_data,
+                    dropped_at,
+                    user_id,
+                    palette_album_spotify_id,
+                    album_art_palettes (
+                        background_color,
+                        border_color
+                    )
+                """)
+                .eq("user_id", value: user.id)
+                .eq("is_opened", value: true)
+                .order("dropped_at", ascending: false)
+                .limit(100)
+                .execute()
+                .value
+            
+            // Convert response to OpenedDrop and store palettes separately
+            var fetchedDrops: [OpenedDrop] = []
+            var palettesMap: [Int: AlbumArtPalettes] = [:]
+            
+            for responseItem in response {
+                // Handle album_art_palettes - can be array or single object
+                let palettes: AlbumArtPalettes?
+                if let palettesArray = responseItem.albumArtPalettes, !palettesArray.isEmpty {
+                    palettes = palettesArray.first
+                } else {
+                    palettes = nil
+                }
+                
+                // Store palettes in map
+                if let palettes = palettes {
+                    palettesMap[responseItem.id] = palettes
+                }
+                
+                // Create OpenedDrop
+                let drop = OpenedDrop(
+                    id: responseItem.id,
+                    userId: responseItem.userId,
+                    spotifyTrackId: responseItem.spotifyTrackId,
+                    trackName: responseItem.trackName,
+                    artistName: responseItem.artistName,
+                    albumName: responseItem.albumName,
+                    imageUrl: responseItem.imageUrl,
+                    spotifyPopularity: responseItem.spotifyPopularity,
+                    rarityTier: responseItem.rarityTier,
+                    sourceData: responseItem.sourceData,
+                    droppedAt: responseItem.droppedAt,
+                    openedAt: nil // Column doesn't exist in database
+                )
+                fetchedDrops.append(drop)
+            }
+            
+            await MainActor.run {
+                drops = fetchedDrops
+                dropPalettes = palettesMap
+                isLoading = false
+            }
+        } catch {
+            await MainActor.run {
+                errorMessage = error.localizedDescription
+                isLoading = false
+            }
+        }
+    }
+    
+    private func loadChartForDrop(_ drop: OpenedDrop) async {
+        do {
+            let chart = try await RhythmGameService.shared.getBeatChart(dropId: drop.id)
+            await MainActor.run {
+                chartData = chart
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                    showLeaderboard = true
+                }
+            }
+        } catch {
+            print("❌ [RhythmGameSelectionView] Error loading chart: \(error)")
+            // Still show leaderboard even if chart load fails, using trackId from drop
+            await MainActor.run {
+                if let trackId = drop.spotifyTrackId {
+                    // Create a minimal chart data for leaderboard
+                    chartData = RhythmGameService.BeatChartResponse(
+                        dropId: drop.id,
+                        trackId: trackId,
+                        trackTitle: drop.trackName,
+                        artistName: drop.artistName,
+                        albumTitle: nil,
+                        imageUrl: drop.imageUrl,
+                        previewUrl: nil,
+                        colors: nil,
+                        duration: nil,
+                        beats: RhythmGameService.BeatChartResponse.Beats(
+                            times: [],
+                            count: 0,
+                            tempo: nil,
+                            version: "v1",
+                            source: "unknown",
+                            refreshedAt: "",
+                            wasRefreshed: false,
+                            isProcessing: false
+                        ),
+                        notes: nil
+                    )
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                        showLeaderboard = true
+                    }
+                }
+            }
+        }
+    }
+    
+    // MARK: - Helper Functions
+    
+    private func convertDropToCard(_ drop: OpenedDrop) -> UserCard {
+        // Use palettes from the stored map (fetched from database join)
+        // Otherwise fall back to extracting from sourceData
+        var albumArtPalettes: AlbumArtPalettes? = nil
+        
+        // First try to use palettes from the map (from database join)
+        if let storedPalettes = dropPalettes[drop.id] {
+            albumArtPalettes = storedPalettes
+        } else if let sourceData = drop.sourceData,
+                  let palettesAnyCodable = sourceData["album_art_palettes"],
+                  let palettesDict = palettesAnyCodable.value as? [String: Any] {
+            // Fallback: extract from sourceData
+            albumArtPalettes = AlbumArtPalettes(
+                backgroundColor: palettesDict["background_color"] as? String,
+                borderColor: palettesDict["border_color"] as? String
+            )
+        }
+        
+        return UserCard(
+            id: drop.id,
+            imageUrl: drop.imageUrl ?? "",
+            trackName: drop.trackName,
+            artistName: drop.artistName,
+            rarityTier: drop.rarityTier,
+            craftNumber: extractCraftNumber(from: drop.sourceData),
+            paletteAlbumSpotifyId: drop.sourceData?["palette_album_spotify_id"]?.value as? String,
+            albumArtPalettes: albumArtPalettes,
+            droppedAt: drop.droppedAt
+        )
+    }
+    
+    private func extractCraftNumber(from sourceData: [String: AnyCodable]?) -> Int? {
+        guard let sourceData = sourceData,
+              let craftNumber = sourceData["craft_number"]?.value as? Int else {
+            return nil
+        }
+        return craftNumber
+    }
+}
+
+// MARK: - Response Models
+private struct DropResponse: Codable {
+    let id: Int
+    let userId: String
+    let spotifyTrackId: String?
+    let trackName: String
+    let artistName: String
+    let albumName: String?
+    let imageUrl: String?
+    let spotifyPopularity: Int?
+    let rarityTier: String
+    let sourceData: [String: AnyCodable]?
+    let droppedAt: String
+    let paletteAlbumSpotifyId: String?
+    let albumArtPalettes: [AlbumArtPalettes]?
+    
+    enum CodingKeys: String, CodingKey {
+        case id
+        case userId = "user_id"
+        case spotifyTrackId = "spotify_track_id"
+        case trackName = "track_name"
+        case artistName = "artist_name"
+        case albumName = "album_name"
+        case imageUrl = "image_url"
+        case spotifyPopularity = "spotify_popularity"
+        case rarityTier = "rarity_tier"
+        case sourceData = "source_data"
+        case droppedAt = "dropped_at"
+        case paletteAlbumSpotifyId = "palette_album_spotify_id"
+        case albumArtPalettes = "album_art_palettes"
+    }
+    
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        
+        id = try container.decode(Int.self, forKey: .id)
+        userId = try container.decode(String.self, forKey: .userId)
+        spotifyTrackId = try container.decodeIfPresent(String.self, forKey: .spotifyTrackId)
+        trackName = try container.decode(String.self, forKey: .trackName)
+        artistName = try container.decode(String.self, forKey: .artistName)
+        albumName = try container.decodeIfPresent(String.self, forKey: .albumName)
+        imageUrl = try container.decodeIfPresent(String.self, forKey: .imageUrl)
+        spotifyPopularity = try container.decodeIfPresent(Int.self, forKey: .spotifyPopularity)
+        rarityTier = try container.decode(String.self, forKey: .rarityTier)
+        sourceData = try container.decodeIfPresent([String: AnyCodable].self, forKey: .sourceData)
+        droppedAt = try container.decode(String.self, forKey: .droppedAt)
+        paletteAlbumSpotifyId = try container.decodeIfPresent(String.self, forKey: .paletteAlbumSpotifyId)
+        
+        // Handle album_art_palettes which can be an array, a single object, or null
+        if container.contains(.albumArtPalettes) {
+            if let palettesArray = try? container.decode([AlbumArtPalettes].self, forKey: .albumArtPalettes) {
+                // It's an array
+                albumArtPalettes = palettesArray
+            } else if let singlePalette = try? container.decode(AlbumArtPalettes.self, forKey: .albumArtPalettes) {
+                // It's a single object - wrap it in an array
+                albumArtPalettes = [singlePalette]
+            } else {
+                // It's null or couldn't decode
+                albumArtPalettes = nil
+            }
+        } else {
+            albumArtPalettes = nil
+        }
+    }
+}
+

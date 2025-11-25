@@ -12,15 +12,21 @@ class OpenGLESViewController: UIViewController {
     private var frameCount: Int = 0
     private var touchPointerIdMap: [UITouch: Int32] = [:]
     private var nextPointerId: Int32 = 0
+    var lastEngineSize: (width: Int, height: Int) = (0, 0)
+    var shouldUpdateEngine: Bool = false // Flag to control when engine updates
     
     var onEventsReceived: (([JudgementEvent]) -> Void)?
     var onAccuracyUpdate: ((Float) -> Void)?
     var onFinished: ((Bool) -> Void)?
+    var audioTimeProvider: (() -> Double)? = nil // Optional closure to get current audio playback time
     
     func setEngine(_ engine: RhythmGameEngineBridge) {
-        print("🎮 [OpenGLESViewController] setEngine called")
-        self.engine = engine
-        print("🎮 [OpenGLESViewController] Engine set successfully")
+        // Only log if engine is actually changing
+        if self.engine !== engine {
+            print("🎮 [OpenGLESViewController] setEngine called - engine reference changed")
+            self.engine = engine
+        }
+        // Don't log every time - this gets called frequently
     }
     
     override func loadView() {
@@ -92,10 +98,14 @@ class OpenGLESViewController: UIViewController {
         guard let view = self.view as? GLKView,
               let context = context,
               EAGLContext.setCurrent(context) else {
-            if lastFrameTime == 0 {
-                print("⚠️ [OpenGLESViewController] update() called but context not ready (first frame)")
+            if frameCount == 0 {
+                print("⚠️ [OpenGLESViewController] update() called but context not ready (frame #\(frameCount))")
             }
             return
+        }
+        
+        if frameCount == 0 {
+            print("🎮 [OpenGLESViewController] First frame - context is ready, engine: \(engine != nil ? "set" : "nil")")
         }
         
         // Ensure OpenGL context is current before any GL operations
@@ -111,16 +121,33 @@ class OpenGLESViewController: UIViewController {
             print("🎮 [OpenGLESViewController] Frame #\(frameCount), deltaTime=\(String(format: "%.4f", deltaTime))")
         }
         
-        // Update audio time (you should replace this with actual audio playback time)
-        audioTime += deltaTime
+        // Only update audio time and engine if game has started
+        if shouldUpdateEngine {
+            // Use audio time provider if available (actual playback), otherwise simulate
+            if let provider = audioTimeProvider {
+                let currentAudioTime = provider()
+                audioTime = currentAudioTime
+            } else {
+                // Fallback: simulate audio time (for testing or when no audio is available)
+                audioTime += deltaTime
+            }
+            
+            // Update and render
+            if frameCount == 1 {
+                print("🎮 [OpenGLESViewController] First render - calling engine.update() and engine.render()")
+            }
+            engine?.update(withAudioTimeSeconds: audioTime)
+        } else {
+            // Reset audio time when game hasn't started yet
+            audioTime = 0.0
+        }
         
-        // Update and render
-        engine?.update(withAudioTimeSeconds: audioTime)
+        // Always render (to show static frame during countdown)
         engine?.render()
         
         // Log periodically
         if frameCount <= 10 || frameCount % 300 == 0 {
-            print("🎮 [OpenGLESViewController] Frame #\(frameCount), audioTime=\(String(format: "%.2f", audioTime))")
+            print("🎮 [OpenGLESViewController] Frame #\(frameCount), audioTime=\(String(format: "%.2f", audioTime)), engine: \(engine != nil ? "present" : "nil")")
         }
         
         // Poll events and update callbacks
@@ -208,9 +235,11 @@ class OpenGLESViewController: UIViewController {
 
 struct OpenGLESView: UIViewControllerRepresentable {
     @ObservedObject var engine: RhythmGameEngine
+    var shouldUpdateEngine: Bool = false
     var onEventsReceived: (([JudgementEvent]) -> Void)?
     var onAccuracyUpdate: ((Float) -> Void)?
     var onFinished: ((Bool) -> Void)?
+    var audioTimeProvider: (() -> Double)? = nil // Optional closure to get current audio playback time
     
     func makeUIViewController(context: Context) -> OpenGLESViewController {
         print("🎮 [OpenGLESView] makeUIViewController called")
@@ -223,26 +252,36 @@ struct OpenGLESView: UIViewControllerRepresentable {
         // Set the engine bridge
         print("🎮 [OpenGLESView] Setting engine bridge...")
         viewController.setEngine(engine.bridge)
+        viewController.shouldUpdateEngine = shouldUpdateEngine
+        viewController.audioTimeProvider = audioTimeProvider
         print("🎮 [OpenGLESView] Engine bridge set")
         
         // Set up callbacks
+        // Note: We update @Published properties here, which can trigger SwiftUI updates
+        // This is intentional for UI updates, but may cause updateUIViewController to be called
         viewController.onEventsReceived = { events in
             onEventsReceived?(events)
-            // Also update the engine's events
+            // Update engine's events - this triggers SwiftUI update
             DispatchQueue.main.async {
                 engine.events = events
             }
         }
         viewController.onAccuracyUpdate = { accuracy in
             onAccuracyUpdate?(accuracy)
+            // Only update if value actually changed to reduce unnecessary updates
             DispatchQueue.main.async {
-                engine.averageAccuracy = accuracy
+                if abs(engine.averageAccuracy - accuracy) > 0.1 {
+                    engine.averageAccuracy = accuracy
+                }
             }
         }
         viewController.onFinished = { finished in
             onFinished?(finished)
+            // Only update if value actually changed
             DispatchQueue.main.async {
-                engine.isFinished = finished
+                if engine.isFinished != finished {
+                    engine.isFinished = finished
+                }
             }
         }
         
@@ -250,7 +289,8 @@ struct OpenGLESView: UIViewControllerRepresentable {
     }
     
     func updateUIViewController(_ uiViewController: OpenGLESViewController, context: Context) {
-        print("🎮 [OpenGLESView] updateUIViewController called")
+        // This gets called frequently by SwiftUI - don't log every time
+        // Only log on first few calls or when something actually changes
         
         // Ensure view is loaded and OpenGL is set up
         if uiViewController.view.superview == nil {
@@ -258,17 +298,26 @@ struct OpenGLESView: UIViewControllerRepresentable {
             _ = uiViewController.view // Force view to load
         }
         
-        // Update the engine reference if needed
+        // Update the engine reference if needed (only logs if it actually changes)
         uiViewController.setEngine(engine.bridge)
-        print("🎮 [OpenGLESView] Engine bridge updated")
         
-        // Update view size if needed
+        // Update the shouldUpdateEngine flag
+        uiViewController.shouldUpdateEngine = shouldUpdateEngine
+        
+        // Update audio time provider
+        uiViewController.audioTimeProvider = audioTimeProvider
+        
+        // Update view size if needed - only if size actually changed
         if let glkView = uiViewController.view as? GLKView {
             let width = Int(glkView.bounds.width * UIScreen.main.scale)
             let height = Int(glkView.bounds.height * UIScreen.main.scale)
             if width > 0 && height > 0 {
-                print("🎮 [OpenGLESView] Resizing engine to \(width)x\(height)")
-                engine.resize(width: width, height: height)
+                // Only resize if size actually changed
+                if uiViewController.lastEngineSize.width != width || uiViewController.lastEngineSize.height != height {
+                    print("🎮 [OpenGLESView] Resizing engine to \(width)x\(height)")
+                    engine.resize(width: width, height: height)
+                    uiViewController.lastEngineSize = (width, height)
+                }
             }
         }
     }

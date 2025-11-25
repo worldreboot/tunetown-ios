@@ -44,7 +44,14 @@ class CrateService {
         
         let response: [CratePurchaseResponse] = try await SupabaseManager.client
             .from("crate_purchases")
-            .select()
+            .select("""
+                id, crate_id, quantity, remaining_quantity, price_paid, purchased_at,
+                artist_image_url, drop_pool_generated_at, predetermined_drop_data,
+                drop_pool_data, is_opened, opened_at,
+                artist_crates (
+                    artist_name, artist_spotify_id
+                )
+            """)
             .eq("user_id", value: userId)
             .order("purchased_at", ascending: false)
             .execute()

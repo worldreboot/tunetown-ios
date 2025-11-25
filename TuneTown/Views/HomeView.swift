@@ -9,7 +9,7 @@ struct HomeView: View {
     @State private var hoverAnimationY: CGFloat = 0
     @State private var wallWidth: CGFloat = UIScreen.main.bounds.width - 30
     @State private var wallHeight: CGFloat = 500
-    @State private var showRhythmGame: Bool = false
+    @State private var showRhythmGameSelection: Bool = false
     
     var body: some View {
         NavigationView {
@@ -32,8 +32,8 @@ struct HomeView: View {
                             ZStack(alignment: .top) {
                                 // App Icon
                                 Button(action: {
-                                    print("🎮 [HomeView] Rhythm game button tapped, setting showRhythmGame = true")
-                                    showRhythmGame = true
+                                    print("🎮 [HomeView] Rhythm game button tapped, setting showRhythmGameSelection = true")
+                                    showRhythmGameSelection = true
                                 }) {
                                     AsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
                                         image
@@ -187,22 +187,33 @@ struct HomeView: View {
         .sheet(isPresented: $viewModel.isConfirmModalVisible) {
             PurchaseConfirmationModal(isVisible: $viewModel.isConfirmModalVisible, viewModel: viewModel)
         }
-        .fullScreenCover(isPresented: $showRhythmGame) {
+        .fullScreenCover(isPresented: $showRhythmGameSelection) {
             NavigationView {
-                RhythmGameNativeView()
+                RhythmGameSelectionView()
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarTrailing) {
                             Button("Close") {
-                                print("🎮 [HomeView] Close button tapped, setting showRhythmGame = false")
-                                showRhythmGame = false
+                                print("🎮 [HomeView] Close button tapped, setting showRhythmGameSelection = false")
+                                showRhythmGameSelection = false
                             }
                             .foregroundColor(.white)
                         }
                     }
             }
             .onAppear {
-                print("🎮 [HomeView] fullScreenCover appeared, RhythmGameNativeView should be visible")
+                print("🎮 [HomeView] fullScreenCover appeared, RhythmGameSelectionView should be visible")
+            }
+        }
+        .onChange(of: showRhythmGameSelection) { newValue in
+            // Refresh currency when returning from rhythm game (user may have earned coins)
+            if !newValue {
+                print("🔄 [HomeView] Rhythm game selection dismissed, refreshing currency...")
+                if let userId = currentUserId {
+                    Task {
+                        await viewModel.loadProfile()
+                    }
+                }
             }
         }
         .overlay {

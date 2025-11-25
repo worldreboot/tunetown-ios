@@ -20,9 +20,8 @@
     if (self) {
         NSLog(@"🎮 [RhythmGameEngineBridge] Creating C++ engine...");
         _engine = new RhythmGameEngine(width, height);
-        NSLog(@"🎮 [RhythmGameEngineBridge] C++ engine created, calling start()...");
-        _engine->start();
-        NSLog(@"🎮 [RhythmGameEngineBridge] Engine started successfully");
+        NSLog(@"🎮 [RhythmGameEngineBridge] C++ engine created (not started yet - will start after countdown)");
+        // Don't start the engine here - it will be started after the countdown
     }
     return self;
 }

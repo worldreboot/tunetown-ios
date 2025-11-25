@@ -1,12 +1,31 @@
 import SwiftUI
 import Supabase
 import Combine
+import QuartzCore
+
+// MARK: - Image Prefetcher
+
+actor ImagePrefetcher {
+    static let shared = ImagePrefetcher()
+    
+    func prefetch(_ urls: [URL]) async {
+        await withTaskGroup(of: Void.self) { group in
+            for url in urls {
+                group.addTask {
+                    let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad)
+                    // Simply fetching triggers URLCache
+                    _ = try? await URLSession.shared.data(for: request)
+                }
+            }
+        }
+    }
+}
 
 // MARK: - View Models
 
 struct CrateDropUI: Identifiable, Equatable {
     let id: String
-    let uniqueId: UUID = UUID() // For unique identification in lists
+    let uniqueId: UUID // For unique identification in lists
     let trackName: String
     let artistName: String
     let imageUrl: String?
@@ -16,9 +35,52 @@ struct CrateDropUI: Identifiable, Equatable {
     let isWinner: Bool
     let craftNumber: Int?
     
+    // Initialize with optional uniqueId (generates new UUID if not provided)
+    init(
+        id: String,
+        uniqueId: UUID = UUID(),
+        trackName: String,
+        artistName: String,
+        imageUrl: String?,
+        rarityTier: String,
+        backgroundColor: String,
+        borderColor: String,
+        isWinner: Bool,
+        craftNumber: Int?
+    ) {
+        self.id = id
+        self.uniqueId = uniqueId
+        self.trackName = trackName
+        self.artistName = artistName
+        self.imageUrl = imageUrl
+        self.rarityTier = rarityTier
+        self.backgroundColor = backgroundColor
+        self.borderColor = borderColor
+        self.isWinner = isWinner
+        self.craftNumber = craftNumber
+    }
+    
     // Implement Equatable manually to ignore uniqueId if needed, or default
     static func == (lhs: CrateDropUI, rhs: CrateDropUI) -> Bool {
         return lhs.id == rhs.id && lhs.uniqueId == rhs.uniqueId
+    }
+    
+    // Convert to UserCard for CardView
+    func toUserCard() -> UserCard {
+        return UserCard(
+            id: Int(id) ?? 0,
+            imageUrl: imageUrl ?? "",
+            trackName: trackName,
+            artistName: artistName,
+            rarityTier: rarityTier,
+            craftNumber: craftNumber ?? 1, // Default to 1 if no craft number
+            paletteAlbumSpotifyId: nil,
+            albumArtPalettes: AlbumArtPalettes(
+                backgroundColor: backgroundColor,
+                borderColor: borderColor
+            ),
+            droppedAt: nil
+        )
     }
 }
 
@@ -37,15 +99,87 @@ class CrateDetailsViewModel: ObservableObject {
     @Published var winnerDrop: CrateDropUI?
     @Published var reelDrops: [CrateDropUI] = [] // Multiplied drops for reel
     @Published var reelOffset: CGFloat = 0
+    @Published var isSpinning: Bool = false
+    @Published var isDecelerating: Bool = false
+    
+    // Track if data has been loaded to prevent re-opening crate
+    private var hasLoadedData = false
+    private var loadedCrateId: Int?
+    
+    // Artist navigation info for navigating to discography page
+    @Published var artistName: String?
+    @Published var artistId: String? // Deezer ID
+    @Published var artistSpotifyId: String?
+    @Published var collectedTrackId: String? // Track ID of the collected drop
+    @Published var shouldNavigateToDiscography: Bool = false
+    @Published var shouldHideForNavigation: Bool = false // Hide view when being dismissed for navigation
     
     // For animation
     private var cancellables = Set<AnyCancellable>()
+    private var displayLink: CADisplayLink?
+    private var lastTimestamp: CFTimeInterval = 0
+    private var targetOffset: CGFloat = 0
+    private var currentSpeed: CGFloat = 2500 // pixels per second (increased from 600 for realistic slot machine speed)
+    private var decelerationRate: CGFloat = 0.95 // Deceleration multiplier per frame
+    private var animationCompletedCards: Set<Int> = []
+    private var decelerationStartTime: Date? // Track when deceleration started for timeout
+    private let minDecelerationSpeed: CGFloat = 100 // Minimum speed to ensure we reach target
+    private let maxDecelerationDuration: TimeInterval = 3.0 // Max time to decelerate before forcing completion
+    
+    // MARK: - Weak Proxy Helper to Prevent Retain Cycles
+    
+    private class WeakTarget: NSObject {
+        private weak var target: CrateDetailsViewModel?
+        
+        init(_ target: CrateDetailsViewModel) {
+            self.target = target
+        }
+        
+        @objc func onTick(_ link: CADisplayLink) {
+            // CADisplayLink callbacks run on main runloop, so we can safely call MainActor methods
+            // Use assumeIsolated since we know we're on the main thread
+            MainActor.assumeIsolated {
+                self.target?.step(displayLink: link)
+            }
+        }
+    }
+    
+    // Ensure displayLink is cleaned up on deallocation
+    deinit {
+        displayLink?.invalidate()
+    }
+    
+    // FIXED: Centralized animation completion tracking to prevent race conditions
+    func markAnimationComplete(cardIndex: Int) {
+        // Only process if still in grid state
+        guard case .grid = state else { return }
+        
+        animationCompletedCards.insert(cardIndex)
+        
+        let totalCards = drops.count
+        // Transition after the last 3 cards finish
+        if animationCompletedCards.count >= totalCards - 2 {
+            // Use a small delay to ensure all animations are registered
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                // Double-check state hasn't changed
+                if case .grid = self.state {
+                    self.startSpin()
+                }
+            }
+        }
+    }
     
     func loadData(crate: PurchasedCrate) async {
+        // Prevent re-opening crate if already loaded for this crate
+        let crateId = crate.crateId
+        if hasLoadedData && loadedCrateId == crateId {
+            print("📦 Crate data already loaded for \(crateId), skipping reload")
+            return
+        }
+        
         // Define variables outside do-catch scope for availability in catch block
         var currentUserId: String?
         let purchaseId = crate.originalPurchaseId ?? Int(crate.id) ?? 0
-        let crateId = crate.crateId
             
         do {
             guard let userId = try? await SupabaseManager.client.auth.session.user.id.uuidString else {
@@ -56,9 +190,16 @@ class CrateDetailsViewModel: ObservableObject {
             
             print("📦 Loading crate data for purchase: \(purchaseId), crate: \(crateId)")
             
-            // 1. Resolve Deezer Artist ID
-            let deezerArtistId = try await resolveDeezerArtistId(crateId: crateId, artistName: crate.artistName)
-            print("✅ Resolved Deezer Artist ID: \(deezerArtistId)")
+            // Store artist info for navigation
+            self.artistName = crate.artistName
+            
+            // 1. Resolve Deezer Artist ID and fetch Spotify ID
+            let (deezerArtistId, spotifyId) = try await resolveDeezerArtistIdAndSpotifyId(crateId: crateId, artistName: crate.artistName)
+            print("✅ Resolved Deezer Artist ID: \(deezerArtistId), Spotify ID: \(spotifyId ?? "nil")")
+            
+            // Store artist IDs for navigation
+            self.artistId = deezerArtistId
+            self.artistSpotifyId = spotifyId
             
             // 2. Call open_lootbox
             // Use pack_size = 10 as default (or fetch from crate details if we had them)
@@ -76,6 +217,8 @@ class CrateDetailsViewModel: ObservableObject {
             // 3. Parse Drops
             if let cards = result.cards {
                 print("📦 Received \(cards.count) cards from lootbox")
+                // Capture crate for use in closure
+                let crateArtistName = crate.artistName
                 self.drops = cards.compactMap { anyCard -> CrateDropUI? in
                     guard let dict = anyCard.value as? [String: Any] else { return nil }
                     
@@ -86,20 +229,32 @@ class CrateDetailsViewModel: ObservableObject {
                     else { return nil }
                     
                     let title = dict["title"] as? String ?? "Unknown Track"
+                    let artistName = dict["artist_name"] as? String ?? crateArtistName // Get from cards payload, fallback to crate
                     let coverUrl = dict["cover_url"] as? String
-                    let rank = dict["rank"] as? Double ?? 0.0
+                    // Use rarity directly from deezer_artist_tracks table if available
+                    // Otherwise fallback to calculating from rank
+                    let rarityFromDB = dict["rarity"] as? String
+                    let effectiveRank = dict["effective_rank"] as? Double
+                    let rawRank = dict["rank"] as? Double
+                    let rank = effectiveRank ?? rawRank ?? 0.0
                     let bgColor = dict["background_color"] as? String ?? "#23243A"
                     let borderColor = dict["border_color"] as? String ?? "#7F6CFF"
                     let isWinner = dict["is_drop"] as? Bool ?? false
                     let craftNumber = dict["craft_number"] as? Int
                     
+                    // Use rarity directly from backend, fallback to calculated from rank if not available
+                    let rarityTier = rarityFromDB?.lowercased() ?? getRarityFromRank(rank)
+                    
                     // Log each card
                     print("🎴 Card: \(title)")
+                    print("   Artist: \(artistName)")
                     print("   Track ID: \(trackId)")
                     print("   Rank: \(rank)")
+                    print("   Rarity from DB: \(rarityFromDB ?? "nil")")
+                    print("   Calculated Rarity: \(getRarityFromRank(rank))")
+                    print("   Final Rarity: \(rarityTier)")
                     print("   Is Winner: \(isWinner)")
                     print("   Craft Number: \(craftNumber?.description ?? "N/A")")
-                    print("   Rarity: \(getRarityFromRank(rank))")
                     print("   Colors: bg=\(bgColor), border=\(borderColor)")
                     print("   Cover URL: \(coverUrl ?? "N/A")")
                     print("   ---")
@@ -107,9 +262,9 @@ class CrateDetailsViewModel: ObservableObject {
                     return CrateDropUI(
                         id: trackId,
                         trackName: title,
-                        artistName: crate.artistName,
+                        artistName: artistName,
                         imageUrl: coverUrl,
-                        rarityTier: getRarityFromRank(rank),
+                        rarityTier: rarityTier,
                         backgroundColor: bgColor,
                         borderColor: borderColor,
                         isWinner: isWinner,
@@ -132,13 +287,31 @@ class CrateDetailsViewModel: ObservableObject {
                     self.winnerDrop = self.drops.randomElement()
                 }
                 
+                // Store collected track ID for navigation
+                if let winner = self.winnerDrop {
+                    self.collectedTrackId = winner.id
+                }
+                
                 // Prepare Reel (multiply drops)
                 self.prepareReel()
                 
-                // Show Grid first
-                withAnimation {
-                    self.state = .grid
-                }
+                // Reset animation tracking
+                self.animationCompletedCards.removeAll()
+                
+                // FIX: Prepare reel data now (while user is looking at grid animation)
+                // This prevents micro-stutter when transitioning to spinning state
+                self.prepareReel()
+                
+                // HYPER OPTIMIZATION: Prefetch images before showing grid
+                let urls = self.drops.compactMap { $0.imageUrl }.compactMap { URL(string: $0) }
+                await ImagePrefetcher.shared.prefetch(urls)
+                
+                // Mark as loaded to prevent re-opening crate
+                self.hasLoadedData = true
+                self.loadedCrateId = crateId
+                
+                // Show Grid immediately (no loading state needed)
+                self.state = .grid
                 
             } else {
                 state = .error("No drops returned from crate.")
@@ -158,16 +331,17 @@ class CrateDetailsViewModel: ObservableObject {
                 }
                 
                 do {
+                    let (deezerId, spotifyId) = try await resolveDeezerArtistIdAndSpotifyId(crateId: crate.crateId, artistName: crate.artistName)
                     try await CrateService.shared.syncDiscography(
                         artistName: crate.artistName,
-                        artistSpotifyId: nil, // We'd need to fetch this if needed, but name/id should suffice for cache
-                        artistDeezerId: try? await resolveDeezerArtistId(crateId: crate.crateId, artistName: crate.artistName),
+                        artistSpotifyId: spotifyId,
+                        artistDeezerId: deezerId,
                         forceRefresh: true
                     )
                     
                     // Retry openLootbox once
                     print("🔄 Retrying openLootbox after sync...")
-                    let deezerArtistId = try await resolveDeezerArtistId(crateId: crate.crateId, artistName: crate.artistName)
+                    let (deezerArtistId, _) = try await resolveDeezerArtistIdAndSpotifyId(crateId: crate.crateId, artistName: crate.artistName)
                     _ = try await CrateService.shared.openLootbox(
                         userId: userId,
                         artistId: deezerArtistId,
@@ -197,109 +371,279 @@ class CrateDetailsViewModel: ObservableObject {
     }
     
     func startSpin() {
-        guard state == .grid, let winner = winnerDrop else { return }
+        guard state == .grid else { return }
+        
+        // Note: prepareReel() is now called in loadData() to prevent JIT lag
+        // The reel data is already prepared and ready in memory
+        
+        isSpinning = true
         
         withAnimation {
             state = .spinning
         }
         
-        // Reel Animation Logic
-        // We want to land on the winner.
-        // The reel is [Drop, Drop, ... Winner, Drop, Drop ...] repeated
-        // We constructed reelDrops such that Winner is at a specific index in the middle/end
+        // Start optimized display link animation
+        startDisplayLink()
+    }
+    
+    // MARK: - Optimized Animation Loop with CADisplayLink
+    
+    private func startDisplayLink() {
+        stopDisplayLink() // Safety clear
         
-        // Let's find the index of the winner in the *middle* of the multiplied array
-        // to ensure we have enough scroll space.
+        lastTimestamp = 0
+        reelOffset = 0
+        isDecelerating = false
+        decelerationStartTime = nil
+        currentSpeed = 2500 // Reset speed
         
-        // Strategy:
-        // 1. Set initial offset to 0
-        // 2. Animate to the target offset over X seconds
-        // 3. Transition to Result
+        // FIX: Use WeakTarget to prevent retain cycle
+        // CADisplayLink(target: self) creates a strong reference, causing memory leaks
+        let target = WeakTarget(self)
+        let link = CADisplayLink(target: target, selector: #selector(WeakTarget.onTick(_:)))
+        link.add(to: .main, forMode: .common) // .common ensures it runs while scrolling/interacting
+        self.displayLink = link
+    }
+    
+    private func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+    
+    // Helper to interact with Obj-C selector on MainActor
+    // Made internal (not private) so WeakTarget can call it
+    func step(displayLink: CADisplayLink) {
+        if lastTimestamp == 0 {
+            lastTimestamp = displayLink.timestamp
+            return
+        }
+        
+        let deltaTime = CGFloat(displayLink.timestamp - lastTimestamp)
+        lastTimestamp = displayLink.timestamp
+        
+        updatePhysics(deltaTime: deltaTime)
+    }
+    
+    private func updatePhysics(deltaTime: CGFloat) {
+        // Sanity check for massive delta (app backgrounded)
+        let safeDelta = min(deltaTime, 0.1)
+        
+        if !isSpinning && !isDecelerating {
+            stopDisplayLink()
+            return
+        }
         
         let cardWidth: CGFloat = 140
         let spacing: CGFloat = 12
         let itemWidth = cardWidth + spacing
+        let cycleDistance = CGFloat(drops.count) * itemWidth
         
-        // Find a target winner index deep in the reel (e.g. 15th repeat)
-        // reelDrops is drops * 30.
-        // Let's target the one around index = drops.count * 20 + originalWinnerIndex
+        var deltaOffset: CGFloat = 0
         
-        guard let originalWinnerIndex = drops.firstIndex(where: { $0.id == winner.id }) else { return }
-        
-        let targetRepeat = 20
-        let targetIndex = (drops.count * targetRepeat) + originalWinnerIndex
-        
-        // Screen centering offset
-        let screenWidth = UIScreen.main.bounds.width
-        let centerOffset = (screenWidth / 2) - (cardWidth / 2)
-        
-        let targetOffset = -(CGFloat(targetIndex) * itemWidth) + centerOffset
-        
-        // Reset reel to 0 (or close start)
-        self.reelOffset = 0
-        
-        // Animate
-        withAnimation(.timingCurve(0.1, 0.8, 0.2, 1.0, duration: 6.0)) { // Custom bezier for "spin up and slow down"
-            self.reelOffset = targetOffset
+        if isDecelerating {
+            let remainingDistance = targetOffset - reelOffset
+            
+            // 1. Snap finish
+            if abs(remainingDistance) < 2.0 {
+                reelOffset = targetOffset
+                finishSpin()
+                return
+            }
+            
+            // 2. Timeout protection
+            if let start = decelerationStartTime, Date().timeIntervalSince(start) > maxDecelerationDuration {
+                reelOffset = targetOffset
+                finishSpin()
+                return
+            }
+            
+            // 3. Deceleration Math (Exponential decay)
+            // Adjust decay based on framerate to keep physics consistent
+            let frameRateCorrection = safeDelta * 60.0
+            currentSpeed *= pow(decelerationRate, frameRateCorrection)
+            currentSpeed = max(currentSpeed, minDecelerationSpeed)
+            
+            let proposedMove = currentSpeed * safeDelta
+            
+            // Smart clamping so we don't overshoot
+            if remainingDistance > 0 {
+                deltaOffset = -min(proposedMove, abs(remainingDistance))
+            } else {
+                deltaOffset = max(-proposedMove, remainingDistance)
+            }
+            
+        } else {
+            // Constant speed
+            deltaOffset = currentSpeed * safeDelta
         }
         
-        // Schedule completion
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6.5) {
-            withAnimation {
-                self.state = .result
+        reelOffset -= deltaOffset
+        
+        // Loop logic
+        if !isDecelerating {
+            if abs(reelOffset) > cycleDistance {
+                reelOffset += cycleDistance
             }
         }
     }
     
-    private func prepareReel() {
-        // Create a large array of drops for the reel effect
-        // Repeat the drops array 30 times
-        var combined: [CrateDropUI] = []
-        for _ in 0..<30 {
-            combined.append(contentsOf: drops) // Duplicate drops (new uniqueIds will be generated if struct is recreated, but here we copy)
-            // Note: We need unique IDs for ForEach. CrateDropUI.uniqueId handles this if we recreated them.
-            // But we are copying structs. Let's recreate them to ensure unique IDs for SwiftUI
-        }
+    private func finishSpin() {
+        isDecelerating = false
+        decelerationStartTime = nil
+        stopDisplayLink()
         
-        // Re-map to ensure unique IDs for ForEach
-        self.reelDrops = combined.map { original in
-            CrateDropUI(
-                id: original.id,
-                trackName: original.trackName,
-                artistName: original.artistName,
-                imageUrl: original.imageUrl,
-                rarityTier: original.rarityTier,
-                backgroundColor: original.backgroundColor,
-                borderColor: original.borderColor,
-                isWinner: original.isWinner,
-                craftNumber: original.craftNumber
-            )
+        // Haptic Feedback for success
+        let generator = UINotificationFeedbackGenerator()
+        generator.notificationOccurred(.success)
+        
+        withAnimation {
+            state = .result
         }
     }
     
+    func stopSpin() {
+        guard isSpinning, let winner = winnerDrop else {
+            // If no winner set, fallback to first drop (shouldn't happen, but safety check)
+            if winnerDrop == nil, let firstDrop = drops.first {
+                self.winnerDrop = firstDrop
+            }
+            return
+        }
+        
+        // CRITICAL FIX: Don't calculate winner from scroll position
+        // Instead, animate to the server's predetermined winnerDrop
+        
+        // Stop continuous spinning, start deceleration
+        isSpinning = false
+        isDecelerating = true
+        decelerationStartTime = Date() // Track when deceleration started
+        
+        // Trigger haptic feedback
+        let generator = UIImpactFeedbackGenerator(style: .medium)
+        generator.impactOccurred()
+        
+        // Calculate target position to land on the winner card
+        let cardWidth: CGFloat = 140
+        let spacing: CGFloat = 12
+        let itemWidth = cardWidth + spacing
+        let screenWidth = UIScreen.main.bounds.width
+        let centerOffset = (screenWidth / 2) - (cardWidth / 2)
+        
+        // Find the winner card in the reelDrops array
+        // We need to find a position where a winner card is at the center
+        guard let winnerIndexInReel = reelDrops.firstIndex(where: { $0.id == winner.id }) else {
+            // Fallback: if winner not found in reel, just stop immediately
+            print("⚠️ Winner card not found in reel, stopping immediately")
+            stopDisplayLink()
+            withAnimation {
+                self.state = .result
+            }
+            return
+        }
+        
+        // Calculate the target offset to center the winner card
+        // Card at index i in HStack is at position: i * itemWidth
+        // After applying offset(x: reelOffset), card's screen position is: i * itemWidth + reelOffset
+        // We want winner card centered: winnerIndexInReel * itemWidth + targetOffset = centerOffset
+        // Therefore: targetOffset = centerOffset - winnerIndexInReel * itemWidth
+        
+        let cycleDistance = CGFloat(drops.count) * itemWidth
+        let baseTargetOffset = centerOffset - CGFloat(winnerIndexInReel) * itemWidth
+        
+        // Find the closest target offset considering the current position and wrapping
+        // We want to land on a winner card that's reachable from current position
+        var bestTargetOffset = baseTargetOffset
+        var minDistance = abs(baseTargetOffset - self.reelOffset)
+        
+        // Check nearby cycles (winner appears multiple times in the reel)
+        for cycleOffset in [-2, -1, 0, 1, 2] {
+            let candidateOffset = baseTargetOffset - CGFloat(cycleOffset) * cycleDistance
+            let distance = abs(candidateOffset - self.reelOffset)
+            if distance < minDistance {
+                minDistance = distance
+                bestTargetOffset = candidateOffset
+            }
+        }
+        
+        self.targetOffset = bestTargetOffset
+        
+        print("🎯 Stop spin - Current offset: \(self.reelOffset), Target offset: \(self.targetOffset), Distance: \(abs(bestTargetOffset - self.reelOffset))")
+        print("   Winner card at index: \(winnerIndexInReel), Center offset: \(centerOffset)")
+        
+        // Deceleration will be handled by the timer in startContinuousSpin
+        // The timer will continue running and decelerate until it reaches targetOffset
+    }
+    
+    private func prepareReel() {
+        // Create a large array of drops for the reel effect
+        // Reduced from 6 to 4 cycles to ensure total width stays under Metal texture limits (~8192px)
+        // 4 cycles * 10 cards * ~150px = ~6000px (Safe for all devices)
+        // Many iPhones (especially non-Pro models) have max texture size of ~4096-8192px
+        // This dramatically reduces rendering load since HStack renders all cards (not lazy)
+        var combined: [CrateDropUI] = []
+        for _ in 0..<4 {
+            // Recreate drops preserving uniqueId to prevent SwiftUI view recreation
+            combined.append(contentsOf: drops.map { drop in
+                CrateDropUI(
+                    id: drop.id,
+                    uniqueId: drop.uniqueId, // Preserve uniqueId to prevent view recreation
+                    trackName: drop.trackName,
+                    artistName: drop.artistName,
+                    imageUrl: drop.imageUrl,
+                    rarityTier: drop.rarityTier, // Preserve rarity tier
+                    backgroundColor: drop.backgroundColor,
+                    borderColor: drop.borderColor,
+                    isWinner: drop.isWinner,
+                    craftNumber: drop.craftNumber
+                )
+            })
+        }
+        
+        // Assign to reelDrops
+        self.reelDrops = combined
+        
+        // Debug: Log rarities for first few reel drops
+        print("🎰 Reel drops prepared - first 5 rarities:")
+        for (index, drop) in self.reelDrops.prefix(5).enumerated() {
+            print("   Reel drop \(index): \(drop.trackName) - rarity: \(drop.rarityTier)")
+        }
+    }
+    
+    /// Maps rank to rarity tier matching the SQL logic in open_lootbox RPC function
+    /// Updated: rank 0 is treated as "common" instead of "legendary"
+    /// SQL logic: CASE
+    ///   WHEN rank = 0 OR rank IS NULL THEN 'common'
+    ///   WHEN rank <= 10 THEN 'legendary'
+    ///   WHEN rank <= 25 THEN 'epic'
+    ///   WHEN rank <= 50 THEN 'rare'
+    ///   ELSE 'common'
+    /// END
+    /// Note: "legendary" gets normalized to "epic" in CardView, so legendary cards will show epic styling
     private func getRarityFromRank(_ rank: Double) -> String {
+        // Treat rank 0 or invalid ranks as common
+        guard rank > 0 && rank.isFinite else { return "common" }
+        
+        // Match SQL CASE statement
         if rank <= 10 { return "legendary" }
         if rank <= 25 { return "epic" }
         if rank <= 50 { return "rare" }
         return "common"
     }
     
-    private func resolveDeezerArtistId(crateId: Int, artistName: String) async throws -> String {
+    private func resolveDeezerArtistIdAndSpotifyId(crateId: Int, artistName: String) async throws -> (deezerId: String, spotifyId: String?) {
         // Fallback: try to find in artists table by name
         struct ArtistRowByName: Codable {
             let deezerId: AnyCodable?
             enum CodingKeys: String, CodingKey { case deezerId = "deezer_id" }
         }
         
-        // Try name first (as fallback or primary?)
-        // The previous logic tried Spotify ID from Crate first. Let's do that.
-        
+        // Try Spotify ID from Crate first
         struct CrateInfo: Codable {
             let artistSpotifyId: String?
             enum CodingKeys: String, CodingKey { case artistSpotifyId = "artist_spotify_id" }
         }
         
-        // 1. Get Crate Info
+        // 1. Get Crate Info to get Spotify ID
         let crateInfo: CrateInfo = try await SupabaseManager.client
             .from("artist_crates")
             .select("artist_spotify_id")
@@ -308,7 +652,9 @@ class CrateDetailsViewModel: ObservableObject {
             .execute()
             .value
         
-        if let spotifyId = crateInfo.artistSpotifyId {
+        let spotifyId = crateInfo.artistSpotifyId
+        
+        if let spotifyId = spotifyId {
             // 2. Try to find Deezer ID by Spotify ID
             struct ArtistRowBySpotify: Codable {
                 let deezerId: AnyCodable?
@@ -325,15 +671,31 @@ class CrateDetailsViewModel: ObservableObject {
                     .value
                 
                 if let val = row.deezerId?.value {
-                    return String(describing: val)
+                    // Properly handle Int/Double conversion to avoid "12345.0" strings
+                    let deezerIdString: String
+                    if let intVal = val as? Int {
+                        deezerIdString = String(intVal)
+                    } else if let doubleVal = val as? Double {
+                        // Convert Double to Int if it's a whole number
+                        if doubleVal.truncatingRemainder(dividingBy: 1) == 0 {
+                            deezerIdString = String(Int(doubleVal))
+                        } else {
+                            deezerIdString = String(describing: val)
+                        }
+                    } else if let stringVal = val as? String {
+                        deezerIdString = stringVal
+                    } else {
+                        deezerIdString = String(describing: val)
+                    }
+                    return (deezerId: deezerIdString, spotifyId: spotifyId)
                 }
             } catch {
                 print("⚠️ Failed to find artist by Spotify ID: \(error)")
             }
             
-            // If Numeric, use as is
+            // If Numeric Spotify ID, use as Deezer ID fallback
             if spotifyId.allSatisfy({ $0.isNumber }) {
-                return spotifyId
+                return (deezerId: spotifyId, spotifyId: spotifyId)
             }
         }
         
@@ -348,7 +710,23 @@ class CrateDetailsViewModel: ObservableObject {
                 .value
             
             if let val = row.deezerId?.value {
-                return String(describing: val)
+                // Properly handle Int/Double conversion to avoid "12345.0" strings
+                let deezerIdString: String
+                if let intVal = val as? Int {
+                    deezerIdString = String(intVal)
+                } else if let doubleVal = val as? Double {
+                    // Convert Double to Int if it's a whole number
+                    if doubleVal.truncatingRemainder(dividingBy: 1) == 0 {
+                        deezerIdString = String(Int(doubleVal))
+                    } else {
+                        deezerIdString = String(describing: val)
+                    }
+                } else if let stringVal = val as? String {
+                    deezerIdString = stringVal
+                } else {
+                    deezerIdString = String(describing: val)
+                }
+                return (deezerId: deezerIdString, spotifyId: spotifyId)
             }
         } catch {
             print("⚠️ Failed to find artist by Name: \(error)")
@@ -364,6 +742,8 @@ struct CrateDetailsView: View {
     let crate: PurchasedCrate
     @StateObject private var viewModel = CrateDetailsViewModel()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.hideTabBar) private var hideTabBar
+    @State private var notificationObserver: NSObjectProtocol?
     
     var body: some View {
         ZStack {
@@ -371,17 +751,22 @@ struct CrateDetailsView: View {
             
             switch viewModel.state {
             case .loading:
-                ProgressView()
-                    .tint(.white)
-                    .scaleEffect(1.5)
+                // Show nothing while loading - data loads in background
+                Color.black.ignoresSafeArea()
             case .grid:
                 GridView(viewModel: viewModel)
             case .spinning:
                 ReelView(viewModel: viewModel)
             case .result:
-                ResultView(viewModel: viewModel, onDismiss: {
-                    dismiss()
-                })
+                ResultView(
+                    viewModel: viewModel,
+                    onDismiss: {
+                        dismiss()
+                    },
+                    parentDismiss: {
+                        dismiss()
+                    }
+                )
             case .error(let message):
                 ErrorView(message: message, onDismiss: {
                     dismiss()
@@ -389,6 +774,36 @@ struct CrateDetailsView: View {
             }
         }
         .navigationBarHidden(true)
+        .opacity(viewModel.shouldHideForNavigation ? 0 : 1) // Hide when being dismissed for navigation
+        .onAppear {
+            // Hide tab bar when this view appears
+            hideTabBar?(true)
+            
+            // Listen for notification to hide view and dismiss
+            notificationObserver = NotificationCenter.default.addObserver(
+                forName: NSNotification.Name("HideCrateDetailsView"),
+                object: nil,
+                queue: .main
+            ) { _ in
+                viewModel.shouldHideForNavigation = true
+                // Also dismiss this view when hiding notification is received
+                // This ensures we go back to HomeView
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    dismiss()
+                }
+            }
+        }
+        .onDisappear {
+            // Show tab bar when this view disappears
+            hideTabBar?(false)
+            // Reset the hide flag when view disappears
+            viewModel.shouldHideForNavigation = false
+            // Remove observer
+            if let observer = notificationObserver {
+                NotificationCenter.default.removeObserver(observer)
+                notificationObserver = nil
+            }
+        }
         .task {
             await viewModel.loadData(crate: crate)
         }
@@ -400,49 +815,78 @@ struct CrateDetailsView: View {
 struct GridView: View {
     @ObservedObject var viewModel: CrateDetailsViewModel
     
-    let columns = [
-        GridItem(.flexible(), spacing: 16),
-        GridItem(.flexible(), spacing: 16)
-    ]
+    // Grid layout constants - matching LibraryView
+    private let numColumns = 2
+    private let gridPadding: CGFloat = 8
+    private let wrapperMargin: CGFloat = 4
+    
+    private var cardWidth: CGFloat {
+        let screenWidth = UIScreen.main.bounds.width
+        let availableWidth = screenWidth - (gridPadding * 2)
+        let columnWidth = availableWidth / CGFloat(numColumns)
+        return columnWidth - (wrapperMargin * 2)
+    }
+    
+    private var cardHeight: CGFloat {
+        cardWidth * 1.6
+    }
+    
+    private var columns: [GridItem] {
+        [
+            GridItem(.flexible(), spacing: wrapperMargin * 2),
+            GridItem(.flexible(), spacing: wrapperMargin * 2)
+        ]
+    }
+    
+    // Animation constants - matching React Native version
+    private let cardStaggerDelay: Double = 0.4 // 400ms between cards
+    private let cardDropDuration: Double = 1.0 // 1000ms drop animation
+    private let cardBounceDuration: Double = 0.5 // 500ms bounce animation
     
     var body: some View {
         VStack(spacing: 0) {
-            // Header
-            Text("Possible Drops")
-                .font(.custom("MonumentExtended-Regular", size: 24))
-                .foregroundColor(.white)
-                .padding(.top, 20)
-                .padding(.bottom, 10)
-            
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(Array(viewModel.drops.enumerated()), id: \.element.uniqueId) { index, drop in
-                        AnimatedGridItem(drop: drop, index: index)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVGrid(columns: columns, spacing: wrapperMargin) {
+                        ForEach(Array(viewModel.drops.enumerated()), id: \.element.uniqueId) { index, drop in
+                            AnimatedGridItem(
+                                drop: drop,
+                                index: index,
+                                cardWidth: cardWidth,
+                                cardHeight: cardHeight,
+                                staggerDelay: cardStaggerDelay,
+                                dropDuration: cardDropDuration,
+                                bounceDuration: cardBounceDuration,
+                                onAnimationStart: { cardIndex in
+                                    // Auto-scroll to show the row containing this card as it animates in
+                                    // Matching React Native behavior: scroll to row index
+                                    let rowIndex = cardIndex / numColumns
+                                    let totalRows = Int(ceil(Double(viewModel.drops.count) / Double(numColumns)))
+                                    
+                                    // Only auto-scroll if there are more than 2 rows
+                                    if totalRows > 2 {
+                                        // Scroll to the first card in the row
+                                        let firstCardInRow = rowIndex * numColumns
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                                            withAnimation(.easeInOut(duration: 0.5)) {
+                                                proxy.scrollTo("card-\(firstCardInRow)", anchor: .center)
+                                            }
+                                        }
+                                    }
+                                },
+                                onAnimationComplete: { cardIndex in
+                                    // FIXED: Use ViewModel to track completion to prevent race conditions
+                                    viewModel.markAnimationComplete(cardIndex: cardIndex)
+                                }
+                            )
+                            .padding(wrapperMargin)
+                            .id("card-\(index)")
+                        }
                     }
+                    .padding(.horizontal, gridPadding)
+                    .padding(.bottom, 20)
                 }
-                .padding(16)
-                .padding(.bottom, 80) // Space for button
             }
-            
-            // Button
-            Button(action: {
-                viewModel.startSpin()
-            }) {
-                Text("GET DROP")
-                    .font(.custom("MonumentExtended-Regular", size: 18))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 60)
-                    .background(
-                        LinearGradient(
-                            colors: [Color(hex: "#7F6CFF")!, Color(hex: "#9B59B6")!, Color(hex: "#E74C3C")!],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .cornerRadius(30)
-            }
-            .padding(20)
         }
     }
 }
@@ -450,24 +894,87 @@ struct GridView: View {
 struct AnimatedGridItem: View {
     let drop: CrateDropUI
     let index: Int
-    @State private var isVisible = false
+    let cardWidth: CGFloat
+    let cardHeight: CGFloat
+    let staggerDelay: Double
+    let dropDuration: Double
+    let bounceDuration: Double
+    let onAnimationStart: ((Int) -> Void)?
+    let onAnimationComplete: ((Int) -> Void)?
+    
+    @State private var translateY: CGFloat = -160 // Start above, matching RN version
+    @State private var scale: CGFloat = 0.4 // Start smaller, matching RN version
+    @State private var opacity: Double = 0
+    @State private var rotation: Double = -12 // Start rotated, matching RN version
+    @State private var hasAnimated = false
     
     var body: some View {
-        DropCardView(
-            imageUrl: drop.imageUrl,
-            title: drop.trackName,
-            artist: drop.artistName,
-            rarityTier: drop.rarityTier,
-            backgroundColor: drop.backgroundColor,
-            borderColor: drop.borderColor
+        CardView(
+            card: drop.toUserCard(),
+            cardWidth: cardWidth,
+            cardHeight: cardHeight,
+            onPress: {},
+            isInteractive: false
         )
-        .frame(height: 220)
-        .offset(y: isVisible ? 0 : -50)
-        .opacity(isVisible ? 1 : 0)
-        .scaleEffect(isVisible ? 1 : 0.9)
+        .offset(y: translateY)
+        .opacity(opacity)
+        .scaleEffect(scale)
+        .rotationEffect(.degrees(rotation))
         .onAppear {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.7).delay(Double(index) * 0.05)) {
-                isVisible = true
+            if !hasAnimated {
+                hasAnimated = true
+                
+                // Trigger callback when animation starts
+                let delay = Double(index) * staggerDelay
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.12) {
+                    onAnimationStart?(index)
+                }
+                
+                // Combined animation sequence matching React Native
+                // Opacity, drop, and rotation happen together
+                withAnimation(.easeOut(duration: 0.52).delay(delay)) {
+                    opacity = 1.0
+                }
+                
+                withAnimation(.easeOut(duration: dropDuration).delay(delay)) {
+                    translateY = 0
+                }
+                
+                withAnimation(.spring(response: 0.183, dampingFraction: 0.67).delay(delay)) {
+                    rotation = 0
+                }
+                
+                // Scale up animation
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    withAnimation(.spring(response: 0.235, dampingFraction: 0.47)) {
+                        scale = 1.04
+                    }
+                }
+                
+                // Bounce effect after drop completes
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay + dropDuration) {
+                    // First bounce up
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.64)) {
+                        translateY = -4
+                    }
+                    
+                    // Scale back down at same time as bounce up
+                    withAnimation(.spring(response: 0.235, dampingFraction: 0.47)) {
+                        scale = 1.0
+                    }
+                    
+                    // Then bounce back down
+                    DispatchQueue.main.asyncAfter(deadline: .now() + bounceDuration) {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.67)) {
+                            translateY = 0
+                        }
+                        
+                        // Notify animation complete after bounce finishes
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            onAnimationComplete?(index)
+                        }
+                    }
+                }
             }
         }
     }
@@ -480,53 +987,110 @@ struct ReelView: View {
         VStack {
             Spacer()
             
-            // Indicator
-            Rectangle()
-                .fill(Color.yellow)
-                .frame(width: 4, height: 240)
-                .zIndex(10)
-            
-            GeometryReader { geometry in
-                HStack(spacing: 12) {
-                    ForEach(viewModel.reelDrops) { drop in
-                        DropCardView(
-                            imageUrl: drop.imageUrl,
-                            title: drop.trackName,
-                            artist: drop.artistName,
-                            rarityTier: drop.rarityTier,
-                            backgroundColor: drop.backgroundColor,
-                            borderColor: drop.borderColor
-                        )
-                        .frame(width: 140, height: 220)
-                    }
-                }
-                .offset(x: viewModel.reelOffset)
-                .frame(width: geometry.size.width, alignment: .leading)
-            }
-            .frame(height: 240)
-            .clipped()
+            // ISOLATED LAYER - Extract the moving part to its own View struct
+            // This ensures that when 'offset' changes, only this struct is evaluated,
+            // not the parent container
+            ReelStrip(
+                drops: viewModel.reelDrops,
+                offset: viewModel.reelOffset
+            )
+            .frame(height: 300)
             
             Spacer()
             
-            // Button (Disabled/Processing)
-            Button(action: {}) {
-                Text("SPINNING...")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(.white.opacity(0.5))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 60)
-                    .background(Color.gray.opacity(0.3))
-                    .cornerRadius(30)
-            }
-            .disabled(true)
-            .padding(20)
+            // Stop Button - Extracted to prevent recalculation
+            StopButton(action: { viewModel.stopSpin() })
         }
+    }
+}
+
+// Extract the moving part to its own View struct.
+// This ensures that when 'offset' changes, only this struct is evaluated,
+// not the parent container.
+struct ReelStrip: View {
+    let drops: [CrateDropUI]
+    let offset: CGFloat
+    
+    var body: some View {
+        ZStack {
+            GeometryReader { geometry in
+                HStack(spacing: 12) {
+                    ForEach(drops) { drop in
+                        // Simplified Card for Reel (Remove complex interactions/animations inside the card)
+                        ReelCardWrapper(drop: drop)
+                    }
+                }
+                .offset(x: offset)
+                .frame(width: geometry.size.width, alignment: .leading)
+                // THE SECRET SAUCE:
+                // Offloads this entire view hierarchy to Metal (GPU).
+                // Without this, SwiftUI calculates layout for 60 complex cards every frame.
+                // With this, it calculates it once, creates a texture, and slides the texture.
+                .drawingGroup()
+            }
+            .clipped()
+            
+            // Yellow indicator overlay - centered horizontally, overlapping cards
+            VStack {
+                Rectangle()
+                    .fill(Color.yellow)
+                    .frame(width: 4, height: 240)
+                    .shadow(color: .black.opacity(0.5), radius: 2)
+            }
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(false) // Allow touches to pass through to cards
+        }
+        .padding(.vertical, 25) // Increased padding to account for epic aura blur (25px) and scale expansion
+    }
+}
+
+// Wrapper to ensure CardView is static
+struct ReelCardWrapper: View {
+    let drop: CrateDropUI
+    
+    var body: some View {
+        CardView(
+            card: drop.toUserCard(),
+            cardWidth: 140,
+            cardHeight: 220,
+            onPress: {},
+            enableScrollAnimation: false, // Vital: No text scrolling inside spinning cards
+            isInteractive: false
+        )
+        // Ensure the card renders as a bitmap before being composited
+        // This helps if CardView has shadows or complicated shapes
+        .compositingGroup()
+    }
+}
+
+struct StopButton: View {
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            Text("STOP")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 60)
+                .background(
+                    LinearGradient(
+                        colors: [Color(hex: "#7F6CFF")!, Color(hex: "#9B59B6")!, Color(hex: "#E74C3C")!],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .cornerRadius(30)
+                .shadow(color: .black.opacity(0.3), radius: 10, x: 0, y: 5)
+        }
+        .padding(20)
     }
 }
 
 struct ResultView: View {
     @ObservedObject var viewModel: CrateDetailsViewModel
     let onDismiss: () -> Void
+    let parentDismiss: () -> Void
     @State private var scale: CGFloat = 0.5
     
     var body: some View {
@@ -534,51 +1098,73 @@ struct ResultView: View {
             Spacer()
             
             if let winner = viewModel.winnerDrop {
-                VStack(spacing: 20) {
-                    Text("WINNER!")
-                        .font(.system(size: 32, weight: .bold))
-                        .foregroundColor(.yellow)
-                        .shadow(color: .yellow, radius: 10)
-                    
-                    DropCardView(
-                        imageUrl: winner.imageUrl,
-                        title: winner.trackName,
-                        artist: winner.artistName,
-                        rarityTier: winner.rarityTier,
-                        backgroundColor: winner.backgroundColor,
-                        borderColor: winner.borderColor
-                    )
-                    .frame(width: 240, height: 360)
-                    .scaleEffect(scale)
-                    .onAppear {
-                        withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) {
-                            scale = 1.0
-                        }
+                CardView(
+                    card: winner.toUserCard(),
+                    cardWidth: 240,
+                    cardHeight: 360,
+                    onPress: {},
+                    isInteractive: false
+                )
+                .scaleEffect(scale)
+                .onAppear {
+                    withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) {
+                        scale = 1.0
                     }
                 }
             }
             
             Spacer()
             
-            Button(action: onDismiss) {
-                Text("COLLECT")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 60)
-                    .background(
-                        LinearGradient(
-                            colors: [Color(hex: "#7F6CFF")!, Color(hex: "#9B59B6")!, Color(hex: "#E74C3C")!],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
+            // Navigation to artist discography page
+            if let artistName = viewModel.artistName,
+               let trackId = viewModel.collectedTrackId {
+                NavigationLink(
+                    destination: ArtistDiscographyView(
+                        artistName: artistName,
+                        artistId: viewModel.artistId,
+                        artistSpotifyId: viewModel.artistSpotifyId,
+                        trackId: trackId,
+                        isFromCollectPage: true
                     )
-                    .cornerRadius(30)
+                ) {
+                    Text("COLLECT")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 60)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(hex: "#7F6CFF")!, Color(hex: "#9B59B6")!, Color(hex: "#E74C3C")!],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .cornerRadius(30)
+                }
+                .padding(20)
+            } else {
+                // Fallback to dismiss if navigation info is not available
+                Button(action: onDismiss) {
+                    Text("COLLECT")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 60)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(hex: "#7F6CFF")!, Color(hex: "#9B59B6")!, Color(hex: "#E74C3C")!],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .cornerRadius(30)
+                }
+                .padding(20)
             }
-            .padding(20)
         }
     }
 }
+
 
 struct ErrorView: View {
     let message: String

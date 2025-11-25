@@ -151,8 +151,59 @@ struct TileCreationModal: View {
     let onSave: () -> Void
     let isSaving: Bool
     
+    init(
+        tileType: String,
+        selectedArtist: Binding<ArtistOption?>,
+        selectedSong: Binding<SongOption?>,
+        selectedAlbum: Binding<AlbumOption?>,
+        selectedPicture: Binding<UIImage?>,
+        albumBackgroundImage: Binding<SongOption?>,
+        artistTextColor: Binding<String>,
+        albumBackgroundColor: Binding<String>,
+        albumIconColor: Binding<String>,
+        showPicturePicker: Binding<Bool>,
+        onBack: @escaping () -> Void,
+        onChooseArtist: @escaping () -> Void,
+        onChooseSong: @escaping () -> Void,
+        onChooseAlbum: @escaping () -> Void,
+        onChoosePicture: @escaping () -> Void,
+        onThemePress: @escaping () -> Void,
+        onIconColorPress: @escaping () -> Void,
+        onBackgroundImagePress: @escaping () -> Void,
+        onSave: @escaping () -> Void,
+        isSaving: Bool
+    ) {
+        print("🔴 [DEBUG] TileCreationModal init called with tileType: '\(tileType)' (isEmpty: \(tileType.isEmpty), count: \(tileType.count))")
+        self.tileType = tileType
+        self._selectedArtist = selectedArtist
+        self._selectedSong = selectedSong
+        self._selectedAlbum = selectedAlbum
+        self._selectedPicture = selectedPicture
+        self._albumBackgroundImage = albumBackgroundImage
+        self._artistTextColor = artistTextColor
+        self._albumBackgroundColor = albumBackgroundColor
+        self._albumIconColor = albumIconColor
+        self._showPicturePicker = showPicturePicker
+        self.onBack = onBack
+        self.onChooseArtist = onChooseArtist
+        self.onChooseSong = onChooseSong
+        self.onChooseAlbum = onChooseAlbum
+        self.onChoosePicture = onChoosePicture
+        self.onThemePress = onThemePress
+        self.onIconColorPress = onIconColorPress
+        self.onBackgroundImagePress = onBackgroundImagePress
+        self.onSave = onSave
+        self.isSaving = isSaving
+    }
+    
     var body: some View {
-        NavigationView {
+        let _ = print("🔴 [DEBUG] TileCreationModal body computed with tileType: '\(tileType)' (isEmpty: \(tileType.isEmpty))")
+        let _ = print("🔴 [DEBUG] tileType == 'Artist': \(tileType == "Artist")")
+        let _ = print("🔴 [DEBUG] tileType == 'Song': \(tileType == "Song")")
+        let _ = print("🔴 [DEBUG] tileType == 'Album': \(tileType == "Album")")
+        let _ = print("🔴 [DEBUG] tileType == 'Picture': \(tileType == "Picture")")
+        
+        return NavigationView {
             ZStack {
                 Color(red: 16/255, green: 18/255, blue: 26/255)
                     .ignoresSafeArea()
@@ -226,7 +277,7 @@ struct TileCreationModal: View {
                                 )
                             } else if tileType == "Picture" {
                                 Button(action: {
-                                    showPicturePicker = true
+                                    onChoosePicture()
                                 }) {
                                     TileOptionRowContent(
                                         title: selectedPicture != nil ? "Picture selected" : "Choose a picture",
@@ -630,17 +681,24 @@ struct ArtistSelectionModal: View {
                             
                             if filteredArtists.isEmpty {
                                 VStack(spacing: 16) {
-                                    Image(systemName: "music.note")
-                                        .font(.system(size: 48))
-                                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
-                                    Text(searchQuery.isEmpty ? "No artists in your inventory yet" : "No artists found matching your search")
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundColor(.white)
-                                        .multilineTextAlignment(.center)
-                                    Text(searchQuery.isEmpty ? "Start collecting drops to see artists here" : "Try a different search term")
-                                        .font(.system(size: 14))
-                                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
-                                        .multilineTextAlignment(.center)
+                                    if artists.isEmpty && searchQuery.isEmpty {
+                                        // Show loading indicator when data is being fetched
+                                        ProgressView()
+                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                            .scaleEffect(1.5)
+                                    } else {
+                                        Image(systemName: "music.note")
+                                            .font(.system(size: 48))
+                                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                        Text(searchQuery.isEmpty ? "No artists in your inventory yet" : "No artists found matching your search")
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundColor(.white)
+                                            .multilineTextAlignment(.center)
+                                        Text(searchQuery.isEmpty ? "Start collecting drops to see artists here" : "Try a different search term")
+                                            .font(.system(size: 14))
+                                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                            .multilineTextAlignment(.center)
+                                    }
                                 }
                                 .padding(.vertical, 40)
                                 .frame(maxWidth: .infinity)
@@ -706,6 +764,7 @@ struct ArtistSelectionModal: View {
                 }
             }
         }
+        .navigationViewStyle(.stack)
         .presentationDetents([.large])
     }
 }
@@ -762,43 +821,48 @@ struct SongSelectionModal: View {
                             
                             if filteredSongs.isEmpty {
                                 VStack(spacing: 16) {
-                                    Image(systemName: "music.note")
-                                        .font(.system(size: 48))
-                                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
-                                    Text(searchQuery.isEmpty ? "No songs in your inventory yet" : "No songs found matching your search")
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundColor(.white)
-                                        .multilineTextAlignment(.center)
-                                    Text(searchQuery.isEmpty ? "Start collecting drops to see songs here" : "Try a different search term")
-                                        .font(.system(size: 14))
-                                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
-                                        .multilineTextAlignment(.center)
+                                    if songs.isEmpty && searchQuery.isEmpty {
+                                        // Show loading indicator when data is being fetched
+                                        ProgressView()
+                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                            .scaleEffect(1.5)
+                                    } else {
+                                        Image(systemName: "music.note")
+                                            .font(.system(size: 48))
+                                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                        Text(searchQuery.isEmpty ? "No songs in your inventory yet" : "No songs found matching your search")
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundColor(.white)
+                                            .multilineTextAlignment(.center)
+                                        Text(searchQuery.isEmpty ? "Start collecting drops to see songs here" : "Try a different search term")
+                                            .font(.system(size: 14))
+                                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                            .multilineTextAlignment(.center)
+                                    }
                                 }
                                 .padding(.vertical, 40)
                                 .frame(maxWidth: .infinity)
                             } else {
                                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
                                     ForEach(filteredSongs) { song in
-                                        Button(action: {
-                                            onSelect(song)
-                                        }) {
-                                            CardView(
-                                                card: UserCard(
-                                                    id: abs(song.id.hashValue),
-                                                    imageUrl: song.imageUrl ?? "",
-                                                    trackName: song.trackName,
-                                                    artistName: song.artistName,
-                                                    rarityTier: song.rarityTier,
-                                                    craftNumber: song.craftNumber ?? 0,
-                                                    paletteAlbumSpotifyId: nil,
-                                                    albumArtPalettes: song.albumArtPalettes,
-                                                    droppedAt: nil
-                                                ),
-                                                cardWidth: cardWidth,
-                                                cardHeight: cardHeight,
-                                                onPress: {}
-                                            )
-                                        }
+                                        CardView(
+                                            card: UserCard(
+                                                id: abs(song.id.hashValue),
+                                                imageUrl: song.imageUrl ?? "",
+                                                trackName: song.trackName,
+                                                artistName: song.artistName,
+                                                rarityTier: song.rarityTier,
+                                                craftNumber: song.craftNumber ?? 0,
+                                                paletteAlbumSpotifyId: nil,
+                                                albumArtPalettes: song.albumArtPalettes,
+                                                droppedAt: nil
+                                            ),
+                                            cardWidth: cardWidth,
+                                            cardHeight: cardHeight,
+                                            onPress: {
+                                                onSelect(song)
+                                            }
+                                        )
                                     }
                                 }
                                 .padding(.horizontal, 12)
@@ -823,6 +887,7 @@ struct SongSelectionModal: View {
                 }
             }
         }
+        .navigationViewStyle(.stack)
         .presentationDetents([.large])
     }
 }
@@ -875,17 +940,24 @@ struct AlbumSelectionModal: View {
                             
                             if filteredAlbums.isEmpty {
                                 VStack(spacing: 16) {
-                                    Image(systemName: "disc")
-                                        .font(.system(size: 48))
-                                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
-                                    Text(searchQuery.isEmpty ? "No albums in your inventory yet" : "No albums found matching your search")
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundColor(.white)
-                                        .multilineTextAlignment(.center)
-                                    Text(searchQuery.isEmpty ? "Start collecting drops to see albums here" : "Try a different search term")
-                                        .font(.system(size: 14))
-                                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
-                                        .multilineTextAlignment(.center)
+                                    if albums.isEmpty && searchQuery.isEmpty {
+                                        // Show loading indicator when data is being fetched
+                                        ProgressView()
+                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                            .scaleEffect(1.5)
+                                    } else {
+                                        Image(systemName: "disc")
+                                            .font(.system(size: 48))
+                                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                        Text(searchQuery.isEmpty ? "No albums in your inventory yet" : "No albums found matching your search")
+                                            .font(.system(size: 16, weight: .medium))
+                                            .foregroundColor(.white)
+                                            .multilineTextAlignment(.center)
+                                        Text(searchQuery.isEmpty ? "Start collecting drops to see albums here" : "Try a different search term")
+                                            .font(.system(size: 14))
+                                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                            .multilineTextAlignment(.center)
+                                    }
                                 }
                                 .padding(.vertical, 40)
                                 .frame(maxWidth: .infinity)
@@ -957,6 +1029,7 @@ struct AlbumSelectionModal: View {
                 }
             }
         }
+        .navigationViewStyle(.stack)
         .presentationDetents([.large])
     }
 }
@@ -968,6 +1041,7 @@ struct ColorPickerModal: View {
     @Binding var selectedColor: String
     let colors: [String]
     let onDismiss: () -> Void
+    let onBack: (() -> Void)?
     
     private let defaultColors: [String] = [
         "#FFFFFF", "#000000", "#FF6B6B", "#4ECDC4", "#45B7D1", "#96CEB4",
@@ -1017,7 +1091,13 @@ struct ColorPickerModal: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button(action: onDismiss) {
+                    Button(action: {
+                        if let onBack = onBack {
+                            onBack()
+                        } else {
+                            onDismiss()
+                        }
+                    }) {
                         Image(systemName: "arrow.left")
                             .foregroundColor(.white)
                     }
@@ -1039,6 +1119,7 @@ struct ProfileBackgroundColorPickerModal: View {
     
     @State private var showColorPicker = false
     @State private var currentUIColor = UIColor.black
+    @State private var hexInput: String = ""
     
     var body: some View {
         NavigationView {
@@ -1046,123 +1127,134 @@ struct ProfileBackgroundColorPickerModal: View {
                 Color(red: 16/255, green: 18/255, blue: 26/255)
                     .ignoresSafeArea()
                 
-                VStack(spacing: 30) {
-                    // Color preview
-                    Circle()
-                        .fill(Color(hex: selectedColor) ?? .black)
-                        .frame(width: 120, height: 120)
-                        .shadow(color: Color(hex: selectedColor)?.opacity(0.5) ?? .black.opacity(0.5), radius: 20)
-                    
-                    // Color picker button
-                    Button(action: {
-                        showColorPicker = true
-                    }) {
-                        HStack {
-                            Image(systemName: "paintpalette")
-                                .font(.system(size: 20))
-                            Text("Open Color Picker")
-                                .font(.system(size: 18, weight: .semibold))
-                        }
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(Color(red: 127/255, green: 108/255, blue: 255/255))
-                        .cornerRadius(12)
-                    }
-                    .padding(.horizontal, 20)
-                    
-                    // Hex input
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Hex Code")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.white)
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 30) {
+                        // Color preview
+                        Circle()
+                            .fill(Color(hex: selectedColor) ?? .black)
+                            .frame(width: 120, height: 120)
+                            .shadow(color: Color(hex: selectedColor)?.opacity(0.5) ?? .black.opacity(0.5), radius: 20)
+                            .overlay(
+                                Text(selectedColor.uppercased())
+                                    .font(.system(size: 18, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(.white)
+                                    .padding(.top, 140)
+                            )
                         
-                        TextField("#000000", text: Binding(
-                            get: { selectedColor.uppercased() },
-                            set: { newValue in
-                                if newValue.hasPrefix("#") && newValue.count == 7 {
-                                    let hex = newValue.lowercased()
-                                    selectedColor = hex
-                                    if let color = Color(hex: hex) {
-                                        currentUIColor = UIColor(color)
-                                    }
-                                } else if !newValue.hasPrefix("#") && newValue.count == 6 {
-                                    let hex = "#\(newValue.lowercased())"
-                                    selectedColor = hex
-                                    if let color = Color(hex: hex) {
-                                        currentUIColor = UIColor(color)
-                                    }
-                                }
+                        // Color picker button
+                        Button(action: {
+                            showColorPicker = true
+                        }) {
+                            HStack {
+                                Image(systemName: "paintpalette")
+                                    .font(.system(size: 20))
+                                Text("Open Color Picker")
+                                    .font(.system(size: 18, weight: .semibold))
                             }
-                        ))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 15)
-                        .padding(.vertical, 12)
-                        .background(Color.white.opacity(0.1))
-                        .cornerRadius(8)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(Color.white.opacity(0.3), lineWidth: 1)
-                        )
-                        .autocapitalization(.allCharacters)
-                        .disableAutocorrection(true)
-                        .font(.system(.body, design: .monospaced))
-                    }
-                    .padding(.horizontal, 20)
-                    
-                    // Quick color swatches
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Quick Colors")
-                            .font(.system(size: 16, weight: .medium))
                             .foregroundColor(.white)
-                            .padding(.horizontal, 20)
-                        
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
-                            ForEach(quickColors, id: \.self) { color in
-                                Button(action: {
-                                    selectedColor = color
-                                    if let uiColor = Color(hex: color) {
-                                        currentUIColor = UIColor(uiColor)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(Color(red: 127/255, green: 108/255, blue: 255/255))
+                            .cornerRadius(12)
+                        }
+                        .padding(.horizontal, 20)
+                    
+                        // Hex input
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Hex Code")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(.white)
+                            
+                            TextField("#000000", text: Binding(
+                                get: { hexInput.isEmpty ? selectedColor.uppercased() : hexInput.uppercased() },
+                                set: { newValue in
+                                    hexInput = newValue
+                                    // Validate and update color
+                                    let cleaned = newValue.replacingOccurrences(of: "#", with: "").uppercased()
+                                    let hexChars = CharacterSet(charactersIn: "0123456789ABCDEF")
+                                    if cleaned.count == 6 && cleaned.unicodeScalars.allSatisfy({ hexChars.contains($0) }) {
+                                        let hex = "#\(cleaned.lowercased())"
+                                        selectedColor = hex
+                                        if let color = Color(hex: hex) {
+                                            currentUIColor = UIColor(color)
+                                        }
                                     }
-                                }) {
-                                    Circle()
-                                        .fill(Color(hex: color) ?? .gray)
-                                        .frame(width: 50, height: 50)
-                                        .overlay(
-                                            Circle()
-                                                .stroke(selectedColor.lowercased() == color.lowercased() ? Color(red: 127/255, green: 108/255, blue: 255/255) : Color.clear, lineWidth: 3)
-                                        )
-                                        .overlay(
-                                            Group {
-                                                if selectedColor.lowercased() == color.lowercased() {
-                                                    Image(systemName: "checkmark")
-                                                        .foregroundColor(.white)
-                                                        .font(.system(size: 14, weight: .bold))
-                                                }
-                                            }
-                                        )
                                 }
+                            ))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 15)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.1))
+                            .cornerRadius(8)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(Color.white.opacity(0.3), lineWidth: 1)
+                            )
+                            .autocapitalization(.allCharacters)
+                            .disableAutocorrection(true)
+                            .font(.system(.body, design: .monospaced))
+                            .keyboardType(.asciiCapable)
+                            .onAppear {
+                                hexInput = selectedColor.replacingOccurrences(of: "#", with: "").uppercased()
                             }
                         }
                         .padding(.horizontal, 20)
-                    }
-                    .padding(.top, 20)
                     
-                    Spacer()
-                    
-                    Button(action: onDismiss) {
-                        Text("Done")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 15)
-                            .background(Color(red: 127/255, green: 108/255, blue: 255/255))
-                            .cornerRadius(25)
+                        // Quick color swatches
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Quick Colors")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 20)
+                            
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
+                                ForEach(quickColors, id: \.self) { color in
+                                    Button(action: {
+                                        selectedColor = color
+                                        hexInput = color.replacingOccurrences(of: "#", with: "").uppercased()
+                                        if let uiColor = Color(hex: color) {
+                                            currentUIColor = UIColor(uiColor)
+                                        }
+                                    }) {
+                                        Circle()
+                                            .fill(Color(hex: color) ?? .gray)
+                                            .frame(width: 50, height: 50)
+                                            .overlay(
+                                                Circle()
+                                                    .stroke(selectedColor.lowercased() == color.lowercased() ? Color(red: 127/255, green: 108/255, blue: 255/255) : Color.clear, lineWidth: 3)
+                                            )
+                                            .overlay(
+                                                Group {
+                                                    if selectedColor.lowercased() == color.lowercased() {
+                                                        Image(systemName: "checkmark")
+                                                            .foregroundColor(.white)
+                                                            .font(.system(size: 14, weight: .bold))
+                                                    }
+                                                }
+                                            )
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                        }
+                        .padding(.top, 20)
+                        
+                        // Done button
+                        Button(action: onDismiss) {
+                            Text("Done")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 15)
+                                .background(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                .cornerRadius(25)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 20)
+                        .padding(.bottom, 40)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 40)
+                    .padding(.top, 40)
                 }
-                .padding(.top, 40)
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1180,11 +1272,19 @@ struct ProfileBackgroundColorPickerModal: View {
             }
             .sheet(isPresented: $showColorPicker) {
                 ColorPickerViewController(selectedColor: $currentUIColor, onColorChange: { color in
-                    selectedColor = colorToHex(color)
+                    let hex = colorToHex(color)
+                    selectedColor = hex
+                    hexInput = hex.replacingOccurrences(of: "#", with: "").uppercased()
                 })
             }
             .onAppear {
                 if let color = Color(hex: selectedColor) {
+                    currentUIColor = UIColor(color)
+                    hexInput = selectedColor.replacingOccurrences(of: "#", with: "").uppercased()
+                }
+            }
+            .onChange(of: selectedColor) { newColor in
+                if let color = Color(hex: newColor) {
                     currentUIColor = UIColor(color)
                 }
             }

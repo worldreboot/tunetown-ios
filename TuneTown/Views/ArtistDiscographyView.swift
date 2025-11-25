@@ -1,19 +1,26 @@
 import SwiftUI
 import Supabase
+import Foundation
+import UIKit
 
 struct ArtistDiscographyView: View {
     let artistName: String
     let artistId: String?
     let artistSpotifyId: String?
     let trackId: String? // For highlighting and scrolling to a specific track
+    let isFromCollectPage: Bool // Whether accessed from crate collect page
     
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.hideTabBar) private var hideTabBar
     @State private var discographyData: DiscographyData?
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var groupedRows: [GridRowItem] = []
     @State private var highlightedTrackId: String?
     @State private var scrollToTrackId: String?
+    @State private var activeDropTrackId: String? // Track ID currently animating drop
+    @State private var pendingDropTrackId: String? // Track ID waiting to start drop animation
+    @State private var tabBarHideTimer: Timer? // Timer to continuously ensure tab bar stays hidden
     
     // Grid layout constants
     private let numColumns = 2
@@ -39,238 +46,396 @@ struct ArtistDiscographyView: View {
                 ProgressView()
                     .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
             } else if let errorMessage = errorMessage {
-                VStack(spacing: 16) {
-                    Text(errorMessage)
-                        .font(.system(size: 16))
-                        .foregroundColor(.red)
-                    Button("Go Back") {
-                        dismiss()
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(Color.gray.opacity(0.3))
-                    .foregroundColor(.white)
-                    .cornerRadius(8)
-                }
+                errorView(message: errorMessage)
             } else if let data = discographyData {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: 24) {
-                        // Artist Header
-                        VStack(spacing: 16) {
-                            ZStack {
-                                // Artist Image
-                                if let imageUrl = data.artistImageUrl, let url = URL(string: imageUrl) {
-                                    AsyncImage(url: url) { phase in
-                                        switch phase {
-                                        case .empty:
-                                            ProgressView()
-                                        case .success(let image):
-                                            image
-                                                .resizable()
-                                                .aspectRatio(contentMode: .fill)
-                                        case .failure:
-                                            Image(systemName: "music.note")
-                                                .font(.system(size: 60))
-                                                .foregroundColor(.white.opacity(0.5))
-                                        @unknown default:
-                                            EmptyView()
-                                        }
-                                    }
-                                } else {
-                                    Image(systemName: "music.note")
-                                        .font(.system(size: 60))
-                                        .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
-                                }
-                            }
-                            .frame(width: 120, height: 120)
-                            .background(Color.white.opacity(0.05))
-                            .cornerRadius(16)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .stroke(artistBorderColor(level: data.artistLevel), lineWidth: 4)
-                            )
-                            .overlay(
-                                // Level Badge - Bottom Center, protruding downward
-                                Group {
-                                    if let level = data.artistLevel {
-                                        VStack {
-                                            Spacer()
-                                            HStack {
-                                                Spacer()
-                                                ArtistLevelBadge(level: level, fontSize: 14)
-                                                Spacer()
-                                            }
-                                        }
-                                        .offset(y: 12) // Protrude downward, similar to craft badge protruding upward
-                                    }
-                                }
-                                .frame(width: 120, height: 120)
-                            )
-                            
-                            Text(data.artistDisplayName)
-                                .font(.monumentExtended(size: 28))
-                                .foregroundColor(.white)
-                                .multilineTextAlignment(.center)
-                            
-                            // Stats and Progress Display
-                            VStack(spacing: 12) {
-                                // Track count and progress bar
-                                if data.totalTrackCount > 0 {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "music.note")
-                                            .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
-                                            .font(.system(size: 16))
-                                        Text("\(data.ownedCount)")
-                                            .font(.system(size: 16, weight: .bold))
-                                            .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
-                                        Text("/")
-                                            .font(.system(size: 14, weight: .semibold))
-                                            .foregroundColor(.gray.opacity(0.7))
-                                        Text("\(data.totalTrackCount)")
-                                            .font(.system(size: 14, weight: .semibold))
-                                            .foregroundColor(.gray.opacity(0.7))
-                                    }
-                                    
-                                    // Progress bar
-                                    GeometryReader { geometry in
-                                        ZStack(alignment: .leading) {
-                                            RoundedRectangle(cornerRadius: 3)
-                                                .fill(Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.1))
-                                                .frame(height: 5)
-                                            
-                                            RoundedRectangle(cornerRadius: 3)
-                                                .fill(Color(red: 127/255, green: 108/255, blue: 255/255))
-                                                .frame(width: geometry.size.width * min(1.0, max(0.0, data.completionPercent / 100.0)), height: 5)
-                                        }
-                                    }
-                                    .frame(height: 5)
-                                    .frame(width: 70)
-                                }
-                                
-                                // Rank Summary
-                                if let rankDisplay = data.progressRankDisplay ?? data.progressRankKey?.capitalized {
-                                    VStack(spacing: 6) {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: "diamond.fill")
-                                                .foregroundColor(rankColor(data.progressRankKey))
-                                                .font(.system(size: 14))
-                                            
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(rankDisplay)
-                                                    .font(.system(size: 14, weight: .bold))
-                                                    .foregroundColor(rankColor(data.progressRankKey))
-                                                
-                                                Text("\(formatPercent(data.completionPercent)) collected")
-                                                    .font(.system(size: 12))
-                                                    .foregroundColor(.gray.opacity(0.8))
-                                            }
-                                        }
-                                        
-                                        // Next rank info
-                                        if let nextRank = data.nextRankDisplay {
-                                            if let percentRemaining = data.percentUntilNextRank, percentRemaining > 0 {
-                                                Text("Next: \(nextRank) • \(formatPercent(percentRemaining)) more")
-                                                    .font(.system(size: 11))
-                                                    .foregroundColor(.gray.opacity(0.6))
-                                            } else {
-                                                Text("Next: \(nextRank) • ready to unlock")
-                                                    .font(.system(size: 11))
-                                                    .foregroundColor(.gray.opacity(0.6))
-                                            }
-                                        } else if let nextRankMin = data.nextRankMinPercent, data.completionPercent >= nextRankMin {
-                                            Text("Top rank achieved")
-                                                .font(.system(size: 11))
-                                                .foregroundColor(.gray.opacity(0.6))
-                                        }
-                                    }
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(Color.white.opacity(0.05))
-                                    .cornerRadius(18)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 18)
-                                            .stroke(rankColor(data.progressRankKey).opacity(0.3), lineWidth: 1)
-                                    )
-                                }
-                            }
-                        }
-                        .padding(.top, 20)
-                        .padding(.horizontal, 20)
-                        
-                            // Tracks Grid with Album Headers
-                            tracksGridView(data: data, scrollProxy: proxy)
-                                .padding(.bottom, 100)
-                        }
-                    }
-                    .onChange(of: scrollToTrackId) { newTrackId in
-                        if let trackId = newTrackId {
-                            withAnimation {
-                                proxy.scrollTo("track-\(trackId)", anchor: .center)
-                            }
-                            // Clear after scrolling
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                                scrollToTrackId = nil
-                            }
-                        }
-                    }
-                }
+                discographyContentView(data: data)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarHidden(isFromCollectPage) // Hide nav bar when from collect page
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button(action: {
-                    dismiss()
-                }) {
-                    Image(systemName: "arrow.left")
-                        .foregroundColor(.white)
-                        .font(.system(size: 20))
-                }
-            }
-        }
-        .overlay(
-            // Floating action button
-            VStack {
-                Spacer()
-                HStack {
-                    Spacer()
+            if !isFromCollectPage {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button(action: {
                         dismiss()
                     }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "arrow.backward")
-                                .font(.system(size: 16, weight: .semibold))
-                            Text("Back")
-                                .font(.system(size: 16, weight: .semibold))
-                        }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 28)
-                                .fill(Color.white.opacity(0.1))
-                                .background(
-                                    RoundedRectangle(cornerRadius: 28)
-                                        .stroke(Color.white.opacity(0.2), lineWidth: 1)
-                                )
-                        )
-                        .shadow(color: .black.opacity(0.2), radius: 12, x: 0, y: 4)
+                        Image(systemName: "arrow.left")
+                            .foregroundColor(.white)
+                            .font(.system(size: 20))
                     }
-                    .padding(.trailing, 24)
-                    .padding(.bottom, 24)
-                }
-            }
-        )
-        .onAppear {
-            Task {
-                await fetchDiscography()
-                if let trackId = trackId {
-                    highlightedTrackId = trackId
-                    scrollToTrackId = trackId
                 }
             }
         }
+        .onAppear {
+            // Hide tab bar immediately when from collect page
+            if isFromCollectPage {
+                // Ensure tab bar stays hidden - call immediately and periodically to override any other changes
+                hideTabBar?(true)
+                
+                // Set up a timer to continuously ensure tab bar stays hidden
+                // This overrides any attempts to show it from other views
+                tabBarHideTimer?.invalidate()
+                tabBarHideTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+                    hideTabBar?(true)
+                }
+            }
+        }
+        .onDisappear {
+            // Stop the timer and restore tab bar when leaving
+            if isFromCollectPage {
+                tabBarHideTimer?.invalidate()
+                tabBarHideTimer = nil
+                hideTabBar?(false)
+            }
+        }
+        .overlay(
+            // Bottom button - different for collect page vs normal
+            VStack {
+                Spacer()
+                if isFromCollectPage {
+                    // Home button for collect page
+                    Button(action: {
+                        // Restore tab bar first
+                        hideTabBar?(false)
+                        // Navigate back to home by dismissing both views
+                        // First dismiss: ArtistDiscographyView -> CrateDetailsView
+                        dismiss()
+                        
+                        // Then notify CrateDetailsView to hide and dismiss itself
+                        // This will take us back to HomeView
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            NotificationCenter.default.post(name: NSNotification.Name("HideCrateDetailsView"), object: nil)
+                        }
+                    }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "house.fill")
+                                .font(.system(size: 18, weight: .semibold))
+                            Text("Home")
+                                .font(.system(size: 18, weight: .semibold))
+                        }
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(hex: "#7F6CFF")!, Color(hex: "#9B59B6")!, Color(hex: "#E74C3C")!],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .cornerRadius(30)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 40)
+                } else {
+                    // Floating back button for normal navigation
+                    HStack {
+                        Spacer()
+                        Button(action: {
+                            dismiss()
+                        }) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.backward")
+                                    .font(.system(size: 16, weight: .semibold))
+                                Text("Back")
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 12)
+                            .background(
+                                RoundedRectangle(cornerRadius: 28)
+                                    .fill(Color.white.opacity(0.1))
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 28)
+                                            .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                                    )
+                            )
+                            .shadow(color: .black.opacity(0.2), radius: 12, x: 0, y: 4)
+                        }
+                        .padding(.trailing, 24)
+                        .padding(.bottom, 24)
+                    }
+                }
+            }
+        )
+        .task {
+            // Hide tab bar immediately when from collect page (before data loads)
+            if isFromCollectPage {
+                // Hide immediately on main thread
+                await MainActor.run {
+                    hideTabBar?(true)
+                }
+                // Also ensure it stays hidden after a brief delay
+                try? await Task.sleep(nanoseconds: 50_000_000) // 50ms
+                await MainActor.run {
+                    hideTabBar?(true)
+                }
+            }
+            
+            // Load discography data
+            await fetchDiscography()
+            // Wait a bit longer for LazyVStack to create initial views
+            // Then set scrollToTrackId to trigger scroll and animation
+            if let trackId = trackId {
+                // Give LazyVStack time to render initial views
+                try? await Task.sleep(nanoseconds: 300_000_000) // 300ms
+                highlightedTrackId = trackId
+                scrollToTrackId = trackId
+            }
+        }
+        .onAppear {
+            // Ensure tab bar is hidden when from collect page (double-check on appear)
+            if isFromCollectPage {
+                hideTabBar?(true)
+            }
+        }
+    }
+    
+    // MARK: - Helper Views
+    
+    private func errorView(message: String) -> some View {
+        VStack(spacing: 16) {
+            Text(message)
+                .font(.system(size: 16))
+                .foregroundColor(.red)
+            Button("Go Back") {
+                dismiss()
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .background(Color.gray.opacity(0.3))
+            .foregroundColor(.white)
+            .cornerRadius(8)
+        }
+    }
+    
+    private func discographyContentView(data: DiscographyData) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                // Use standard VStack since LazyVGrid inside tracksGridView handles lazy loading
+                VStack(spacing: 24) {
+                    // Artist Header
+                    artistHeaderView(data: data)
+                    
+                    // Tracks Grid with Album Headers
+                    tracksGridView(data: data, scrollProxy: proxy)
+                        .padding(.bottom, 100)
+                }
+            }
+            .onChange(of: scrollToTrackId) { newTrackId in
+                guard let trackId = newTrackId else { return }
+                
+                print("🎯 Scroll to track requested: \(trackId)")
+                
+                // Set pending state immediately
+                pendingDropTrackId = trackId
+                
+                // For LazyVStack, we need to wait for views to be created before scrolling
+                // Use a longer delay and retry mechanism
+                func attemptScroll(attempt: Int = 1) {
+                    let delay = Double(attempt) * 0.3
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                        print("🎯 Attempting scroll (attempt \(attempt)): track-\(trackId)")
+                        
+                        // Try to scroll to the track with animation
+                        withAnimation(.easeInOut(duration: 0.6)) {
+                            proxy.scrollTo("track-\(trackId)", anchor: .center)
+                        }
+                        
+                        // After scrolling animation completes (~600ms) + delay, trigger drop animation
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6 + 0.36) {
+                            // Start the drop animation
+                            print("🎯 Starting drop animation for track: \(trackId)")
+                            activeDropTrackId = trackId
+                            highlightedTrackId = trackId
+                            
+                            // Clear pending after animation starts
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                pendingDropTrackId = nil
+                            }
+                        }
+                    }
+                }
+                
+                // First attempt after a short delay
+                attemptScroll(attempt: 1)
+                
+                // Retry with longer delay if first attempt might have failed
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    if scrollToTrackId == trackId {
+                        print("🎯 Retrying scroll for track: \(trackId)")
+                        attemptScroll(attempt: 2)
+                    }
+                }
+                
+                // Clear scroll tracking after animation sequence completes
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+                    if scrollToTrackId == trackId {
+                        scrollToTrackId = nil
+                    }
+                }
+            }
+            .onChange(of: scrollToTrackId) { _ in
+                // When scrollToTrackId changes, check if data is ready and trigger scroll
+                if let data = discographyData, let trackId = scrollToTrackId {
+                    // Check if track exists in the data
+                    let trackExists = data.trackList.contains { $0.id == trackId }
+                    if trackExists {
+                        print("🎯 Discography data ready, ensuring scroll for track: \(trackId)")
+                        // Trigger scroll again after data is ready
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            if scrollToTrackId == trackId {
+                                pendingDropTrackId = trackId
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    private func artistHeaderView(data: DiscographyData) -> some View {
+        VStack(spacing: 20) { // Increased from 16 to 20 to accommodate badge protrusion
+            ZStack {
+                // Artist Image
+                if let imageUrl = data.artistImageUrl, let url = URL(string: imageUrl) {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .empty:
+                            ProgressView()
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                        case .failure:
+                            Image(systemName: "music.note")
+                                .font(.system(size: 60))
+                                .foregroundColor(.white.opacity(0.5))
+                        @unknown default:
+                            EmptyView()
+                        }
+                    }
+                } else {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 60))
+                        .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                }
+            }
+            .frame(width: 120, height: 120)
+            .background(Color.white.opacity(0.05))
+            .cornerRadius(16)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(artistBorderColor(level: data.artistLevel), lineWidth: 4)
+            )
+            .overlay(
+                // Level Badge - Bottom Center, protruding downward
+                Group {
+                    if let level = data.artistLevel {
+                        VStack {
+                            Spacer()
+                            HStack {
+                                Spacer()
+                                ArtistLevelBadge(level: level, fontSize: 14)
+                                Spacer()
+                            }
+                        }
+                        .offset(y: 12) // Protrude downward, similar to craft badge protruding upward
+                    }
+                }
+                .frame(width: 120, height: 120)
+            )
+            
+            Text(data.artistDisplayName)
+                .font(.monumentExtended(size: 28))
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+            
+            // Stats and Progress Display
+            VStack(spacing: 12) {
+                // Track count and progress bar
+                if data.totalTrackCount > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "music.note")
+                            .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                            .font(.system(size: 16))
+                        Text("\(data.ownedCount)")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                        Text("/")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.gray.opacity(0.7))
+                        Text("\(data.totalTrackCount)")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.gray.opacity(0.7))
+                    }
+                    
+                    // Progress bar
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.1))
+                                .frame(height: 5)
+                            
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                .frame(width: geometry.size.width * min(1.0, max(0.0, data.completionPercent / 100.0)), height: 5)
+                        }
+                    }
+                    .frame(height: 5)
+                    .frame(width: 70)
+                }
+                
+                // Rank Summary
+                if let rankDisplay = data.progressRankDisplay ?? data.progressRankKey?.capitalized {
+                    VStack(spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "diamond.fill")
+                                .foregroundColor(rankColor(data.progressRankKey))
+                                .font(.system(size: 14))
+                            
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(rankDisplay)
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(rankColor(data.progressRankKey))
+                                
+                                Text("\(formatPercent(data.completionPercent)) collected")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.gray.opacity(0.8))
+                            }
+                        }
+                        
+                        // Next rank info
+                        if let nextRank = data.nextRankDisplay {
+                            if let percentRemaining = data.percentUntilNextRank, percentRemaining > 0 {
+                                Text("Next: \(nextRank) • \(formatPercent(percentRemaining)) more")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.gray.opacity(0.6))
+                            } else {
+                                Text("Next: \(nextRank) • ready to unlock")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.gray.opacity(0.6))
+                            }
+                        } else if let nextRankMin = data.nextRankMinPercent, data.completionPercent >= nextRankMin {
+                            Text("Top rank achieved")
+                                .font(.system(size: 11))
+                                .foregroundColor(.gray.opacity(0.6))
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.05))
+                    .cornerRadius(18)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18)
+                            .stroke(rankColor(data.progressRankKey).opacity(0.3), lineWidth: 1)
+                    )
+                }
+            }
+        }
+        .padding(.top, 20)
+        .padding(.horizontal, 20)
     }
     
     // Get border color based on artist level (matching badge rarity tiers)
@@ -294,21 +459,48 @@ struct ArtistDiscographyView: View {
     }
     
     // Group tracks by album for display with headers
+    // Uses Dictionary-based grouping to handle edge cases where albums may appear non-consecutively
     private func groupTracksByAlbum(tracks: [TrackData]) -> [GridRowItem] {
-        var rows: [GridRowItem] = []
-        var currentAlbum: String? = nil
+        // Group tracks by album name first to handle non-consecutive album appearances
+        var albumGroups: [String: (header: AlbumHeader, tracks: [TrackData])] = [:]
         
         for track in tracks {
             let albumName = track.albumName ?? "Unknown Album"
             
-            // Add album header if this is a new album
+            if albumGroups[albumName] == nil {
+                albumGroups[albumName] = (
+                    header: AlbumHeader(
+                        albumName: albumName,
+                        albumImageUrl: track.albumImageUrl,
+                        releaseDate: track.releaseDate
+                    ),
+                    tracks: []
+                )
+            }
+            
+            albumGroups[albumName]?.tracks.append(track)
+        }
+        
+        // Convert to array of rows, preserving the original track order while grouping by album
+        // We iterate through tracks in order and build rows, grouping consecutive albums
+        var rows: [GridRowItem] = []
+        var currentAlbum: String? = nil
+        var processedAlbums: Set<String> = []
+        
+        for track in tracks {
+            let albumName = track.albumName ?? "Unknown Album"
+            
+            // If this is a new album (or first time seeing it), add header
             if currentAlbum != albumName {
                 currentAlbum = albumName
-                rows.append(.header(AlbumHeader(
-                    albumName: albumName,
-                    albumImageUrl: track.albumImageUrl,
-                    releaseDate: track.releaseDate
-                )))
+                
+                // Only add header if we haven't already processed this album
+                if !processedAlbums.contains(albumName) {
+                    if let group = albumGroups[albumName] {
+                        rows.append(.header(group.header))
+                        processedAlbums.insert(albumName)
+                    }
+                }
             }
             
             // Add the track
@@ -356,6 +548,12 @@ struct ArtistDiscographyView: View {
     private func tracksGridView(data: DiscographyData, scrollProxy: ScrollViewProxy) -> some View {
         let sections = processRowsIntoSections()
         
+        // Define grid columns for 2-column layout
+        let columns = [
+            GridItem(.flexible(), spacing: wrapperMargin * 2),
+            GridItem(.flexible(), spacing: wrapperMargin * 2)
+        ]
+        
         if sections.isEmpty {
             VStack(spacing: 16) {
                 Text("No tracks found")
@@ -365,70 +563,104 @@ struct ArtistDiscographyView: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            VStack(spacing: 16) {
+            // Use LazyVGrid for true cell-level lazy loading
+            LazyVGrid(columns: columns, spacing: wrapperMargin * 2, pinnedViews: []) {
                 ForEach(sections) { section in
-                    if let header = section.header {
-                        AlbumHeaderView(header: header)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, gridPadding)
-                            .padding(.top, 8)
-                    }
-                    
-                    // Render tracks in rows of 2
-                    VStack(spacing: wrapperMargin * 2) {
-                        ForEach(Array(stride(from: 0, to: section.tracks.count, by: 2)), id: \.self) { startIndex in
-                            let rowTracks = Array(section.tracks[startIndex..<min(startIndex + 2, section.tracks.count)])
-                            HStack(spacing: wrapperMargin * 2) {
-                                ForEach(rowTracks) { track in
-                                    trackCardView(for: track, data: data, isHighlighted: highlightedTrackId == track.id)
-                                }
-                                if rowTracks.count == 1 {
-                                    Spacer()
-                                }
-                            }
-                            .padding(.horizontal, gridPadding)
+                    // Use Section for proper lazy loading behavior with headers
+                    // Section headers automatically span the full width of the grid
+                    Section(header: Group {
+                        if let header = section.header {
+                            AlbumHeaderView(header: header)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 8)
+                                // Add background to header to prevent content bleeding through
+                                .background(Color.black)
+                        }
+                    }) {
+                        // Render tracks directly - LazyVGrid handles 2-column layout automatically
+                        // Each cell is lazy-loaded individually
+                        ForEach(section.tracks) { track in
+                            trackCardView(
+                                for: track,
+                                data: data,
+                                isHighlighted: highlightedTrackId == track.id,
+                                isDropTarget: activeDropTrackId == track.id || pendingDropTrackId == track.id
+                            )
+                            // Crucial: Apply the ID to the CELL, not the row
+                            .id("track-\(track.id)")
                         }
                     }
                 }
             }
+            .padding(.horizontal, gridPadding)
         }
     }
     
     // Helper to create track card view
     @ViewBuilder
-    private func trackCardView(for track: TrackData, data: DiscographyData, isHighlighted: Bool) -> some View {
+    private func trackCardView(for track: TrackData, data: DiscographyData, isHighlighted: Bool, isDropTarget: Bool = false) -> some View {
         let isOwned = data.ownedTrackIds.contains(track.id)
         let cardImageUrl = data.ownedDropImageUrls[track.id] ?? track.imageUrl
         let cardId = track.cardId ?? 0
         
-        Group {
-            if isOwned && cardId > 0 {
-                NavigationLink(destination: CardDetailsView(cardId: cardId)) {
+        // If this is the drop target, show animated drop wrapper
+        // Note: Allow animation even if not marked as owned yet (just collected)
+        if isDropTarget && cardId > 0 {
+                AnimatedDropTrackCard(
+                track: track,
+                artistName: data.artistDisplayName,
+                cardImageUrl: cardImageUrl,
+                craftNumber: data.ownedCraftNumbers[track.id],
+                cardWidth: cardWidth,
+                cardHeight: cardHeight,
+                isActive: activeDropTrackId == track.id,
+                isPending: pendingDropTrackId == track.id,
+                onDropComplete: {
+                    // Clear the drop animation state after completion
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        if activeDropTrackId == track.id {
+                            activeDropTrackId = nil
+                        }
+                    }
+                }
+            )
+            .id("track-\(track.id)")
+        } else {
+            Group {
+                if isOwned && cardId > 0 {
+                    // Use lazy loading wrapper to prevent premature CardDetailsView initialization
+                    ZStack {
+                        TrackCardView(
+                            track: track,
+                            artistName: data.artistDisplayName,
+                            cardImageUrl: cardImageUrl,
+                            craftNumber: data.ownedCraftNumbers[track.id],
+                            cardWidth: cardWidth,
+                            cardHeight: cardHeight,
+                            isOwned: true,
+                            isHighlighted: isHighlighted
+                        )
+                        
+                        NavigationLink(destination: LazyCardDetailsView(cardId: cardId)) {
+                            Color.clear
+                        }
+                        .opacity(0)
+                    }
+                    .id("track-\(track.id)")
+                } else {
+                    // Placeholder for unowned track - also needs ID for scrollTo to work
                     TrackCardView(
                         track: track,
                         artistName: data.artistDisplayName,
                         cardImageUrl: cardImageUrl,
-                        craftNumber: data.ownedCraftNumbers[track.id],
+                        craftNumber: nil,
                         cardWidth: cardWidth,
                         cardHeight: cardHeight,
-                        isOwned: true,
+                        isOwned: false,
                         isHighlighted: isHighlighted
                     )
+                    .id("track-\(track.id)")
                 }
-                .buttonStyle(PlainButtonStyle())
-                .id("track-\(track.id)")
-            } else {
-                TrackCardView(
-                    track: track,
-                    artistName: data.artistDisplayName,
-                    cardImageUrl: cardImageUrl,
-                    craftNumber: nil,
-                    cardWidth: cardWidth,
-                    cardHeight: cardHeight,
-                    isOwned: false,
-                    isHighlighted: isHighlighted
-                )
-                .id("track-\(track.id)")
             }
         }
     }
@@ -798,7 +1030,7 @@ struct ArtistDiscographyView: View {
     }
 }
 
-private struct DiscographyData {
+private struct DiscographyData: Equatable {
     let artistDisplayName: String
     let artistImageUrl: String?
     let trackList: [TrackData]
@@ -814,9 +1046,17 @@ private struct DiscographyData {
     let nextRankMinPercent: Double?
     let percentUntilNextRank: Double?
     let completionPercent: Double
+    
+    static func == (lhs: DiscographyData, rhs: DiscographyData) -> Bool {
+        // Simple equality check - compare IDs and counts for efficiency
+        return lhs.artistDisplayName == rhs.artistDisplayName &&
+               lhs.totalTrackCount == rhs.totalTrackCount &&
+               lhs.ownedCount == rhs.ownedCount &&
+               lhs.trackList.map { $0.id } == rhs.trackList.map { $0.id }
+    }
 }
 
-private struct TrackData: Identifiable {
+private struct TrackData: Identifiable, Equatable {
     let id: String
     let name: String
     let imageUrl: String
@@ -826,6 +1066,10 @@ private struct TrackData: Identifiable {
     let albumName: String?
     let albumImageUrl: String?
     var cardId: Int? = nil // Will be resolved from owned drops if needed
+    
+    static func == (lhs: TrackData, rhs: TrackData) -> Bool {
+        return lhs.id == rhs.id && lhs.cardId == rhs.cardId
+    }
 }
 
 // Row item for grid display (either album header or track)
@@ -919,6 +1163,147 @@ private struct AlbumHeaderView: View {
     }
 }
 
+// MARK: - Animated Drop Track Card
+private struct AnimatedDropTrackCard: View {
+    let track: TrackData
+    let artistName: String
+    let cardImageUrl: String
+    let craftNumber: Int?
+    let cardWidth: CGFloat
+    let cardHeight: CGFloat
+    let isActive: Bool
+    let isPending: Bool
+    let onDropComplete: () -> Void
+    
+    @State private var dropTranslateY: CGFloat = 0
+    @State private var dropOpacity: Double = 0
+    @State private var animationStarted: Bool = false
+    
+    var body: some View {
+        ZStack {
+            // Placeholder during drop animation (shown when pending or active, matching React Native)
+            if isPending || isActive {
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 3, dash: [8, 8]))
+                    .foregroundColor(.gray.opacity(0.5))
+                    .frame(width: cardWidth, height: cardHeight)
+                    .overlay(
+                        VStack(spacing: 8) {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 40))
+                                .foregroundColor(.gray.opacity(0.5))
+                            
+                            Text(track.name)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.gray.opacity(0.7))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(3)
+                                .padding(.horizontal, 8)
+                        }
+                    )
+            }
+            
+            // Drop animation overlay (only during active animation)
+            if isActive {
+                CardView(
+                    card: UserCard(
+                        id: track.cardId ?? 0,
+                        imageUrl: cardImageUrl,
+                        trackName: track.name,
+                        artistName: artistName,
+                        rarityTier: track.rarityTier,
+                        craftNumber: craftNumber,
+                        paletteAlbumSpotifyId: nil,
+                        albumArtPalettes: track.albumArtPalettes,
+                        droppedAt: nil
+                    ),
+                    cardWidth: cardWidth,
+                    cardHeight: cardHeight,
+                    onPress: {},
+                    enableScrollAnimation: false,
+                    isInteractive: false
+                )
+                .offset(y: dropTranslateY)
+                .opacity(dropOpacity)
+                .allowsHitTesting(false)
+            }
+            
+            // Base card (shown when animation is complete)
+            if !isActive && !isPending {
+                if track.cardId ?? 0 > 0 {
+                    NavigationLink(destination: LazyCardDetailsView(cardId: track.cardId ?? 0)) {
+                        TrackCardView(
+                            track: track,
+                            artistName: artistName,
+                            cardImageUrl: cardImageUrl,
+                            craftNumber: craftNumber,
+                            cardWidth: cardWidth,
+                            cardHeight: cardHeight,
+                            isOwned: true,
+                            isHighlighted: false
+                        )
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                } else {
+                    // Show as owned card even if cardId not set yet
+                    TrackCardView(
+                        track: track,
+                        artistName: artistName,
+                        cardImageUrl: cardImageUrl,
+                        craftNumber: craftNumber,
+                        cardWidth: cardWidth,
+                        cardHeight: cardHeight,
+                        isOwned: true,
+                        isHighlighted: false
+                    )
+                }
+            }
+        }
+        .frame(width: cardWidth, height: cardHeight)
+        .onChange(of: isActive) { active in
+            if active && !animationStarted {
+                animationStarted = true
+                startDropAnimation()
+            } else if !active {
+                // Reset when animation is deactivated
+                animationStarted = false
+                dropTranslateY = 0
+                dropOpacity = 0
+            }
+        }
+        .onAppear {
+            if isActive && !animationStarted {
+                animationStarted = true
+                startDropAnimation()
+            }
+        }
+    }
+    
+    private func startDropAnimation() {
+        // Initial state: card above and fully visible
+        dropTranslateY = -cardHeight - 80
+        dropOpacity = 1.0
+        
+        // Spring animation down (matching React Native: speed: 14, bounciness: 14)
+        // These values approximate the React Native spring animation
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.65)) {
+            dropTranslateY = 0
+        }
+        
+        // After spring animation completes (~0.8-1.0s), fade out overlay
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            withAnimation(.easeOut(duration: 0.2)) {
+                dropOpacity = 0
+            }
+            
+            // After fade out completes, call completion to transition to base card
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                onDropComplete()
+            }
+        }
+    }
+}
+
 private struct TrackCardView: View {
     let track: TrackData
     let artistName: String
@@ -948,7 +1333,6 @@ private struct TrackCardView: View {
                     cardHeight: cardHeight,
                     onPress: {}
                 )
-                .shadow(color: isHighlighted ? Color(red: 127/255, green: 108/255, blue: 255/255) : .clear, radius: isHighlighted ? 12 : 0, x: 0, y: isHighlighted ? 10 : 0)
             } else {
                 // Placeholder for unowned track
                 RoundedRectangle(cornerRadius: 16)
@@ -970,15 +1354,24 @@ private struct TrackCardView: View {
                         }
                         .opacity(0.5)
                     )
-                    .shadow(color: isHighlighted ? Color(red: 127/255, green: 108/255, blue: 255/255) : .clear, radius: isHighlighted ? 12 : 0, x: 0, y: isHighlighted ? 10 : 0)
             }
         }
     }
 }
 
+// MARK: - Lazy Loading Helper for NavigationLink
+// Prevents premature initialization of CardDetailsView in NavigationLink
+private struct LazyCardDetailsView: View {
+    let cardId: Int
+    
+    var body: some View {
+        CardDetailsView(cardId: cardId)
+    }
+}
+
 #Preview {
     NavigationView {
-        ArtistDiscographyView(artistName: "Test Artist", artistId: nil, artistSpotifyId: nil, trackId: nil)
+        ArtistDiscographyView(artistName: "Test Artist", artistId: nil, artistSpotifyId: nil, trackId: nil, isFromCollectPage: false)
     }
 }
 

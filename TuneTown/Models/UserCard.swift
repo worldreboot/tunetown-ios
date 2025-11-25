@@ -61,11 +61,11 @@ func normalizeRarity(_ rarity: String?) -> String {
     let lowerRarity = rarity.lowercased().trimmingCharacters(in: .whitespaces)
     
     switch lowerRarity {
-    case "epic", "shiny_epic", "holo", "secret", "legendary", "gold":
+    case "epic", "shiny_epic", "holo", "secret", "legendary":
         return "epic"
-    case "rare", "silver":
+    case "rare", "gold":
         return "rare"
-    case "uncommon":
+    case "uncommon", "silver":
         return "uncommon"
     case "common", "bronze":
         return "common"
