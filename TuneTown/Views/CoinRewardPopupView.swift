@@ -31,11 +31,18 @@ struct CoinRewardPopupView: View {
             // Popup card
             VStack(spacing: 20) {
                 // Coin icon
-                Image(systemName: "bitcoinsign.circle.fill")
-                    .font(.system(size: 60))
-                    .foregroundColor(.yellow)
-                    .scaleEffect(1.0 + animationProgress * 0.2)
-                    .animation(.easeInOut(duration: 0.3).repeatCount(3, autoreverses: true), value: animationProgress)
+                AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                } placeholder: {
+                    Image(systemName: "dollarsign.circle.fill")
+                        .resizable()
+                        .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                }
+                .frame(width: 60, height: 60)
+                .scaleEffect(1.0 + animationProgress * 0.2)
+                .animation(.easeInOut(duration: 0.3).repeatCount(3, autoreverses: true), value: animationProgress)
                 
                 // Title
                 Text("Coins Earned!")
@@ -44,9 +51,22 @@ struct CoinRewardPopupView: View {
                     .foregroundColor(.white)
                 
                 // Coins awarded
-                Text("+\(coinsAwarded)")
-                    .font(.system(size: 48, weight: .bold))
-                    .foregroundColor(.yellow)
+                HStack(spacing: 8) {
+                    AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    } placeholder: {
+                        Image(systemName: "dollarsign.circle.fill")
+                            .resizable()
+                            .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                    }
+                    .frame(width: 48, height: 48)
+                    
+                    Text("+\(coinsAwarded)")
+                        .font(.system(size: 48, weight: .bold))
+                        .foregroundColor(Color(red: 0.5, green: 1.0, blue: 0.5))
+                }
                 
                 // Balance animation
                 VStack(spacing: 8) {
@@ -60,9 +80,16 @@ struct CoinRewardPopupView: View {
                             .foregroundColor(.white)
                             .contentTransition(.numericText())
                         
-                        Image(systemName: "bitcoinsign.circle.fill")
-                            .font(.system(size: 20))
-                            .foregroundColor(.yellow)
+                        AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                            image
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                        } placeholder: {
+                            Image(systemName: "dollarsign.circle.fill")
+                                .resizable()
+                                .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                        }
+                        .frame(width: 20, height: 20)
                     }
                 }
                 
@@ -73,7 +100,7 @@ struct CoinRewardPopupView: View {
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding()
-                        .background(Color.blue)
+                        .background(Color(red: 127/255, green: 108/255, blue: 255/255))
                         .cornerRadius(12)
                 }
             }

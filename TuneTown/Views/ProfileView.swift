@@ -179,17 +179,26 @@ struct ProfileView: View {
                         .padding(.bottom, {
                             // Tab bar height (60) + safe area + floating button area (if visible) + extra spacing
                             let tabBarHeight: CGFloat = 60
-                            let floatingButtonHeight: CGFloat = 80 // Approximate height of floating buttons
-                            let extraSpacing: CGFloat = 150 // Significantly increased spacing to ensure all content is visible
+                            let floatingButtonHeight: CGFloat = 120 // Height of floating buttons with padding
+                            let editingModeBarHeight: CGFloat = 120 // Height of editing mode bar with padding
+                            let extraSpacing: CGFloat = 300 // Very generous spacing to ensure all content is visible
                             
                             // Check if floating buttons are visible
                             let hasFloatingButtons = activeTab == .space && !spaceTiles.isEmpty && (targetUserId == nil || currentUserId == targetUserId)
                             
+                            // Calculate base padding
+                            var bottomPadding = geometry.safeAreaInsets.bottom + tabBarHeight + extraSpacing
+                            
+                            // Add floating button height if visible
                             if hasFloatingButtons {
-                                return geometry.safeAreaInsets.bottom + tabBarHeight + floatingButtonHeight + extraSpacing
-                            } else {
-                                return geometry.safeAreaInsets.bottom + tabBarHeight + extraSpacing
+                                if isEditingMode {
+                                    bottomPadding += editingModeBarHeight
+                                } else {
+                                    bottomPadding += floatingButtonHeight
+                                }
                             }
+                            
+                            return bottomPadding
                         }())
                     }
                     .contentShape(Rectangle()) // Ensure the entire content area is scrollable
