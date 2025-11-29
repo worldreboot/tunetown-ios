@@ -218,15 +218,38 @@ class CrateService {
             }
         }
         
+        print("🔄 Invoking discography-cache Edge Function for artist: \(artistName), Deezer ID: \(artistDeezerId ?? "nil"), Spotify ID: \(artistSpotifyId ?? "nil")")
+        print("📦 Request body: \(requestBody)")
+        
         // Supabase Functions invoke wrapper
-        try await SupabaseManager.client.functions.invoke(
-            "discography-cache",
-            options: FunctionInvokeOptions(
-                body: requestBody
+        // Note: functions.invoke returns Void, not a response object
+        do {
+            try await SupabaseManager.client.functions.invoke(
+                "discography-cache",
+                options: FunctionInvokeOptions(
+                    body: requestBody
+                )
             )
-        )
+            print("✅ discography-cache Edge Function completed successfully")
+        } catch {
+            print("❌ discography-cache Edge Function failed: \(error)")
+            throw error
+        }
     }
 
+    func isCrateReady(crateId: Int) async throws -> Bool {
+        let params: [String: AnyCodable] = [
+            "p_crate_id": AnyCodable(crateId)
+        ]
+        
+        let response: Bool = try await SupabaseManager.client
+            .rpc("is_crate_ready", params: params)
+            .execute()
+            .value
+        
+        return response
+    }
+    
     func openLootbox(
         userId: String,
         artistId: String,
@@ -234,22 +257,29 @@ class CrateService {
         purchaseId: Int,
         crateId: Int
     ) async throws -> OpenLootboxResponse {
+        // Normalize UUID to lowercase to ensure consistent comparison
+        // PostgreSQL UUID comparison is case-insensitive, but ensuring lowercase
+        // prevents any potential issues with string-based comparisons
+        let normalizedUserId = userId.lowercased()
+        
         let params: [String: AnyCodable] = [
-            "p_user_id": AnyCodable(userId),
+            "p_user_id": AnyCodable(normalizedUserId),
             "p_artist_id": AnyCodable(artistId),
             "p_pack_size": AnyCodable(packSize),
             "p_purchase_id": AnyCodable(purchaseId),
             "p_crate_id": AnyCodable(crateId)
         ]
         
-        // open_lootbox returns a table, so we get an array and take the first element
+        print("🔍 Calling open_lootbox_v2 with params: purchaseId=\(purchaseId), userId=\(normalizedUserId), crateId=\(crateId)")
+        
+        // open_lootbox_v2 returns a table, so we get an array and take the first element
         let response: [OpenLootboxResponse] = try await SupabaseManager.client
-            .rpc("open_lootbox", params: params)
+            .rpc("open_lootbox_v2", params: params)
             .execute()
             .value
         
         guard let firstResult = response.first else {
-            throw NSError(domain: "CrateService", code: -1, userInfo: [NSLocalizedDescriptionKey: "No result returned from open_lootbox"])
+            throw NSError(domain: "CrateService", code: -1, userInfo: [NSLocalizedDescriptionKey: "No result returned from open_lootbox_v2"])
         }
         
         // Log decoded response for debugging

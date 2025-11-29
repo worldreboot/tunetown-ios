@@ -34,6 +34,9 @@ struct RhythmGameView: View {
     @State private var missCount = 0
     @State private var maxCombo = 0
     
+    // SECURITY FIX 2: Store all judgement events for replay data verification
+    @State private var allJudgementEvents: [JudgementEvent] = []
+    
     // Track active judgement flashes
     struct JudgementFlash: Identifiable {
         let id = UUID()
@@ -104,6 +107,9 @@ struct RhythmGameView: View {
                                 // Create flashes for new events and track counts
                                 for event in events {
                                     print("🎮 [RhythmGameView] Judgement: \(event.type), Lane: \(event.lane), Coverage: \(event.coverage)")
+                                    
+                                    // SECURITY FIX 2: Store all events for replay data
+                                    allJudgementEvents.append(event)
                                     
                                     // Track judgement counts and combo
                                     var currentCombo = 0
@@ -507,6 +513,7 @@ struct RhythmGameView: View {
         scoreSubmitted = false
         gameStartTime = nil
         showCoinReward = false
+        allJudgementEvents = [] // SECURITY FIX 2: Clear replay data on replay
         
         // Stop and reset audio
         audioPlayer?.pause()
@@ -568,6 +575,7 @@ struct RhythmGameView: View {
                         goodCount = 0
                         missCount = 0
                         maxCombo = 0
+                        allJudgementEvents = [] // SECURITY FIX 2: Clear replay data on game start
                         engine.start()
                         startAudio() // Start audio playback when game starts
                         print("✅ [RhythmGameView] Engine started - game is now running")
@@ -596,6 +604,53 @@ struct RhythmGameView: View {
         
         scoreSubmitted = true
         
+        // SECURITY FIX: Ensure all events (including final misses) are collected before submission
+        // Give the engine a moment to process any final misses that occurred at game end
+        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 second delay
+        
+        // Force a final poll of any remaining events from the engine
+        // This ensures misses that were processed in the last frame are captured
+        let bridgeEvents = engine.bridge.pollEvents()
+        if !bridgeEvents.isEmpty {
+            let finalEvents = bridgeEvents.map { bridgeEvent in
+                JudgementEvent(
+                    type: JudgementType(rawValue: bridgeEvent.type.rawValue) ?? .miss,
+                    lane: bridgeEvent.lane,
+                    noteTimeSeconds: bridgeEvent.noteTimeSeconds,
+                    inputTimeSeconds: bridgeEvent.inputTimeSeconds,
+                    deltaSeconds: bridgeEvent.deltaSeconds,
+                    coverage: bridgeEvent.coverage,
+                    detectedDirection: SwipeDirection(rawValue: bridgeEvent.detectedDirection.rawValue) ?? .none
+                )
+            }
+            
+            // Add any final events that weren't already captured (avoid duplicates)
+            for event in finalEvents {
+                // Check if we already have this event (same note time and lane)
+                let isDuplicate = allJudgementEvents.contains { existingEvent in
+                    abs(existingEvent.noteTimeSeconds - event.noteTimeSeconds) < 0.001 &&
+                    existingEvent.lane == event.lane
+                }
+                
+                if !isDuplicate {
+                    allJudgementEvents.append(event)
+                    print("🎮 [RhythmGameView] Added final event: \(event.type) at \(event.noteTimeSeconds)s, lane \(event.lane)")
+                    
+                    // Update counts if needed
+                    switch event.type {
+                    case .perfect:
+                        perfectCount += 1
+                    case .great:
+                        greatCount += 1
+                    case .good, .okay:
+                        goodCount += 1
+                    case .miss:
+                        missCount += 1
+                    }
+                }
+            }
+        }
+        
         // Calculate duration
         let durationMs: Int?
         if let startTime = gameStartTime {
@@ -606,8 +661,62 @@ struct RhythmGameView: View {
         }
         
         print("🏆 [RhythmGameView] Submitting score - perfect: \(perfectCount), great: \(greatCount), good: \(goodCount), miss: \(missCount), maxCombo: \(maxCombo), duration: \(durationMs ?? 0)ms")
+        print("🏆 [RhythmGameView] Total replay events collected: \(allJudgementEvents.count)")
+        
+        // SECURITY FIX 2: Convert judgement events to replay data format
+        let replayEvents = allJudgementEvents.map { event -> RhythmGameService.ReplayEvent in
+            let judgement: String
+            switch event.type {
+            case .perfect:
+                judgement = "perfect"
+            case .great:
+                judgement = "great"
+            case .good, .okay:
+                judgement = "good"
+            case .miss:
+                judgement = "miss"
+            }
+            return RhythmGameService.ReplayEvent(
+                noteTime: event.noteTimeSeconds,
+                inputTime: event.inputTimeSeconds,
+                judgement: judgement,
+                lane: event.lane
+            )
+        }
+        
+        // Build payload dictionary for App Attestation signing
+        var payload: [String: AnyCodable] = [
+            "drop_id": AnyCodable(drop.id),
+            "perfect": AnyCodable(perfectCount),
+            "great": AnyCodable(greatCount),
+            "good": AnyCodable(goodCount),
+            "miss": AnyCodable(missCount),
+            "max_combo": AnyCodable(maxCombo),
+            "accuracy": AnyCodable(Double(accuracy) / 100.0) // DEPRECATED: Server calculates its own
+        ]
+        
+        if let duration = durationMs {
+            payload["duration_ms"] = AnyCodable(duration)
+        }
+        
+        if !replayEvents.isEmpty {
+            let replayDataArray: [[String: AnyCodable]] = replayEvents.map { event in
+                [
+                    "note_time": AnyCodable(event.noteTime),
+                    "input_time": AnyCodable(event.inputTime),
+                    "judgement": AnyCodable(event.judgement),
+                    "lane": AnyCodable(event.lane)
+                ]
+            }
+            payload["replay_data"] = AnyCodable(replayDataArray)
+        }
         
         do {
+            // APP ATTESTATION: Sign the payload before submission
+            print("🔐 [RhythmGameView] Signing run data for App Attestation...")
+            let (keyId, assertion, signedBodyData) = try await AttestationService.shared.signRequest(body: payload)
+            
+            // Submit with attestation
             let response = try await RhythmGameService.shared.submitRun(
                 dropId: drop.id,
                 perfect: perfectCount,
@@ -615,8 +724,12 @@ struct RhythmGameView: View {
                 good: goodCount,
                 miss: missCount,
                 maxCombo: maxCombo,
-                accuracy: accuracy, // Use the accuracy from the game engine
-                durationMs: durationMs
+                accuracy: accuracy, // Server will ignore this and calculate its own, but keeping for backwards compatibility
+                durationMs: durationMs,
+                replayData: replayEvents,
+                attestationKeyId: keyId,
+                attestationAssertion: assertion,
+                signedBodyData: signedBodyData
             )
             
             print("✅ [RhythmGameView] Score submitted successfully! Coins awarded: \(response.coinsAwarded), Score: \(response.score), New balance: \(response.newBalance ?? 0)")
@@ -632,7 +745,10 @@ struct RhythmGameView: View {
             }
         } catch {
             print("❌ [RhythmGameView] Error submitting score: \(error)")
-            scoreSubmitted = false // Allow retry
+            // Self-healing removed - user will need to restart app or manually retry
+            await MainActor.run {
+                scoreSubmitted = false // Allow user to retry manually
+            }
         }
     }
     

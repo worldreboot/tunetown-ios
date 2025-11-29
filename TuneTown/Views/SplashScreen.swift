@@ -153,6 +153,11 @@ struct SplashScreen: View {
                         let _ = try await SupabaseManager.client.auth.signInWithIdToken(credentials: .init(provider: .apple, idToken: idTokenString))
                     }
                     
+                    // Identify user with Superwall for webhook mapping
+                    if let user = try? await SupabaseManager.client.auth.session.user {
+                        SuperwallManager.shared.identifyUser(supabaseUserId: user.id.uuidString)
+                    }
+                    
                     await MainActor.run {
                         isLoading = false
                         isAuthenticated = true

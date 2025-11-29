@@ -160,6 +160,8 @@ struct RhythmGameSelectionView: View {
                     dropped_at,
                     user_id,
                     palette_album_spotify_id,
+                    background_color,
+                    border_color,
                     album_art_palettes (
                         background_color,
                         border_color
@@ -177,9 +179,16 @@ struct RhythmGameSelectionView: View {
             var palettesMap: [Int: AlbumArtPalettes] = [:]
             
             for responseItem in response {
-                // Handle album_art_palettes - can be array or single object
+                // Prioritize direct columns, fallback to relation
                 let palettes: AlbumArtPalettes?
-                if let palettesArray = responseItem.albumArtPalettes, !palettesArray.isEmpty {
+                if let bgColor = responseItem.backgroundColor, let borderCol = responseItem.borderColor {
+                    // Use direct columns if available
+                    palettes = AlbumArtPalettes(
+                        backgroundColor: bgColor,
+                        borderColor: borderCol
+                    )
+                } else if let palettesArray = responseItem.albumArtPalettes, !palettesArray.isEmpty {
+                    // Fallback to relation
                     palettes = palettesArray.first
                 } else {
                     palettes = nil
@@ -322,6 +331,8 @@ private struct DropResponse: Codable {
     let sourceData: [String: AnyCodable]?
     let droppedAt: String
     let paletteAlbumSpotifyId: String?
+    let backgroundColor: String?
+    let borderColor: String?
     let albumArtPalettes: [AlbumArtPalettes]?
     
     enum CodingKeys: String, CodingKey {
@@ -337,6 +348,8 @@ private struct DropResponse: Codable {
         case sourceData = "source_data"
         case droppedAt = "dropped_at"
         case paletteAlbumSpotifyId = "palette_album_spotify_id"
+        case backgroundColor = "background_color"
+        case borderColor = "border_color"
         case albumArtPalettes = "album_art_palettes"
     }
     
@@ -355,6 +368,8 @@ private struct DropResponse: Codable {
         sourceData = try container.decodeIfPresent([String: AnyCodable].self, forKey: .sourceData)
         droppedAt = try container.decode(String.self, forKey: .droppedAt)
         paletteAlbumSpotifyId = try container.decodeIfPresent(String.self, forKey: .paletteAlbumSpotifyId)
+        backgroundColor = try container.decodeIfPresent(String.self, forKey: .backgroundColor)
+        borderColor = try container.decodeIfPresent(String.self, forKey: .borderColor)
         
         // Handle album_art_palettes which can be an array, a single object, or null
         if container.contains(.albumArtPalettes) {

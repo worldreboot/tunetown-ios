@@ -2,6 +2,7 @@ import SwiftUI
 import Supabase
 import Combine
 import QuartzCore
+import SuperwallKit
 
 // MARK: - Image Prefetcher
 
@@ -113,6 +114,7 @@ class CrateDetailsViewModel: ObservableObject {
     @Published var collectedTrackId: String? // Track ID of the collected drop
     @Published var shouldNavigateToDiscography: Bool = false
     @Published var shouldHideForNavigation: Bool = false // Hide view when being dismissed for navigation
+    @Published var shouldDismiss: Bool = false // Trigger view dismissal
     
     // For animation
     private var cancellables = Set<AnyCancellable>()
@@ -179,7 +181,26 @@ class CrateDetailsViewModel: ObservableObject {
         
         // Define variables outside do-catch scope for availability in catch block
         var currentUserId: String?
-        let purchaseId = crate.originalPurchaseId ?? Int(crate.id) ?? 0
+        // Extract purchase ID - prefer originalPurchaseId, fallback to parsing crate.id
+        let purchaseId: Int
+        if let originalId = crate.originalPurchaseId {
+            purchaseId = originalId
+        } else if let parsedId = Int(crate.id) {
+            purchaseId = parsedId
+        } else {
+            // If crate.id is something like "59625_0", try to extract the numeric part
+            let numericPart = crate.id.components(separatedBy: "_").first ?? crate.id
+            purchaseId = Int(numericPart) ?? 0
+        }
+        
+        // Validate purchase ID before proceeding
+        guard purchaseId > 0 else {
+            print("❌ Invalid purchase ID: \(crate.id), originalPurchaseId: \(crate.originalPurchaseId ?? -1)")
+            state = .error("Invalid crate purchase. Please try again.")
+            return
+        }
+        
+        print("📦 Using purchase ID: \(purchaseId) (from crate.id: \(crate.id), originalPurchaseId: \(crate.originalPurchaseId ?? -1))")
             
         do {
             guard let userId = try? await SupabaseManager.client.auth.session.user.id.uuidString else {
@@ -188,7 +209,29 @@ class CrateDetailsViewModel: ObservableObject {
             }
             currentUserId = userId
             
-            print("📦 Loading crate data for purchase: \(purchaseId), crate: \(crateId)")
+            print("📦 Loading crate data for purchase: \(purchaseId), crate: \(crateId), user: \(userId)")
+            
+            // Verify the purchase belongs to this user before attempting to open
+            // This prevents errors and provides better UX
+            do {
+                let purchaseCheck: [String: AnyCodable] = try await SupabaseManager.client
+                    .from("crate_purchases")
+                    .select("user_id")
+                    .eq("id", value: purchaseId)
+                    .single()
+                    .execute()
+                    .value
+                
+                if let purchaseUserId = purchaseCheck["user_id"]?.value as? String,
+                   purchaseUserId.lowercased() != userId.lowercased() {
+                    print("⚠️ Purchase \(purchaseId) belongs to user \(purchaseUserId), but current user is \(userId)")
+                    state = .error("This crate belongs to a different account. Please log in with the correct account.")
+                    return
+                }
+            } catch {
+                print("⚠️ Could not verify purchase ownership: \(error)")
+                // Continue anyway - the backend will catch it
+            }
             
             // Store artist info for navigation
             self.artistName = crate.artistName
@@ -201,7 +244,7 @@ class CrateDetailsViewModel: ObservableObject {
             self.artistId = deezerArtistId
             self.artistSpotifyId = spotifyId
             
-            // 2. Call open_lootbox
+            // 2. Call open_lootbox_v2
             // Use pack_size = 10 as default (or fetch from crate details if we had them)
             // The backend handles validation.
             let result = try await CrateService.shared.openLootbox(
@@ -214,8 +257,66 @@ class CrateDetailsViewModel: ObservableObject {
             
             print("✅ Open Lootbox Result: \(result)")
             
+            // Check if discography sync was triggered
+            var finalResult = result
+            if result.isDiscographySyncTriggered {
+                print("🔄 Discography sync triggered. Polling for completion...")
+                state = .loading
+                
+                // Poll the database to check when drop_configuration is ready
+                let syncCrateId = result.crateId ?? crateId
+                let syncArtistId = result.artistDeezerId ?? deezerArtistId
+                
+                // Poll every 2 seconds, max 30 seconds (15 attempts)
+                var attempts = 0
+                let maxAttempts = 15
+                var isReady = false
+                
+                while attempts < maxAttempts && !isReady {
+                    do {
+                        // Wait 2 seconds before checking
+                        if attempts > 0 {
+                            try await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
+                        }
+                        
+                        attempts += 1
+                        print("🔍 Polling attempt \(attempts)/\(maxAttempts) for crate \(syncCrateId)...")
+                        
+                        // Use the SQL function to check if crate is ready (more reliable than parsing JSONB)
+                        let crateIsReady = try await CrateService.shared.isCrateReady(crateId: syncCrateId)
+                        
+                        if crateIsReady {
+                            print("✅ Drop configuration is ready!")
+                            isReady = true
+                            
+                            // Retry opening the lootbox
+                            print("🔄 Retrying openLootbox now that discography is ready...")
+                            finalResult = try await CrateService.shared.openLootbox(
+                                userId: userId,
+                                artistId: syncArtistId,
+                                packSize: 10,
+                                purchaseId: purchaseId,
+                                crateId: syncCrateId
+                            )
+                            
+                            print("✅ Retry successful! Got result with \(finalResult.cards?.count ?? 0) cards")
+                        } else {
+                            print("⏳ Drop configuration not ready yet (attempt \(attempts)/\(maxAttempts))")
+                        }
+                    } catch {
+                        print("⚠️ Error polling for drop_configuration: \(error)")
+                        // Continue polling
+                    }
+                }
+                
+                if !isReady {
+                    state = .error("Discography sync is taking longer than expected. Please try again in a few moments.")
+                    return
+                }
+            }
+            
             // 3. Parse Drops
-            if let cards = result.cards {
+            if let cards = finalResult.cards {
                 print("📦 Received \(cards.count) cards from lootbox")
                 // Capture crate for use in closure
                 let crateArtistName = crate.artistName
@@ -320,50 +421,45 @@ class CrateDetailsViewModel: ObservableObject {
         } catch {
             print("❌ Error loading crate: \(error)")
             let errorString = String(describing: error)
+            let errorMessage = error.localizedDescription
+            let fullErrorDescription = "\(errorString) \(errorMessage)".lowercased()
             
-            // Retry logic for missing discography
-            if errorString.contains("missing_cached_tracks") {
-                print("🔄 Artist discography missing, attempting to sync...")
-                // Ensure we have userId available
+            // Note: open_lootbox_v2 no longer raises 'crate_not_ready' exception
+            // Instead, it returns a success response with discography_sync_triggered status
+            // The polling logic above handles that case
+            
+            // Check for daily limit error (check both error code and message)
+            if fullErrorDescription.contains("daily_lootbox_limit_reached") || 
+               fullErrorDescription.contains("daily lootbox limit reached") ||
+               fullErrorDescription.contains("upgrade to pro for unlimited opens") {
+                // Show Superwall paywall directly
+                await MainActor.run {
+                    SuperwallManager.shared.presentPaywall(placement: "campaign_trigger") {
+                        // Paywall dismissed - dismiss the view to go back to home
+                        Task { @MainActor in
+                            self.shouldDismiss = true
+                        }
+                    }
+                }
+                // Return early to prevent showing error state
+                return
+            } else if errorString.contains("crate_already_opened") {
+                state = .error("This crate has already been opened.")
+            } else if errorString.contains("purchase_not_found") {
+                // This could mean:
+                // 1. The purchase doesn't exist or belongs to a different user
+                // 2. OR the crate doesn't have drop_configuration yet (new artist)
+                // Note: The server-side function will trigger discography sync automatically
+                // if it detects crate_not_ready, but purchase_not_found is a different error.
+                print("⚠️ Purchase not found. This may indicate a different issue.")
                 guard let userId = currentUserId else {
-                    state = .error("User not authenticated during retry")
+                    state = .error("User not authenticated")
                     return
                 }
                 
-                do {
-                    let (deezerId, spotifyId) = try await resolveDeezerArtistIdAndSpotifyId(crateId: crate.crateId, artistName: crate.artistName)
-                    try await CrateService.shared.syncDiscography(
-                        artistName: crate.artistName,
-                        artistSpotifyId: spotifyId,
-                        artistDeezerId: deezerId,
-                        forceRefresh: true
-                    )
-                    
-                    // Retry openLootbox once
-                    print("🔄 Retrying openLootbox after sync...")
-                    let (deezerArtistId, _) = try await resolveDeezerArtistIdAndSpotifyId(crateId: crate.crateId, artistName: crate.artistName)
-                    _ = try await CrateService.shared.openLootbox(
-                        userId: userId,
-                        artistId: deezerArtistId,
-                        packSize: 10,
-                        purchaseId: purchaseId,
-                        crateId: crateId
-                    )
-                    
-                    // If successful, proceed with parsing (copy-paste parsing logic or refactor)
-                    // For brevity, I'll recursively call loadData if I could, but here I'll just set state to error asking to try again
-                    // ideally we should refactor the success handler.
-                    // Let's just call loadData again recursively?
-                    // await loadData(crate: crate) -> infinite loop risk if it fails again.
-                    
-                    // Let's just show a "Please try again" message that is more hopeful
-                    state = .error("Discography synced! Please tap to try again.")
-                    
-                } catch {
-                    state = .error("Failed to sync artist discography. Please try again later.")
-                }
-            } else if errorString.contains("crate_already_opened") {
-                state = .error("This crate has already been opened.")
+                // For purchase_not_found, we don't trigger discography sync
+                // as this is likely a different issue (wrong user, invalid purchase, etc.)
+                state = .error("Purchase not found or does not belong to your account.")
             } else {
                 state = .error(error.localizedDescription)
             }
@@ -609,7 +705,7 @@ class CrateDetailsViewModel: ObservableObject {
         }
     }
     
-    /// Maps rank to rarity tier matching the SQL logic in open_lootbox RPC function
+    /// Maps rank to rarity tier matching the SQL logic in open_lootbox_v2 RPC function
     /// Updated: rank 0 is treated as "common" instead of "legendary"
     /// SQL logic: CASE
     ///   WHEN rank = 0 OR rank IS NULL THEN 'common'
@@ -806,6 +902,11 @@ struct CrateDetailsView: View {
         }
         .task {
             await viewModel.loadData(crate: crate)
+        }
+        .onChange(of: viewModel.shouldDismiss) { shouldDismiss in
+            if shouldDismiss {
+                dismiss()
+            }
         }
     }
 }
@@ -1191,6 +1292,77 @@ struct ErrorView: View {
                 .foregroundColor(.white)
                 .cornerRadius(10)
         }
+    }
+}
+
+struct DailyLimitReachedView: View {
+    let onDismiss: () -> Void
+    
+    var body: some View {
+        VStack(spacing: 24) {
+            Spacer()
+            
+            // Icon
+            Image(systemName: "lock.fill")
+                .font(.system(size: 60))
+                .foregroundColor(Color(hex: "#7F6CFF"))
+            
+            // Title
+            Text("Daily Limit Reached")
+                .font(.system(size: 28, weight: .bold))
+                .foregroundColor(.white)
+            
+            // Message
+            VStack(spacing: 12) {
+                Text("You've opened 5 lootboxes today!")
+                    .font(.system(size: 16))
+                    .foregroundColor(.gray)
+                
+                Text("Upgrade to Pro for unlimited daily opens")
+                    .font(.system(size: 16))
+                    .foregroundColor(.gray)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 32)
+            
+            Spacer()
+            
+            // Upgrade Button
+            Button(action: {
+                // Present Superwall paywall
+                SuperwallManager.shared.presentPaywall(placement: "dailyLimitUpgrade") {
+                    // After paywall is dismissed, check if user now has pro access
+                    // If they do, we could automatically retry opening the crate
+                    // For now, just dismiss the view
+                    onDismiss()
+                }
+            }) {
+                Text("Upgrade to Pro")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(
+                        LinearGradient(
+                            colors: [Color(hex: "#7F6CFF")!, Color(hex: "#9B59B6")!],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .cornerRadius(28)
+            }
+            .padding(.horizontal, 24)
+            
+            // Go Back Button
+            Button(action: onDismiss) {
+                Text("Go Back")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.gray)
+            }
+            .padding(.bottom, 32)
+        }
+        .padding()
+        .background(Color.black.ignoresSafeArea())
     }
 }
 

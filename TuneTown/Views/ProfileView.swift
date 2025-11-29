@@ -944,6 +944,8 @@ struct ProfileView: View {
                 let rarityTier: String?
                 let craftNumber: Int?
                 let paletteAlbumSpotifyId: String?
+                let backgroundColor: String?
+                let borderColor: String?
                 let albumArtPalettes: [AlbumArtPalettes]?
                 
                 enum CodingKeys: String, CodingKey {
@@ -954,6 +956,8 @@ struct ProfileView: View {
                     case rarityTier = "rarity_tier"
                     case craftNumber = "craft_number"
                     case paletteAlbumSpotifyId = "palette_album_spotify_id"
+                    case backgroundColor = "background_color"
+                    case borderColor = "border_color"
                     case albumArtPalettes = "album_art_palettes"
                 }
                 
@@ -967,6 +971,8 @@ struct ProfileView: View {
                     rarityTier = try container.decodeIfPresent(String.self, forKey: .rarityTier)
                     craftNumber = try container.decodeIfPresent(Int.self, forKey: .craftNumber)
                     paletteAlbumSpotifyId = try container.decodeIfPresent(String.self, forKey: .paletteAlbumSpotifyId)
+                    backgroundColor = try container.decodeIfPresent(String.self, forKey: .backgroundColor)
+                    borderColor = try container.decodeIfPresent(String.self, forKey: .borderColor)
                     
                     // Handle album_art_palettes which can be an array, a single object, or null
                     if container.contains(.albumArtPalettes) {
@@ -996,6 +1002,8 @@ struct ProfileView: View {
                     rarity_tier,
                     craft_number,
                     palette_album_spotify_id,
+                    background_color,
+                    border_color,
                     album_art_palettes (
                         background_color,
                         border_color
@@ -1018,7 +1026,18 @@ struct ProfileView: View {
                       !seenTrackIds.contains(trackId) else { continue }
                 seenTrackIds.insert(trackId)
                 
-                let palette = item.albumArtPalettes?.first
+                // Prioritize direct columns, fallback to relation
+                let palette: AlbumArtPalettes?
+                if let bgColor = item.backgroundColor, let borderCol = item.borderColor {
+                    // Use direct columns if available
+                    palette = AlbumArtPalettes(
+                        backgroundColor: bgColor,
+                        borderColor: borderCol
+                    )
+                } else {
+                    // Fallback to relation
+                    palette = item.albumArtPalettes?.first
+                }
                 
                 songs.append(SongOption(
                     trackName: trackName,

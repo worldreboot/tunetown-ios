@@ -304,6 +304,19 @@ struct SettingsMenu: View {
                                     }
                                 )
                             }
+                            
+                            // DEBUG Section (Temporary)
+                            SettingsSection(title: "DEBUG") {
+                                SettingsItem(
+                                    icon: "arrow.clockwise",
+                                    title: "Clear Purchase State",
+                                    action: {
+                                        Task {
+                                            await SuperwallManager.shared.clearCurrentUserPurchaseState()
+                                        }
+                                    }
+                                )
+                            }
                         }
                         .padding(.bottom, 20)
                     }

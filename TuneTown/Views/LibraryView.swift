@@ -394,6 +394,8 @@ struct LibraryView: View {
                     craft_number,
                     palette_album_spotify_id,
                     dropped_at,
+                    background_color,
+                    border_color,
                     album_art_palettes (
                         background_color,
                         border_color
@@ -407,9 +409,16 @@ struct LibraryView: View {
                 .value
             
             let cards = response.map { response in
-                // Handle album_art_palettes - can be array or single object
+                // Prioritize direct columns, fallback to relation
                 let palettes: AlbumArtPalettes?
-                if let palettesArray = response.albumArtPalettes, !palettesArray.isEmpty {
+                if let bgColor = response.backgroundColor, let borderCol = response.borderColor {
+                    // Use direct columns if available
+                    palettes = AlbumArtPalettes(
+                        backgroundColor: bgColor,
+                        borderColor: borderCol
+                    )
+                } else if let palettesArray = response.albumArtPalettes, !palettesArray.isEmpty {
+                    // Fallback to relation
                     palettes = palettesArray.first
                 } else {
                     palettes = nil
@@ -630,6 +639,8 @@ private struct UserCardResponse: Codable {
     let rarityTier: String
     let craftNumber: Int?
     let paletteAlbumSpotifyId: String?
+    let backgroundColor: String?
+    let borderColor: String?
     let albumArtPalettes: [AlbumArtPalettes]?
     let droppedAt: String?
     
@@ -641,6 +652,8 @@ private struct UserCardResponse: Codable {
         case rarityTier = "rarity_tier"
         case craftNumber = "craft_number"
         case paletteAlbumSpotifyId = "palette_album_spotify_id"
+        case backgroundColor = "background_color"
+        case borderColor = "border_color"
         case albumArtPalettes = "album_art_palettes"
         case droppedAt = "dropped_at"
     }
@@ -655,6 +668,8 @@ private struct UserCardResponse: Codable {
         rarityTier = try container.decode(String.self, forKey: .rarityTier)
         craftNumber = try container.decodeIfPresent(Int.self, forKey: .craftNumber)
         paletteAlbumSpotifyId = try container.decodeIfPresent(String.self, forKey: .paletteAlbumSpotifyId)
+        backgroundColor = try container.decodeIfPresent(String.self, forKey: .backgroundColor)
+        borderColor = try container.decodeIfPresent(String.self, forKey: .borderColor)
         droppedAt = try container.decodeIfPresent(String.self, forKey: .droppedAt)
         
         // Handle album_art_palettes which can be an array, a single object, or null

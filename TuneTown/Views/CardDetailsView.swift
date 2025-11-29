@@ -109,6 +109,8 @@ struct CardDetailsView: View {
                 let spotifyTrackId: String?
                 let sourceData: [String: AnyCodable]?
                 let paletteAlbumSpotifyId: String?
+                let backgroundColor: String?
+                let borderColor: String?
                 let albumArtPalettes: [AlbumArtPalettes]?
                 
                 enum CodingKeys: String, CodingKey {
@@ -123,6 +125,8 @@ struct CardDetailsView: View {
                     case spotifyTrackId = "spotify_track_id"
                     case sourceData = "source_data"
                     case paletteAlbumSpotifyId = "palette_album_spotify_id"
+                    case backgroundColor = "background_color"
+                    case borderColor = "border_color"
                     case albumArtPalettes = "album_art_palettes"
                 }
                 
@@ -140,6 +144,8 @@ struct CardDetailsView: View {
                     spotifyTrackId = try container.decodeIfPresent(String.self, forKey: .spotifyTrackId)
                     sourceData = try container.decodeIfPresent([String: AnyCodable].self, forKey: .sourceData)
                     paletteAlbumSpotifyId = try container.decodeIfPresent(String.self, forKey: .paletteAlbumSpotifyId)
+                    backgroundColor = try container.decodeIfPresent(String.self, forKey: .backgroundColor)
+                    borderColor = try container.decodeIfPresent(String.self, forKey: .borderColor)
                     
                     // Handle album_art_palettes which can be an array, a single object, or null
                     if container.contains(.albumArtPalettes) {
@@ -173,6 +179,8 @@ struct CardDetailsView: View {
                     spotify_track_id,
                     source_data,
                     palette_album_spotify_id,
+                    background_color,
+                    border_color,
                     album_art_palettes (
                         background_color,
                         border_color
@@ -184,8 +192,16 @@ struct CardDetailsView: View {
                 .execute()
                 .value
             
+            // Prioritize direct columns, fallback to relation
             let palettes: AlbumArtPalettes?
-            if let palettesArray = response.albumArtPalettes, !palettesArray.isEmpty {
+            if let bgColor = response.backgroundColor, let borderCol = response.borderColor {
+                // Use direct columns if available
+                palettes = AlbumArtPalettes(
+                    backgroundColor: bgColor,
+                    borderColor: borderCol
+                )
+            } else if let palettesArray = response.albumArtPalettes, !palettesArray.isEmpty {
+                // Fallback to relation
                 palettes = palettesArray.first
             } else {
                 palettes = nil

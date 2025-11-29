@@ -135,8 +135,28 @@ struct ContentView: View {
     
     private func checkSession() async {
         do {
-            _ = try await SupabaseManager.client.auth.session
+            let session = try await SupabaseManager.client.auth.session
             isAuthenticated = true
+            
+            // Identify user with Superwall for webhook mapping
+            let userId = session.user.id.uuidString
+            SuperwallManager.shared.identifyUser(supabaseUserId: userId)
+            
+            // Register device for App Attestation ONLY if no key exists (happy path - 99% of the time)
+            // Error handling in signRequest() will catch edge cases (iCloud restore, server revocation)
+            if UserDefaults.standard.string(forKey: "TuneTown_Attestation_KeyID") == nil {
+                Task {
+                    do {
+                        try await AttestationService.shared.registerDevice(userId: userId)
+                        print("✅ [ContentView] Device registered for App Attestation")
+                    } catch {
+                        // Log but don't block - registration can fail on simulators
+                        print("⚠️ [ContentView] Device registration failed (OK on simulator): \(error)")
+                    }
+                }
+            } else {
+                print("🔐 [ContentView] Device key exists - skipping registration (happy path)")
+            }
         } catch {
             isAuthenticated = false
         }

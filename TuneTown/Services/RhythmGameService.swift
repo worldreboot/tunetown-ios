@@ -262,6 +262,21 @@ class RhythmGameService {
     
     // MARK: - Submit Score
     
+    // SECURITY FIX 2: Replay event structure for backend verification
+    struct ReplayEvent: Codable {
+        let noteTime: Double // Expected note time in seconds
+        let inputTime: Double // When user actually tapped in seconds
+        let judgement: String // "perfect", "great", "good", or "miss"
+        let lane: Int
+        
+        enum CodingKeys: String, CodingKey {
+            case noteTime = "note_time"
+            case inputTime = "input_time"
+            case judgement
+            case lane
+        }
+    }
+    
     struct SubmitRunResponse: Codable {
         let coinsAwarded: Int
         let score: Int
@@ -290,7 +305,11 @@ class RhythmGameService {
         miss: Int,
         maxCombo: Int,
         accuracy: Float,
-        durationMs: Int? = nil
+        durationMs: Int? = nil,
+        replayData: [ReplayEvent]? = nil,
+        attestationKeyId: String? = nil,
+        attestationAssertion: String? = nil,
+        signedBodyData: Data? = nil
     ) async throws -> SubmitRunResponse {
         let notesJudged = perfect + great + good + miss
         print("🏆 [RhythmGameService] submitRun called - dropId: \(dropId)")
@@ -304,14 +323,129 @@ class RhythmGameService {
             "good": AnyCodable(good),
             "miss": AnyCodable(miss),
             "max_combo": AnyCodable(maxCombo),
-            "accuracy": AnyCodable(Double(accuracy) / 100.0) // Convert from percentage (0-100) to decimal (0-1)
+            "accuracy": AnyCodable(Double(accuracy) / 100.0) // DEPRECATED: Server calculates its own, kept for backwards compatibility
         ]
         
         if let duration = durationMs {
             body["duration_ms"] = AnyCodable(duration)
         }
         
+        // SECURITY FIX 2: Include replay data for backend verification
+        if let replayEvents = replayData, !replayEvents.isEmpty {
+            // Convert ReplayEvent array to dictionary array for JSON encoding
+            let replayDataArray: [[String: AnyCodable]] = replayEvents.map { event in
+                [
+                    "note_time": AnyCodable(event.noteTime),
+                    "input_time": AnyCodable(event.inputTime),
+                    "judgement": AnyCodable(event.judgement),
+                    "lane": AnyCodable(event.lane)
+                ]
+            }
+            body["replay_data"] = AnyCodable(replayDataArray)
+            print("🏆 [RhythmGameService] Including \(replayEvents.count) replay events for verification")
+        }
+        
         do {
+            // APP ATTESTATION: If attestation data is provided, use custom HTTP request
+            // to send exact signed bytes and headers
+            if let signedData = signedBodyData, let keyId = attestationKeyId, let assertion = attestationAssertion {
+                print("🔐 [RhythmGameService] Using App Attestation - sending signed body with custom request")
+                
+                // Get auth token
+                let session = try await SupabaseManager.client.auth.session
+                let authToken = session.accessToken
+                
+                // Build URL
+                let functionURL = "\(SupabaseManager.url.absoluteString)/functions/v1/rhythm-game-submit-run"
+                guard let url = URL(string: functionURL) else {
+                    throw NSError(domain: "RhythmGameService", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid function URL"])
+                }
+                
+                // Create request
+                var request = URLRequest(url: url)
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+                request.setValue(keyId, forHTTPHeaderField: "x-attest-key-id")
+                request.setValue(assertion, forHTTPHeaderField: "x-attest-assertion")
+                
+                // WRAPPER PATTERN: Wrap the signed data in base64 to ensure server receives exact bytes
+                // regardless of transport encoding or intermediate proxies.
+                // The server will decode this, hash the inner bytes, and verify the signature.
+                let base64String = signedData.base64EncodedString()
+                let wrapperDict = ["raw_body_base64": base64String]
+                let wrapperData = try JSONSerialization.data(withJSONObject: wrapperDict)
+                
+                request.httpBody = wrapperData // Send the wrapper
+                
+                // Make request
+                let (data, urlResponse) = try await URLSession.shared.data(for: request)
+                
+                // Check HTTP status
+                if let httpResponse = urlResponse as? HTTPURLResponse {
+                    if httpResponse.statusCode != 200 {
+                        // Try to parse error response
+                        struct ErrorResponse: Codable {
+                            let error: String?
+                            let message: String?
+                        }
+                        
+                        // Error handling - just throw the error (self-healing removed for now)
+                        if let errorMessage = String(data: data, encoding: .utf8) {
+                            print("❌ [RhythmGameService] HTTP error \(httpResponse.statusCode): \(errorMessage)")
+                        }
+                        throw NSError(domain: "RhythmGameService", code: httpResponse.statusCode, userInfo: [
+                            NSLocalizedDescriptionKey: "HTTP error: \(httpResponse.statusCode)"
+                        ])
+                    }
+                }
+                
+                // Decode response
+                // Note: SubmitRunResponse uses explicit CodingKeys for all fields
+                // We should NOT use .convertFromSnakeCase when we have explicit CodingKeys
+                // as it can cause conflicts
+                let decoder = JSONDecoder()
+                
+                // Log raw response for debugging
+                if let responseString = String(data: data, encoding: .utf8) {
+                    print("🔍 [RhythmGameService] Raw response: \(responseString)")
+                    print("🔍 [RhythmGameService] Response data length: \(data.count) bytes")
+                    
+                    // Try to parse as JSON to verify it's valid
+                    if let jsonObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        print("🔍 [RhythmGameService] Parsed JSON keys: \(jsonObject.keys.sorted())")
+                        if let coinsAwardedValue = jsonObject["coins_awarded"] {
+                            print("🔍 [RhythmGameService] coins_awarded value in JSON: \(coinsAwardedValue) (type: \(type(of: coinsAwardedValue)))")
+                        } else {
+                            print("❌ [RhythmGameService] coins_awarded NOT found in parsed JSON!")
+                        }
+                    }
+                }
+                
+                do {
+                    let response = try decoder.decode(SubmitRunResponse.self, from: data)
+                    print("✅ [RhythmGameService] Score submitted successfully with App Attestation - coinsAwarded: \(response.coinsAwarded), score: \(response.score)")
+                    return response
+                } catch let decodingError as DecodingError {
+                    print("❌ [RhythmGameService] Decoding error: \(decodingError)")
+                    if case .keyNotFound(let key, let context) = decodingError {
+                        print("❌ [RhythmGameService] Key not found - key: \(key), context: \(context)")
+                    }
+                    if case .typeMismatch(let type, let context) = decodingError {
+                        print("❌ [RhythmGameService] Type mismatch - type: \(type), context: \(context)")
+                    }
+                    if case .valueNotFound(let type, let context) = decodingError {
+                        print("❌ [RhythmGameService] Value not found - type: \(type), context: \(context)")
+                    }
+                    if case .dataCorrupted(let context) = decodingError {
+                        print("❌ [RhythmGameService] Data corrupted - context: \(context)")
+                    }
+                    throw NSError(domain: "RhythmGameService", code: -1, userInfo: [
+                        NSLocalizedDescriptionKey: "Failed to decode response: \(decodingError.localizedDescription)"
+                    ])
+                }
+            } else {
+                // No attestation - use normal Supabase client flow
             // functions.invoke with type annotation should decode directly
             let response: SubmitRunResponse = try await SupabaseManager.client
                 .functions
@@ -319,6 +453,7 @@ class RhythmGameService {
             
             print("✅ [RhythmGameService] Score submitted successfully - coinsAwarded: \(response.coinsAwarded), score: \(response.score)")
             return response
+            }
         } catch let decodingError as DecodingError {
             // Handle decoding errors - log details
             print("❌ [RhythmGameService] Decoding error: \(decodingError)")

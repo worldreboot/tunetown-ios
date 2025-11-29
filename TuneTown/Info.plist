@@ -56,5 +56,12 @@
 	<array>
 		<string>monument-extended.ttf</string>
 	</array>
+	<!-- Superwall Configuration -->
+	<!-- Uncomment and add your Superwall Public API Key below -->
+	<!-- Get your API key from: https://superwall.com/dashboard/settings/keys -->
+	
+	<key>SuperwallAPIKey</key>
+	<string>pk_cf75714180dbeb60bbb9ee14229ef6edd85e2dff3c039373</string>
+	
 </dict>
 </plist>

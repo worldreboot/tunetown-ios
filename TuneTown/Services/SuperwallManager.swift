@@ -1,0 +1,130 @@
+import Foundation
+import SuperwallKit
+import Supabase
+
+/// Manager class for handling Superwall paywall presentations and subscription status
+///
+/// ## Usage Examples:
+///
+/// ### Present a paywall:
+/// ```swift
+/// SuperwallManager.shared.presentPaywall(placement: "premiumFeatureAccess") {
+///     // Code to execute after paywall is dismissed or if user has access
+///     print("User has access to premium feature")
+/// }
+/// ```
+///
+/// ### Check subscription status:
+/// ```swift
+/// if SuperwallManager.shared.hasActiveSubscription() {
+///     // User has active subscription
+/// }
+/// ```
+///
+/// ### Identify a user:
+/// ```swift
+/// SuperwallManager.shared.identify(userId: user.id)
+/// ```
+///
+/// ### Set user attributes:
+/// ```swift
+/// SuperwallManager.shared.setUserAttributes([
+///     "name": user.name,
+///     "email": user.email
+/// ])
+/// ```
+class SuperwallManager {
+    static let shared = SuperwallManager()
+    
+    private init() {}
+    
+    /// Present a paywall at a specific placement
+    /// - Parameters:
+    ///   - placement: The placement identifier configured in Superwall dashboard
+    ///   - completion: Closure executed after paywall is dismissed or if user has access
+    func presentPaywall(placement: String, completion: @escaping () -> Void) {
+        Superwall.shared.register(placement: placement) {
+            completion()
+        }
+    }
+    
+    /// Check if the user has an active subscription
+    /// - Returns: True if user has active subscription, false otherwise
+    func hasActiveSubscription() -> Bool {
+        switch Superwall.shared.subscriptionStatus {
+        case .active:
+            return true
+        case .inactive:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+    
+    /// Get the current subscription status
+    /// - Returns: The current subscription status
+    func getSubscriptionStatus() -> SubscriptionStatus {
+        return Superwall.shared.subscriptionStatus
+    }
+    
+    /// Set user attributes for personalization
+    /// - Parameter attributes: Dictionary of user attributes
+    func setUserAttributes(_ attributes: [String: Any]) {
+        Superwall.shared.setUserAttributes(attributes)
+    }
+    
+    /// Identify a user with a unique identifier
+    /// - Parameter userId: The unique user identifier
+    func identify(userId: String) {
+        Superwall.shared.identify(userId: userId)
+    }
+    
+    /// Reset the user session and clear all local state
+    /// This is useful for testing to clear subscription status
+    func reset() {
+        Superwall.shared.reset()
+        print("✅ Superwall SDK reset - subscription status cleared")
+    }
+    
+    /// Clear active purchase state for testing
+    /// Note: This resets Superwall's local state, but StoreKit transactions persist
+    /// For complete reset, delete and reinstall the app
+    /// - Parameter userId: Optional user ID to re-identify after reset
+    func clearPurchaseState(userId: String? = nil) {
+        // Reset Superwall SDK state
+        Superwall.shared.reset()
+        
+        // Re-identify user if provided (this forces a fresh subscription check)
+        if let userId = userId {
+            Superwall.shared.identify(userId: userId)
+        }
+        
+        print("✅ Purchase state cleared. Subscription status: \(Superwall.shared.subscriptionStatus)")
+        print("⚠️  Note: StoreKit transactions persist. Delete/reinstall app for complete reset.")
+    }
+    
+    /// Clear purchase state for the currently authenticated user
+    /// This automatically gets the current user ID and clears their purchase state
+    func clearCurrentUserPurchaseState() async {
+        do {
+            // Get current user ID
+            let userId = try await SupabaseManager.client.auth.session.user.id.uuidString
+            clearPurchaseState(userId: userId)
+        } catch {
+            print("⚠️ Could not get current user ID: \(error)")
+            // Still reset Superwall even if we can't get user ID
+            clearPurchaseState()
+        }
+    }
+    
+    /// Identify the current user with their Supabase user ID
+    /// Call this after user logs in to ensure webhooks map correctly
+    /// - Parameter supabaseUserId: The UUID from Supabase auth.users.id
+    func identifyUser(supabaseUserId: String) {
+        // Use the Supabase user ID directly as Superwall's originalAppUserId
+        // This ensures webhooks can map back to the correct user
+        Superwall.shared.identify(userId: supabaseUserId)
+        print("✅ Superwall identified user: \(supabaseUserId)")
+    }
+}
+

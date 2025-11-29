@@ -244,14 +244,48 @@ struct OpenLootboxResponse: Codable {
     let userDropId: Int?
     let remainingQuantity: Int?
     
+    // Helper to check if discography sync was triggered
+    var isDiscographySyncTriggered: Bool {
+        guard let payload = dropPayload,
+              let status = payload["status"]?.value as? String else {
+            return false
+        }
+        return status == "discography_sync_triggered"
+    }
+    
+    // Get artist deezer ID from payload if sync was triggered
+    var artistDeezerId: String? {
+        guard isDiscographySyncTriggered,
+              let payload = dropPayload,
+              let artistId = payload["artist_deezer_id"]?.value else {
+            return nil
+        }
+        return String(describing: artistId)
+    }
+    
+    // Get crate ID from payload if sync was triggered
+    var crateId: Int? {
+        guard isDiscographySyncTriggered,
+              let payload = dropPayload,
+              let crateId = payload["crate_id"]?.value else {
+            return nil
+        }
+        if let id = crateId as? Int {
+            return id
+        } else if let idString = crateId as? String, let id = Int(idString) {
+            return id
+        }
+        return nil
+    }
+    
     enum CodingKeys: String, CodingKey {
         case openingId = "opening_id"
-        case craftNumber = "craft_number"
-        case dropTrackId = "drop_track_id"
+        case craftNumber = "craft_no"  // Updated for open_lootbox_v2
+        case dropTrackId = "drop_track"  // Updated for open_lootbox_v2
         case dropPayload = "drop_payload"
-        case cards = "cards"  // RETURNS TABLE defines column as 'cards', not 'cards_payload'
-        case userDropId = "user_drop_id"
-        case remainingQuantity = "remaining_quantity"
+        case cards = "cards_payload"  // Updated for open_lootbox_v2
+        case userDropId = "inserted_drop_id"  // Updated for open_lootbox_v2
+        case remainingQuantity = "remaining_after"  // Updated for open_lootbox_v2
     }
     
     init(from decoder: Decoder) throws {

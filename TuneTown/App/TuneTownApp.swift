@@ -1,7 +1,19 @@
 import SwiftUI
+import SuperwallKit
 
 @main
 struct TuneTownApp: App {
+    init() {
+        // Configure Superwall SDK
+        // API key is read from Info.plist (SuperwallAPIKey)
+        if let apiKey = Bundle.main.object(forInfoDictionaryKey: "SuperwallAPIKey") as? String, !apiKey.isEmpty {
+            Superwall.configure(apiKey: apiKey)
+            print("✅ Superwall SDK configured successfully")
+        } else {
+            print("⚠️ Superwall API Key not found in Info.plist. Please add 'SuperwallAPIKey' key.")
+        }
+    }
+    
     var body: some Scene {
         WindowGroup {
             ContentView()

@@ -505,6 +505,8 @@ struct TradeView: View {
                 let imageUrl: String?
                 let rarityTier: String?
                 let craftNumber: Int?
+                let backgroundColor: String?
+                let borderColor: String?
                 let albumArtPalettes: [AlbumArtPalettes]?
                 
                 enum CodingKeys: String, CodingKey {
@@ -514,6 +516,8 @@ struct TradeView: View {
                     case imageUrl = "image_url"
                     case rarityTier = "rarity_tier"
                     case craftNumber = "craft_number"
+                    case backgroundColor = "background_color"
+                    case borderColor = "border_color"
                     case albumArtPalettes = "album_art_palettes"
                 }
             }
@@ -527,6 +531,8 @@ struct TradeView: View {
                     image_url,
                     rarity_tier,
                     craft_number,
+                    background_color,
+                    border_color,
                     album_art_palettes:palette_album_spotify_id (
                         background_color,
                         border_color
@@ -549,14 +555,27 @@ struct TradeView: View {
                 .value
             
             let allDropCards = dropsResponse.map { response in
-                SimpleDropDetails(
+                // Prioritize direct columns, fallback to relation
+                let palette: AlbumArtPalettes?
+                if let bgColor = response.backgroundColor, let borderCol = response.borderColor {
+                    // Use direct columns if available
+                    palette = AlbumArtPalettes(
+                        backgroundColor: bgColor,
+                        borderColor: borderCol
+                    )
+                } else {
+                    // Fallback to relation
+                    palette = response.albumArtPalettes?.first
+                }
+                
+                return SimpleDropDetails(
                     id: response.id,
                     trackName: response.trackName,
                     artistName: response.artistName,
                     imageUrl: response.imageUrl,
                     rarityTier: response.rarityTier,
                     craftNumber: response.craftNumber,
-                    albumArtPalettes: response.albumArtPalettes?.first
+                    albumArtPalettes: palette
                 )
             }
             

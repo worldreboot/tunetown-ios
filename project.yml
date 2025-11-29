@@ -37,9 +37,14 @@ targets:
     dependencies:
       - package: supabase-swift
         product: Supabase
+      - package: superwall-ios
+        product: SuperwallKit
 
 packages:
   supabase-swift:
     url: https://github.com/supabase/supabase-swift
     from: 2.0.0
+  superwall-ios:
+    url: https://github.com/superwall/Superwall-iOS
+    from: 4.0.0
 
