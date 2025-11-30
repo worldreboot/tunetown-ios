@@ -221,17 +221,22 @@ struct LibraryView: View {
                         GridItem(.flexible(), spacing: wrapperMargin * 2)
                     ], spacing: wrapperMargin) {
                         ForEach(filteredCards) { card in
-                            NavigationLink(destination: CardDetailsView(cardId: card.id)) {
-                                CardView(
-                                    card: card,
-                                    cardWidth: cardWidth,
-                                    cardHeight: cardHeight,
-                                    onPress: {},
-                                    isInteractive: false
-                                )
+                            let isEpic = normalizeRarity(card.rarityTier) == "epic"
+                            ZStack {
+                                NavigationLink(destination: CardDetailsView(cardId: card.id)) {
+                                    CardView(
+                                        card: card,
+                                        cardWidth: cardWidth,
+                                        cardHeight: cardHeight,
+                                        onPress: {},
+                                        isInteractive: false
+                                    )
+                                }
+                                .buttonStyle(PlainButtonStyle())
                             }
-                            .buttonStyle(PlainButtonStyle())
                             .padding(wrapperMargin)
+                            .padding(isEpic ? 5 : 0) // Minimal padding for epic cards to allow aura expansion
+                            .zIndex(isEpic ? 100 : 1) // Forces Epic cards to float above others
                         }
                     }
                     .padding(.horizontal, gridPadding)
@@ -319,28 +324,20 @@ struct LibraryView: View {
                         GridItem(.flexible(), spacing: wrapperMargin * 2)
                     ], spacing: wrapperMargin) {
                         ForEach(firstTradeUserCards) { card in
-                            // Create a modified copy with epic rarity for display
-                            let epicCard = UserCard(
-                                id: card.id,
-                                imageUrl: card.imageUrl,
-                                trackName: card.trackName,
-                                artistName: card.artistName,
-                                rarityTier: "epic",
-                                craftNumber: card.craftNumber,
-                                paletteAlbumSpotifyId: card.paletteAlbumSpotifyId,
-                                albumArtPalettes: card.albumArtPalettes,
-                                droppedAt: card.droppedAt
-                            )
-                            
-                            NavigationLink(destination: CardDetailsView(cardId: card.id)) {
-                                CardView(
-                                    card: epicCard,
-                                    cardWidth: cardWidth,
-                                    cardHeight: cardHeight,
-                                    onPress: {}
-                                )
+                            let isEpic = normalizeRarity(card.rarityTier) == "epic"
+                            ZStack {
+                                NavigationLink(destination: CardDetailsView(cardId: card.id)) {
+                                    CardView(
+                                        card: card,
+                                        cardWidth: cardWidth,
+                                        cardHeight: cardHeight,
+                                        onPress: {}
+                                    )
+                                }
                             }
                             .padding(wrapperMargin)
+                            .padding(isEpic ? 5 : 0) // Minimal padding for epic cards to allow aura expansion
+                            .zIndex(isEpic ? 100 : 1) // Forces Epic cards to float above others
                         }
                     }
                     .padding(.horizontal, gridPadding)

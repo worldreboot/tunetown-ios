@@ -69,11 +69,12 @@ struct CardView: View {
     private var epicRainbowAura: some View {
         ZStack {
             Color.white
-                .blur(radius: 25)
+                .blur(radius: 35) // Slight increase for softer glow
                 .scaleEffect(auraScale)
                 .opacity(auraOpacity)
         }
-        .frame(width: cardWidth + 20, height: cardHeight + 20)
+        // Frame matches card size - blur will naturally extend beyond
+        .frame(width: cardWidth, height: cardHeight)
         .onAppear {
             withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
                 auraScale = 1.15
@@ -88,6 +89,16 @@ struct CardView: View {
     
     var body: some View {
         ZStack {
+            // Epic Aura - positioned outside card frame to allow free expansion
+            if isEpic {
+                epicRainbowAura
+                    // REMOVED: .drawingGroup() 
+                    // Why: drawingGroup clips content to the bounds. Removing it allows the 
+                    // blur to bleed naturally. Since we only use it on Epic cards, 
+                    // performance impact is negligible.
+                    .offset(x: 0, y: -8) // Center behind the card
+            }
+            
             // OPTIMIZATION 1: Decoupled Shadow
             // Render shadow on a simple shape instead of the complex view hierarchy
             if !isPressed {
@@ -130,13 +141,7 @@ struct CardView: View {
     
     private var mainCardContent: some View {
         ZStack {
-            // 1. Epic Aura (Rasterized)
-            if isEpic {
-                epicRainbowAura
-                    .drawingGroup() // Force Metal render for the blur
-            }
-            
-            // 2. The Card Structure
+            // 1. The Card Structure
             // We split this into Static (Background/Image) and Dynamic (Text)
             // to allow rasterizing the heavy parts
             VStack(spacing: 0) {
@@ -148,7 +153,7 @@ struct CardView: View {
             // This flattens the clip shapes, gradients, and images into one texture
             .drawingGroup()
             
-            // 3. Dynamic Text Overlay
+            // 2. Dynamic Text Overlay
             // Must sit ON TOP of the drawingGroup to render sharp text
             VStack {
                 Spacer()
@@ -156,7 +161,7 @@ struct CardView: View {
                     .frame(width: cardWidth, height: cardHeight * 0.4)
             }
             
-            // 4. Badge (Rasterized)
+            // 3. Badge (Rasterized)
             craftNumberBadge(card.craftNumber ?? 1)
         }
         .frame(width: cardWidth, height: cardHeight + (isEpic ? 20 : 0)) // Adjust frame for aura

@@ -47,6 +47,35 @@ struct PremiumCraftBadge: View {
         "#\(craftNumber)"
     }
     
+    // Calculate number of digits to adjust sizing
+    private var numberOfDigits: Int {
+        String(craftNumber).count
+    }
+    
+    // Adjust font size based on number of digits
+    private var adjustedFontSize: CGFloat {
+        switch numberOfDigits {
+        case 3:
+            return fontSize * 0.75 // 25% smaller for 3-digit numbers
+        case 2:
+            return fontSize * 0.9 // 10% smaller for 2-digit numbers
+        default:
+            return fontSize // Full size for single digit
+        }
+    }
+    
+    // Adjust badge width for larger numbers
+    private var badgeWidth: CGFloat {
+        switch numberOfDigits {
+        case 3:
+            return fontSize * 4.0 // Wider for 3-digit numbers
+        case 2:
+            return fontSize * 3.5 // Slightly wider for 2-digit numbers
+        default:
+            return fontSize * 3.2 // Standard width for single digit
+        }
+    }
+    
     var body: some View {
         // If rarityTier is provided (library cards), use rarity-based premium badge styling
         // craft1 (gold) for rare, craft2 (silver) for uncommon, craft3 (bronze) for common
@@ -61,7 +90,7 @@ struct PremiumCraftBadge: View {
                     .opacity(0.4 + glowProgress * 0.6)
                     .blur(radius: 2)
                     .frame(
-                        width: fontSize * 3.8 + glowProgress * fontSize * 0.12,
+                        width: badgeWidth * 1.2 + glowProgress * fontSize * 0.12,
                         height: fontSize * 2.8 + glowProgress * fontSize * 0.12
                     )
                 
@@ -71,7 +100,7 @@ struct PremiumCraftBadge: View {
                     .opacity(0.3 + glowProgress * 0.45)
                     .blur(radius: 1)
                     .frame(
-                        width: fontSize * 3.2 + glowProgress * fontSize * 0.1,
+                        width: badgeWidth + glowProgress * fontSize * 0.1,
                         height: fontSize * 2.2 + glowProgress * fontSize * 0.1
                     )
                 
@@ -87,7 +116,7 @@ struct PremiumCraftBadge: View {
                             endPoint: .bottomTrailing
                         )
                     )
-                    .frame(width: fontSize * 3.2, height: fontSize * 2.2)
+                    .frame(width: badgeWidth, height: fontSize * 2.2)
                     .overlay(
                         RoundedRectangle(cornerRadius: fontSize * 0.65)
                             .stroke(Color.white.opacity(0.18), lineWidth: 1.2)
@@ -95,9 +124,11 @@ struct PremiumCraftBadge: View {
                 
                 // Craft number text
                 Text(displayText)
-                    .font(.monumentExtended(size: fontSize))
+                    .font(.monumentExtended(size: adjustedFontSize))
                     .foregroundColor(Color(hex: style.textColor) ?? .black)
-                    .padding(.horizontal, fontSize * 1.2)
+                    .minimumScaleFactor(0.7) // Allow further scaling if needed
+                    .lineLimit(1)
+                    .padding(.horizontal, fontSize * 0.8)
                     .padding(.vertical, fontSize * 0.3)
                 
                 // Sheen effect overlay - only for silver (uncommon) and gold (rare) rarities
@@ -121,7 +152,7 @@ struct PremiumCraftBadge: View {
                                 .offset(x: shimmerOffset)
                                 .blendMode(.overlay)
                             }
-                            .frame(width: fontSize * 3.2, height: fontSize * 2.2)
+                            .frame(width: badgeWidth, height: fontSize * 2.2)
                             .clipShape(RoundedRectangle(cornerRadius: fontSize * 0.65))
                         }
                     } else {
@@ -143,7 +174,7 @@ struct PremiumCraftBadge: View {
                                 .offset(x: shimmerOffset)
                                 .blendMode(.overlay)
                             }
-                            .frame(width: fontSize * 3.2, height: fontSize * 2.2)
+                            .frame(width: badgeWidth, height: fontSize * 2.2)
                             .clipShape(RoundedRectangle(cornerRadius: fontSize * 0.65))
                         }
                     }
@@ -173,7 +204,7 @@ struct PremiumCraftBadge: View {
                         .linear(duration: 2.5)
                         .repeatForever(autoreverses: false)
                     ) {
-                        shimmerOffset = fontSize * 3.2 + fontSize * 2.0
+                        shimmerOffset = badgeWidth + fontSize * 2.0
                     }
                 }
             }
@@ -181,13 +212,16 @@ struct PremiumCraftBadge: View {
             // Non-premium craft number (fallback - use bronze if no rarity)
             let fallbackColor = Color.white.opacity(0.6)
             Text(displayText)
-                .font(.monumentExtended(size: fontSize))
+                .font(.monumentExtended(size: adjustedFontSize))
                 .foregroundColor(fallbackColor)
-                .padding(.horizontal, fontSize * 1.2)
+                .minimumScaleFactor(0.7) // Allow further scaling if needed
+                .lineLimit(1)
+                .padding(.horizontal, fontSize * 0.8)
                 .padding(.vertical, fontSize * 0.35)
                 .background(
                     RoundedRectangle(cornerRadius: fontSize * 0.5)
                         .fill(Color.white.opacity(0.1))
+                        .frame(width: badgeWidth, height: fontSize * 2.2)
                 )
         }
     }
