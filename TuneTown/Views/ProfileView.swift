@@ -172,8 +172,8 @@ struct ProfileView: View {
                                     }
                                 )
                             } else {
-                                // Recent tab placeholder
-                                RecentContent()
+                                // Friends tab
+                                FriendsContent()
                             }
                         }
                         .padding(.bottom, {

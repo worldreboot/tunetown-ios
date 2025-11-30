@@ -157,6 +157,38 @@ struct ContentView: View {
             } else {
                 print("🔐 [ContentView] Device key exists - skipping registration (happy path)")
             }
+            
+            // Request IDFA and start AppsFlyer
+            Task {
+                // Request tracking permission (needed for IDFA and AppsFlyer)
+                let idfa = await IDFAService.shared.requestIDFA()
+                
+                if let idfa = idfa {
+                    print("📱 [ContentView] IDFA for AppsFlyer: \(idfa)")
+                } else {
+                    print("⚠️ [ContentView] IDFA not available - user may have denied tracking or it's disabled")
+                }
+                
+                // Start AppsFlyer SDK (should be called after requesting ATT permission)
+                AppsFlyerService.shared.start()
+                
+                // Set customer user ID for AppsFlyer (maps Supabase user ID)
+                AppsFlyerService.shared.setCustomerUserId(userId)
+                
+                // Log initial user identification event
+                AppsFlyerService.shared.logEvent("user_identified", withValues: [
+                    "supabase_user_id": userId
+                ])
+                
+                // Process any pending invite referrals
+                // This checks if the user installed via an invite link
+                InviteTrackingService.shared.processInviteReferral(currentUserId: userId) { success, referrerId in
+                    if success, let referrerId = referrerId {
+                        print("✅ [ContentView] Invite referral processed - Referrer: \(referrerId)")
+                        // You can show a welcome message or reward here
+                    }
+                }
+            }
         } catch {
             isAuthenticated = false
         }

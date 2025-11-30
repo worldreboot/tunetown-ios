@@ -1,4 +1,6 @@
 import SwiftUI
+import Contacts
+import Supabase
 
 // MARK: - Profile Header
 
@@ -202,7 +204,7 @@ struct ProfileTabs: View {
                 }
             )
             TabButton(
-                title: "Recent",
+                title: "Friends",
                 isActive: activeTab == .recent,
                 action: {
                     withAnimation {
@@ -214,7 +216,7 @@ struct ProfileTabs: View {
         .padding(4)
         .background(Color.white.opacity(0.05))
         .cornerRadius(25)
-        .frame(width: 200)
+        .frame(width: 220)
     }
 }
 
@@ -228,9 +230,11 @@ struct TabButton: View {
             Text(title)
                 .font(.system(size: 16, weight: isActive ? .semibold : .medium))
                 .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
                 .background(
                     isActive ? Color.black : Color.clear
                 )
@@ -866,21 +870,446 @@ struct PicturePlaceholder: View {
     }
 }
 
-// MARK: - Recent Content
+// MARK: - Friends Content
 
-struct RecentContent: View {
+struct FriendsContent: View {
+    @State private var searchText = ""
+    @State private var contactsPermissionStatus: CNAuthorizationStatus = .notDetermined
+    @State private var showShareSheet = false
+    @State private var currentUserId: String?
+    @State private var qrCodeImage: UIImage?
+    
     var body: some View {
-        VStack {
-            Spacer()
-            Text("Recent")
-                .font(.largeTitle)
-                .foregroundColor(.white)
-            Text("Coming soon")
-                .font(.system(size: 16))
-                .foregroundColor(.gray)
-            Spacer()
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 20) {
+                // Search Bar
+                HStack {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                        .padding(.leading, 16)
+                    
+                    TextField("Find friends", text: $searchText)
+                        .foregroundColor(.white)
+                        .font(.system(size: 16))
+                    
+                    if !searchText.isEmpty {
+                        Button(action: {
+                            searchText = ""
+                        }) {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                        }
+                        .padding(.trailing, 16)
+                    }
+                }
+                .frame(height: 44)
+                .background(Color.white.opacity(0.1))
+                .cornerRadius(12)
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+                
+                // Share Invite Button
+                Button(action: {
+                    shareInvite()
+                }) {
+                    HStack {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 20))
+                            .foregroundColor(.white)
+                        Text("share your invite")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.white)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.6))
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+                    .background(Color.white.opacity(0.1))
+                    .cornerRadius(12)
+                }
+                .padding(.horizontal, 20)
+                
+                // Instagram Invite Buttons
+                VStack(spacing: 12) {
+                    Button(action: {
+                        openInstagramInvite()
+                    }) {
+                        HStack {
+                            // Instagram gradient icon
+                            ZStack {
+                                LinearGradient(
+                                    colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 20))
+                                    .foregroundColor(.white)
+                            }
+                            .frame(width: 32, height: 32)
+                            .cornerRadius(8)
+                            
+                            Text("invite friends from Instagram")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(.white)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .cornerRadius(12)
+                    }
+                    .padding(.horizontal, 20)
+                    
+                    Button(action: {
+                        openInstagramDM()
+                    }) {
+                        HStack {
+                            // Instagram gradient icon
+                            ZStack {
+                                LinearGradient(
+                                    colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 20))
+                                    .foregroundColor(.white)
+                            }
+                            .frame(width: 32, height: 32)
+                            .cornerRadius(8)
+                            
+                            Text("invite on Instagram DM")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(.white)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.6))
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .cornerRadius(12)
+                    }
+                    .padding(.horizontal, 20)
+                }
+                
+                // Connect Contacts Card
+                VStack(spacing: 16) {
+                    // Icon with gradient
+                    ZStack {
+                        LinearGradient(
+                            colors: [Color(red: 127/255, green: 108/255, blue: 255/255), Color(red: 40/255, green: 199/255, blue: 250/255)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        Image(systemName: "person.badge.plus")
+                            .font(.system(size: 32))
+                            .foregroundColor(.white)
+                    }
+                    .frame(width: 64, height: 64)
+                    .cornerRadius(32)
+                    
+                    VStack(spacing: 8) {
+                        HStack(spacing: 4) {
+                            Text("Find your friends faster")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(.white)
+                            Text("⚡")
+                                .font(.system(size: 18))
+                        }
+                        
+                        Text("Connect contacts to see who's already on Tune64")
+                            .font(.system(size: 14))
+                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 20)
+                    }
+                    
+                    Button(action: {
+                        requestContactsPermission()
+                    }) {
+                        HStack {
+                            Text("ENABLE CONTACTS")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(.white)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.6))
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 12)
+                        .background(Color(red: 42/255, green: 42/255, blue: 42/255))
+                        .cornerRadius(10)
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity)
+                .background(Color(red: 35/255, green: 36/255, blue: 58/255).opacity(0.85))
+                .cornerRadius(20)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20)
+                        .stroke(Color.white.opacity(0.1), lineWidth: 1)
+                )
+                .padding(.horizontal, 20)
+                .padding(.bottom, 40)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            checkContactsPermission()
+            fetchCurrentUserId()
+        }
+    }
+    
+    private func fetchCurrentUserId() {
+        Task {
+            do {
+                guard let user = try? await SupabaseManager.client.auth.session.user else { return }
+                await MainActor.run {
+                    currentUserId = user.id.uuidString
+                    // Load QR code after user ID is available
+                    loadQRCodeImage()
+                }
+            } catch {
+                print("Error fetching current user ID: \(error)")
+            }
+        }
+    }
+    
+    private func checkContactsPermission() {
+        contactsPermissionStatus = CNContactStore.authorizationStatus(for: .contacts)
+    }
+    
+    private func requestContactsPermission() {
+        let store = CNContactStore()
+        store.requestAccess(for: .contacts) { granted, error in
+            DispatchQueue.main.async {
+                if granted {
+                    contactsPermissionStatus = .authorized
+                    // Navigate to contacts screen or show contacts
+                } else {
+                    contactsPermissionStatus = .denied
+                }
+            }
+        }
+    }
+    
+    private func shareInvite() {
+        guard let userId = currentUserId else {
+            // Show error if user ID not available
+            return
+        }
+        
+        // ✅ RECOMMENDED: Try AppsFlyerShareInviteHelper first (if OneLink template is configured)
+        // Falls back to manual URL generation if helper fails
+        AppsFlyerService.shared.generateInviteLinkWithHelper(referrerUserId: userId) { url in
+            let inviteLink: String
+            
+            if let url = url {
+                // Use OneLink URL from helper
+                inviteLink = url.absoluteString
+            } else {
+                // Fallback to manual URL generation (works without OneLink template)
+                inviteLink = AppsFlyerService.shared.generateInviteLink(referrerUserId: userId)
+            }
+            
+            // Log invite share event
+            AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "share_sheet")
+            
+            DispatchQueue.main.async {
+                let activityVC = UIActivityViewController(
+                    activityItems: [inviteLink],
+                    applicationActivities: nil
+                )
+                
+                // Handle completion to track which method was used
+                activityVC.completionWithItemsHandler = { activityType, completed, returnedItems, error in
+                    if completed {
+                        let method = activityType?.rawValue ?? "unknown"
+                        AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: method)
+                    }
+                }
+                
+                if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+                   let rootViewController = windowScene.windows.first?.rootViewController {
+                    // For iPad
+                    if let popover = activityVC.popoverPresentationController {
+                        popover.sourceView = rootViewController.view
+                        popover.sourceRect = CGRect(x: rootViewController.view.bounds.midX, y: rootViewController.view.bounds.midY, width: 0, height: 0)
+                        popover.permittedArrowDirections = []
+                    }
+                    rootViewController.present(activityVC, animated: true)
+                }
+            }
+        }
+    }
+    
+    private func openInstagramInvite() {
+        // Share QR code to Instagram Stories
+        // The share sheet will show Instagram Stories as an option if installed
+        shareQRCodeToInstagramStories()
+    }
+    
+    private func loadQRCodeImage() {
+        Task {
+            // TODO: Implement QR code generation
+            // For now, this is a placeholder that will be implemented later
+            // The QR code should contain the invite link: https://tune64.app/invite?referrerId=\(userId)
+            
+            guard let userId = currentUserId else {
+                // Wait for user ID if not available yet
+                return
+            }
+            
+            // Placeholder: Generate or load QR code image
+            // This will be implemented later with actual QR code generation
+            // For now, create a placeholder image
+            await MainActor.run {
+                // Create a placeholder image (will be replaced with actual QR code)
+                let size = CGSize(width: 1080, height: 1080) // Instagram Stories size
+                let renderer = UIGraphicsImageRenderer(size: size)
+                let placeholderImage = renderer.image { context in
+                    // White background
+                    UIColor.white.setFill()
+                    context.fill(CGRect(origin: .zero, size: size))
+                    
+                    // Placeholder text
+                    let text = "QR Code\n(Coming Soon)"
+                    let attributes: [NSAttributedString.Key: Any] = [
+                        .font: UIFont.systemFont(ofSize: 48, weight: .bold),
+                        .foregroundColor: UIColor.black
+                    ]
+                    let attributedString = NSAttributedString(string: text, attributes: attributes)
+                    let textSize = attributedString.size()
+                    let textRect = CGRect(
+                        x: (size.width - textSize.width) / 2,
+                        y: (size.height - textSize.height) / 2,
+                        width: textSize.width,
+                        height: textSize.height
+                    )
+                    attributedString.draw(in: textRect)
+                }
+                qrCodeImage = placeholderImage
+            }
+        }
+    }
+    
+    private func shareQRCodeToInstagramStories() {
+        guard let qrImage = qrCodeImage else {
+            // If still no image, try loading again
+            loadQRCodeImage()
+            return
+        }
+        
+        // Option 1: Instagram Stories URL scheme (requires image to be accessible via URL)
+        // Format: instagram-stories://share?media=IMAGE_URL&appId=APP_ID
+        // This would require:
+        // 1. Uploading the QR code image to a publicly accessible URL
+        // 2. Facebook App ID registration
+        // Example:
+        // if let imageUrl = uploadedQRCodeURL,
+        //    let appId = "YOUR_FACEBOOK_APP_ID",
+        //    let url = URL(string: "instagram-stories://share?media=\(imageUrl)&appId=\(appId)"),
+        //    UIApplication.shared.canOpenURL(url) {
+        //     UIApplication.shared.open(url)
+        //     return
+        // }
+        
+        // Option 2: Native share sheet (current implementation)
+        // This works with local images and shows Instagram Stories as an option
+        // if the user has Instagram installed
+        let activityVC = UIActivityViewController(
+            activityItems: [qrImage],
+            applicationActivities: nil
+        )
+        
+        // Exclude some activities that don't make sense
+        activityVC.excludedActivityTypes = [
+            .assignToContact,
+            .addToReadingList,
+            .openInIBooks
+        ]
+        
+        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let rootViewController = windowScene.windows.first?.rootViewController {
+            // For iPad
+            if let popover = activityVC.popoverPresentationController {
+                popover.sourceView = rootViewController.view
+                popover.sourceRect = CGRect(x: rootViewController.view.bounds.midX, y: rootViewController.view.bounds.midY, width: 0, height: 0)
+                popover.permittedArrowDirections = []
+            }
+            rootViewController.present(activityVC, animated: true)
+        }
+    }
+    
+    private func openInstagramDM() {
+        // First, try to open Instagram DMs directly
+        // This opens the user's Instagram Direct Message inbox
+        if let url = URL(string: "instagram://direct-inbox") {
+            if UIApplication.shared.canOpenURL(url) {
+                UIApplication.shared.open(url)
+                // Note: This opens DMs but doesn't pre-fill the QR code
+                // The user can then manually share the QR code from the Stories share
+                return
+            }
+        }
+        
+        // Fallback: If Instagram app is not installed, use share sheet
+        // This allows sharing the QR code, and Instagram will appear as an option
+        guard let qrImage = qrCodeImage else {
+            // If no QR code yet, load it first
+            loadQRCodeImage()
+            // Then try again after a short delay
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                openInstagramDM()
+            }
+            return
+        }
+        
+        // Use native share sheet with QR code image
+        // Users can select Instagram and choose "Send in Direct Message"
+        let activityVC = UIActivityViewController(
+            activityItems: [qrImage],
+            applicationActivities: nil
+        )
+        
+        // Exclude some activities that don't make sense
+        activityVC.excludedActivityTypes = [
+            .assignToContact,
+            .addToReadingList,
+            .openInIBooks,
+            .postToFacebook,
+            .postToTwitter,
+            .postToWeibo,
+            .print,
+            .saveToCameraRoll
+        ]
+        
+        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let rootViewController = windowScene.windows.first?.rootViewController {
+            // For iPad
+            if let popover = activityVC.popoverPresentationController {
+                popover.sourceView = rootViewController.view
+                popover.sourceRect = CGRect(x: rootViewController.view.bounds.midX, y: rootViewController.view.bounds.midY, width: 0, height: 0)
+                popover.permittedArrowDirections = []
+            }
+            rootViewController.present(activityVC, animated: true)
+        }
     }
 }
 

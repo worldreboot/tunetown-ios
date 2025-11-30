@@ -18,14 +18,40 @@
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.liglius.tunetown</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tune64</string>
+			</array>
+		</dict>
+		<dict/>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSContactsUsageDescription</key>
+	<string>To help you find and invite friends to Tune64, and to unlock Pro features, Tune64 needs to access your contacts. This information will be securely uploaded to our servers to match with existing users and facilitate invitations. We will not share your contacts without your permission.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>We need access to save images to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>We need access to your photo library to set your profile picture.</string>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>We use your device's advertising identifier to help measure and improve app performance and user acquisition. This helps us provide you with better experiences.</string>
+	<key>SuperwallAPIKey</key>
+	<string>pk_cf75714180dbeb60bbb9ee14229ef6edd85e2dff3c039373</string>
+	<key>AppsFlyerOneLinkID</key>
+	<string>ZHxo</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>monument-extended.ttf</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -52,16 +78,5 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>UIAppFonts</key>
-	<array>
-		<string>monument-extended.ttf</string>
-	</array>
-	<!-- Superwall Configuration -->
-	<!-- Uncomment and add your Superwall Public API Key below -->
-	<!-- Get your API key from: https://superwall.com/dashboard/settings/keys -->
-	
-	<key>SuperwallAPIKey</key>
-	<string>pk_cf75714180dbeb60bbb9ee14229ef6edd85e2dff3c039373</string>
-	
 </dict>
 </plist>

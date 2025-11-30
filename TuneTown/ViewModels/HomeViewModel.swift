@@ -270,6 +270,28 @@ class HomeViewModel: ObservableObject {
             throw NSError(domain: "HomeViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: purchaseResponse.error ?? "Purchase failed"])
         }
         
+        // Log purchase to AppsFlyer
+        let totalPrice = crate.price * quantity
+        AppsFlyerService.shared.logPurchase(
+            revenue: Double(totalPrice),
+            currency: "USD", // Assuming in-game currency is equivalent to USD cents
+            transactionId: "crate_\(crateId)_\(Date().timeIntervalSince1970)",
+            additionalParameters: [
+                "crate_id": crateId,
+                "artist_name": crate.artistName,
+                "quantity": quantity,
+                "price_per_crate": crate.price
+            ]
+        )
+        
+        // Log purchase event
+        AppsFlyerService.shared.logEvent("crate_purchased", withValues: [
+            "crate_id": crateId,
+            "artist_name": crate.artistName,
+            "quantity": quantity,
+            "total_price": totalPrice
+        ])
+        
         // Update currency
         if let remainingCurrency = purchaseResponse.remainingCurrency?.value as? Int {
             inGameCurrency = remainingCurrency

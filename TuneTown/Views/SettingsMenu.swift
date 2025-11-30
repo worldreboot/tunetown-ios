@@ -31,6 +31,14 @@ struct SettingsMenu: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showPhotoPicker = false
     
+    // IDFA for testing
+    @State private var idfa: String?
+    @State private var isRequestingIDFA = false
+    
+    // Invite count
+    @State private var inviteCount: Int = 0
+    @State private var isLoadingInviteCount = false
+    
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -198,6 +206,8 @@ struct SettingsMenu: View {
                             
                             // FRIENDS Section
                             SettingsSection(title: "FRIENDS") {
+                                InviteCountView(userId: currentUserId ?? "")
+                                
                                 SettingsItem(
                                     icon: "person.badge.plus",
                                     title: "Invited Friends",
@@ -316,6 +326,61 @@ struct SettingsMenu: View {
                                         }
                                     }
                                 )
+                                
+                                // IDFA Display for AppsFlyer Testing
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Image(systemName: "number")
+                                            .font(.system(size: 20))
+                                            .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                            .frame(width: 32)
+                                        
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("IDFA (AppsFlyer)")
+                                                .font(.system(size: 16, weight: .medium))
+                                                .foregroundColor(.white)
+                                            
+                                            if isRequestingIDFA {
+                                                Text("Requesting...")
+                                                    .font(.system(size: 12))
+                                                    .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                                            } else if let idfa = idfa {
+                                                Text(idfa)
+                                                    .font(.system(size: 11, weight: .regular, design: .monospaced))
+                                                    .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                                                    .lineLimit(1)
+                                                    .textSelection(.enabled)
+                                            } else {
+                                                Text("Not available")
+                                                    .font(.system(size: 12))
+                                                    .foregroundColor(Color(red: 255/255, green: 107/255, blue: 107/255))
+                                            }
+                                        }
+                                        
+                                        Spacer()
+                                        
+                                        Button(action: {
+                                            Task {
+                                                isRequestingIDFA = true
+                                                idfa = await IDFAService.shared.requestIDFA()
+                                                isRequestingIDFA = false
+                                                if let idfa = idfa {
+                                                    print("📱 [SettingsMenu] IDFA: \(idfa)")
+                                                }
+                                            }
+                                        }) {
+                                            Text("Get")
+                                                .font(.system(size: 14, weight: .medium))
+                                                .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                                .padding(.horizontal, 12)
+                                                .padding(.vertical, 6)
+                                                .background(Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2))
+                                                .cornerRadius(8)
+                                        }
+                                    }
+                                    .padding(.vertical, 8)
+                                }
+                                .padding(.horizontal, 16)
                             }
                         }
                         .padding(.bottom, 20)
@@ -334,6 +399,17 @@ struct SettingsMenu: View {
                 if let newItem = newItem {
                     await handleAvatarChange(newItem)
                 }
+            }
+        }
+        .onAppear {
+            // Try to get IDFA if already authorized (without prompting)
+            if let idfa = IDFAService.shared.getIDFA() {
+                self.idfa = idfa
+            }
+            
+            // Load invite count
+            if let userId = currentUserId {
+                loadInviteCount(userId: userId)
             }
         }
         .sheet(isPresented: $showEditNameModal) {
@@ -636,9 +712,87 @@ struct SettingsMenu: View {
             }
         }
     }
+    
+    private func loadInviteCount(userId: String) {
+        isLoadingInviteCount = true
+        Task {
+            do {
+                let count = try await InviteTrackingService.shared.getInviteCount(for: userId)
+                await MainActor.run {
+                    self.inviteCount = count
+                    self.isLoadingInviteCount = false
+                }
+            } catch {
+                print("⚠️ [SettingsMenu] Error loading invite count: \(error)")
+                await MainActor.run {
+                    self.isLoadingInviteCount = false
+                }
+            }
+        }
+    }
 }
 
 // MARK: - Supporting Views
+
+struct InviteCountView: View {
+    let userId: String
+    @State private var inviteCount: Int = 0
+    @State private var isLoading = false
+    @State private var isLoadingInviteCount = false
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 20))
+                    .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                    .frame(width: 32)
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Friends Invited")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.white)
+                    
+                    if isLoading {
+                        Text("Loading...")
+                            .font(.system(size: 12))
+                            .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                    } else {
+                        Text("\(inviteCount) friend\(inviteCount == 1 ? "" : "s")")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                    }
+                }
+                
+                Spacer()
+            }
+            .padding(.vertical, 8)
+        }
+        .padding(.horizontal, 16)
+        .onAppear {
+            loadInviteCount()
+        }
+    }
+    
+    private func loadInviteCount() {
+        guard !userId.isEmpty else { return }
+        isLoading = true
+        Task {
+            do {
+                let count = try await InviteTrackingService.shared.getInviteCount(for: userId)
+                await MainActor.run {
+                    self.inviteCount = count
+                    self.isLoading = false
+                }
+            } catch {
+                print("⚠️ [InviteCountView] Error loading invite count: \(error)")
+                await MainActor.run {
+                    self.isLoading = false
+                }
+            }
+        }
+    }
+}
 
 struct DefaultAvatarView: View {
     var body: some View {

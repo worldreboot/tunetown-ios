@@ -39,6 +39,8 @@ targets:
         product: Supabase
       - package: superwall-ios
         product: SuperwallKit
+      - package: appsflyer-framework
+        product: AppsFlyerLib
 
 packages:
   supabase-swift:
@@ -47,4 +49,7 @@ packages:
   superwall-ios:
     url: https://github.com/superwall/Superwall-iOS
     from: 4.0.0
+  appsflyer-framework:
+    url: https://github.com/AppsFlyerSDK/AppsFlyerFramework
+    from: 6.14.0
 

@@ -1,8 +1,11 @@
 import SwiftUI
 import SuperwallKit
+import UIKit
 
 @main
 struct TuneTownApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    
     init() {
         // Configure Superwall SDK
         // API key is read from Info.plist (SuperwallAPIKey)
@@ -12,6 +15,9 @@ struct TuneTownApp: App {
         } else {
             print("⚠️ Superwall API Key not found in Info.plist. Please add 'SuperwallAPIKey' key.")
         }
+        
+        // Initialize AppsFlyer SDK
+        AppsFlyerService.shared.initialize()
     }
     
     var body: some Scene {
