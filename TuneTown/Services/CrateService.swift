@@ -270,16 +270,16 @@ class CrateService {
             "p_crate_id": AnyCodable(crateId)
         ]
         
-        print("🔍 Calling open_lootbox_v2 with params: purchaseId=\(purchaseId), userId=\(normalizedUserId), crateId=\(crateId)")
+        print("🔍 Calling open_lootbox_v3 with params: purchaseId=\(purchaseId), userId=\(normalizedUserId), crateId=\(crateId)")
         
-        // open_lootbox_v2 returns a table, so we get an array and take the first element
+        // open_lootbox_v3 returns a table, so we get an array and take the first element
         let response: [OpenLootboxResponse] = try await SupabaseManager.client
-            .rpc("open_lootbox_v2", params: params)
+            .rpc("open_lootbox_v3", params: params)
             .execute()
             .value
         
         guard let firstResult = response.first else {
-            throw NSError(domain: "CrateService", code: -1, userInfo: [NSLocalizedDescriptionKey: "No result returned from open_lootbox_v2"])
+            throw NSError(domain: "CrateService", code: -1, userInfo: [NSLocalizedDescriptionKey: "No result returned from open_lootbox_v3"])
         }
         
         // Log decoded response for debugging

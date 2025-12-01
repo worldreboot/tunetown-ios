@@ -280,12 +280,12 @@ struct OpenLootboxResponse: Codable {
     
     enum CodingKeys: String, CodingKey {
         case openingId = "opening_id"
-        case craftNumber = "craft_no"  // Updated for open_lootbox_v2
-        case dropTrackId = "drop_track"  // Updated for open_lootbox_v2
+        case craftNumber = "craft_no"  // Updated for open_lootbox_v3
+        case dropTrackId = "drop_track"  // Updated for open_lootbox_v3
         case dropPayload = "drop_payload"
-        case cards = "cards_payload"  // Updated for open_lootbox_v2
-        case userDropId = "inserted_drop_id"  // Updated for open_lootbox_v2
-        case remainingQuantity = "remaining_after"  // Updated for open_lootbox_v2
+        case cards = "cards_payload"  // Updated for open_lootbox_v3
+        case userDropId = "inserted_drop_id"  // Updated for open_lootbox_v3
+        case remainingQuantity = "remaining_after"  // Updated for open_lootbox_v3
     }
     
     init(from decoder: Decoder) throws {

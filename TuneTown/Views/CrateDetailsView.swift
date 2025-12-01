@@ -244,7 +244,7 @@ class CrateDetailsViewModel: ObservableObject {
             self.artistId = deezerArtistId
             self.artistSpotifyId = spotifyId
             
-            // 2. Call open_lootbox_v2
+            // 2. Call open_lootbox_v3
             // Use pack_size = 10 as default (or fetch from crate details if we had them)
             // The backend handles validation.
             let result = try await CrateService.shared.openLootbox(
@@ -424,7 +424,7 @@ class CrateDetailsViewModel: ObservableObject {
             let errorMessage = error.localizedDescription
             let fullErrorDescription = "\(errorString) \(errorMessage)".lowercased()
             
-            // Note: open_lootbox_v2 no longer raises 'crate_not_ready' exception
+            // Note: open_lootbox_v3 no longer raises 'crate_not_ready' exception
             // Instead, it returns a success response with discography_sync_triggered status
             // The polling logic above handles that case
             
@@ -705,7 +705,7 @@ class CrateDetailsViewModel: ObservableObject {
         }
     }
     
-    /// Maps rank to rarity tier matching the SQL logic in open_lootbox_v2 RPC function
+    /// Maps rank to rarity tier matching the SQL logic in open_lootbox_v3 RPC function
     /// Updated: rank 0 is treated as "common" instead of "legendary"
     /// SQL logic: CASE
     ///   WHEN rank = 0 OR rank IS NULL THEN 'common'
@@ -789,9 +789,38 @@ class CrateDetailsViewModel: ObservableObject {
                 print("⚠️ Failed to find artist by Spotify ID: \(error)")
             }
             
-            // If Numeric Spotify ID, use as Deezer ID fallback
+            // If Numeric Spotify ID, it might actually be a Deezer ID
+            // Check the mapping table to get the real Spotify ID
             if spotifyId.allSatisfy({ $0.isNumber }) {
-                return (deezerId: spotifyId, spotifyId: spotifyId)
+                struct MappingRow: Codable {
+                    let spotifyArtistId: String?
+                    
+                    enum CodingKeys: String, CodingKey {
+                        case spotifyArtistId = "spotify_artist_id"
+                    }
+                }
+                
+                if let deezerIdInt = Int(spotifyId) {
+                    do {
+                        let mappingRows: [MappingRow] = try await SupabaseManager.client
+                            .from("deezer_spotify_artist_mapping")
+                            .select("spotify_artist_id")
+                            .eq("deezer_artist_id", value: deezerIdInt)
+                            .limit(1)
+                            .execute()
+                            .value
+                        
+                        if let mappedSpotifyId = mappingRows.first?.spotifyArtistId {
+                            // Found mapping! Use the real Spotify ID
+                            return (deezerId: spotifyId, spotifyId: mappedSpotifyId)
+                        }
+                    } catch {
+                        print("⚠️ Failed to check Deezer mapping: \(error)")
+                    }
+                }
+                
+                // If no mapping found, treat as Deezer ID only (no Spotify ID yet)
+                return (deezerId: spotifyId, spotifyId: nil)
             }
         }
         

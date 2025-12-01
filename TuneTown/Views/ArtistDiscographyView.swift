@@ -671,8 +671,7 @@ struct ArtistDiscographyView: View {
             errorMessage = nil
         }
         
-        do {
-            guard let user = try? await SupabaseManager.client.auth.session.user else {
+        guard let user = try? await SupabaseManager.client.auth.session.user else {
                 await MainActor.run {
                     errorMessage = "User not authenticated"
                     isLoading = false
@@ -682,6 +681,8 @@ struct ArtistDiscographyView: View {
             
             var deezerArtistId: String? = nil
             var artistSpotifyIdentifier = artistSpotifyId ?? artistId
+            var artistSpotifyIdForUserDrops: String? = nil  // ID from artists table (for querying user_drops)
+            var artistSpotifyIdForTracks: String? = nil  // ID from spotify_artists table (for querying tracks)
             var artistDisplayName = artistName
             var artistImageUrl: String? = nil
             var fetchedTracks: [TrackData] = []
@@ -694,52 +695,436 @@ struct ArtistDiscographyView: View {
                 
                 if isNumericDeezerId {
                     deezerArtistId = normalizedArtistId
-                } else {
-                    // Try to look up artist in artists table
-                    struct ArtistRow: Codable {
+                    
+                    // Try to get Spotify ID from mapping table
+                    struct MappingRow: Codable {
                         let spotifyArtistId: String?
-                        let deezerId: Int64?  // bigint in database
-                        let name: String?
-                        let imageUrl: String?
-                        let pictureUrl: String?
                         
                         enum CodingKeys: String, CodingKey {
                             case spotifyArtistId = "spotify_artist_id"
-                            case deezerId = "deezer_id"
+                        }
+                    }
+                    
+                    if let deezerIdInt = Int(normalizedArtistId) {
+                        let mappingRows: [MappingRow] = (try? await SupabaseManager.client
+                            .from("deezer_spotify_artist_mapping")
+                            .select("spotify_artist_id")
+                            .eq("deezer_artist_id", value: deezerIdInt)
+                            .limit(1)
+                            .execute()
+                            .value) ?? []
+                        
+                        if let mappedSpotifyId = mappingRows.first?.spotifyArtistId {
+                            // Found mapping! Use the real Spotify ID
+                            artistSpotifyIdForTracks = mappedSpotifyId
+                            artistSpotifyIdForUserDrops = mappedSpotifyId
+                            artistSpotifyIdentifier = mappedSpotifyId
+                            
+                            // Also try to get artist info from spotify_artists
+                            struct SpotifyArtistRow: Codable {
+                                let spotifyId: String
+                                let name: String?
+                                let pictureUrl: String?
+                                
+                                enum CodingKeys: String, CodingKey {
+                                    case spotifyId = "spotify_id"
+                                    case name
+                                    case pictureUrl = "picture_url"
+                                }
+                            }
+                            
+                            let spotifyArtistsRows: [SpotifyArtistRow] = (try? await SupabaseManager.client
+                                .from("spotify_artists")
+                                .select("spotify_id, name, picture_url")
+                                .eq("spotify_id", value: mappedSpotifyId)
+                                .limit(1)
+                                .execute()
+                                .value) ?? []
+                            
+                            if let spotifyArtist = spotifyArtistsRows.first {
+                                if let name = spotifyArtist.name {
+                                    artistDisplayName = name
+                                }
+                                artistImageUrl = spotifyArtist.pictureUrl ?? artistImageUrl
+                            }
+                        }
+                    }
+                } else {
+                    // NEW SYSTEM: Prioritize spotify_artists table (new backend structure)
+                    struct SpotifyArtistRow: Codable {
+                        let spotifyId: String
+                        let name: String?
+                        let pictureUrl: String?
+                        
+                        enum CodingKeys: String, CodingKey {
+                            case spotifyId = "spotify_id"
                             case name
-                            case imageUrl = "image_url"
                             case pictureUrl = "picture_url"
                         }
                     }
                     
                     do {
-                        let rows: [ArtistRow] = try await SupabaseManager.client
-                            .from("artists")
-                            .select("spotify_artist_id, deezer_id, name, image_url, picture_url")
-                            .eq("spotify_artist_id", value: normalizedArtistId)
+                        // First, try to find in spotify_artists (new system)
+                        var spotifyArtistsRows: [SpotifyArtistRow] = (try? await SupabaseManager.client
+                            .from("spotify_artists")
+                            .select("spotify_id, name, picture_url")
+                            .eq("spotify_id", value: normalizedArtistId)
                             .limit(1)
                             .execute()
-                            .value
+                            .value) ?? []
                         
-                        if let row = rows.first {
-                            artistSpotifyIdentifier = row.spotifyArtistId ?? artistSpotifyIdentifier
-                            if let deezerId = row.deezerId {
-                                deezerArtistId = String(deezerId)  // Convert bigint to String for deezer_artists/deezer_artist_tracks
+                        // If not found and we might have a deezer ID, try mapping
+                        if spotifyArtistsRows.isEmpty {
+                            // Check artists table to get deezer_id for mapping lookup
+                            struct ArtistRow: Codable {
+                                let spotifyArtistId: String?
+                                let deezerId: Int64?
+                                
+                                enum CodingKeys: String, CodingKey {
+                                    case spotifyArtistId = "spotify_artist_id"
+                                    case deezerId = "deezer_id"
+                                }
                             }
-                            if let name = row.name {
+                            
+                            let artistRows: [ArtistRow] = (try? await SupabaseManager.client
+                                .from("artists")
+                                .select("spotify_artist_id, deezer_id")
+                                .eq("spotify_artist_id", value: normalizedArtistId)
+                                .limit(1)
+                                .execute()
+                                .value) ?? []
+                            
+                            if let artistRow = artistRows.first, let deezerId = artistRow.deezerId {
+                                deezerArtistId = String(deezerId)
+                                
+                                // Try to find via deezer mapping
+                                struct MappingRow: Codable {
+                                    let spotifyArtistId: String?
+                                    
+                                    enum CodingKeys: String, CodingKey {
+                                        case spotifyArtistId = "spotify_artist_id"
+                                    }
+                                }
+                                
+                                // Convert Int64 to Int for the query
+                                let deezerIdInt = Int(deezerId)
+                                let mappingRows: [MappingRow] = (try? await SupabaseManager.client
+                                    .from("deezer_spotify_artist_mapping")
+                                    .select("spotify_artist_id")
+                                    .eq("deezer_artist_id", value: deezerIdInt)
+                                    .limit(1)
+                                    .execute()
+                                    .value) ?? []
+                                
+                                if let mappedSpotifyId = mappingRows.first?.spotifyArtistId {
+                                    spotifyArtistsRows = (try? await SupabaseManager.client
+                                        .from("spotify_artists")
+                                        .select("spotify_id, name, picture_url")
+                                        .eq("spotify_id", value: mappedSpotifyId)
+                                        .limit(1)
+                                        .execute()
+                                        .value) ?? []
+                                }
+                            }
+                        }
+                        
+                        // Use spotify_artists data if found (new system)
+                        if let spotifyArtist = spotifyArtistsRows.first {
+                            artistSpotifyIdForTracks = spotifyArtist.spotifyId
+                            artistSpotifyIdForUserDrops = spotifyArtist.spotifyId  // Both should be the same now
+                            artistSpotifyIdentifier = spotifyArtist.spotifyId
+                            if let name = spotifyArtist.name {
                                 artistDisplayName = name
                             }
-                            artistImageUrl = row.pictureUrl ?? row.imageUrl
+                            artistImageUrl = spotifyArtist.pictureUrl ?? artistImageUrl
+                        } else {
+                            // Fallback: check artists table (for backward compatibility)
+                            struct ArtistRow: Codable {
+                                let spotifyArtistId: String?
+                                let deezerId: Int64?
+                                let name: String?
+                                let imageUrl: String?
+                                let pictureUrl: String?
+                                
+                                enum CodingKeys: String, CodingKey {
+                                    case spotifyArtistId = "spotify_artist_id"
+                                    case deezerId = "deezer_id"
+                                    case name
+                                    case imageUrl = "image_url"
+                                    case pictureUrl = "picture_url"
+                                }
+                            }
+                            
+                            let artistRows: [ArtistRow] = (try? await SupabaseManager.client
+                                .from("artists")
+                                .select("spotify_artist_id, deezer_id, name, image_url, picture_url")
+                                .eq("spotify_artist_id", value: normalizedArtistId)
+                                .limit(1)
+                                .execute()
+                                .value) ?? []
+                            
+                            if let row = artistRows.first {
+                                artistSpotifyIdForUserDrops = row.spotifyArtistId
+                                artistSpotifyIdForTracks = row.spotifyArtistId  // Fallback to same ID
+                                artistSpotifyIdentifier = row.spotifyArtistId ?? artistSpotifyIdentifier
+                                if let deezerId = row.deezerId {
+                                    deezerArtistId = String(deezerId)
+                                }
+                                if let name = row.name {
+                                    artistDisplayName = name
+                                }
+                                artistImageUrl = row.pictureUrl ?? row.imageUrl
+                            }
                         }
                     } catch {
                         print("Error looking up artist: \(error)")
                     }
                 }
                 
-                // Fetch Deezer tracks
-                if let deezerId = deezerArtistId {
+                // Fetch Spotify tracks (new backend structure)
+                // Try to use spotify_artist_tracks if we have a Spotify ID
+                // Use artistSpotifyIdForTracks (from spotify_artists) for querying tracks
+                if let spotifyId = artistSpotifyIdForTracks ?? artistSpotifyIdentifier {
+                    struct SpotifyArtist: Codable {
+                        let spotifyId: String
+                        let name: String?
+                        let pictureUrl: String?
+                        
+                        enum CodingKeys: String, CodingKey {
+                            case spotifyId = "spotify_id"
+                            case name
+                            case pictureUrl = "picture_url"
+                        }
+                    }
+                    
+                    struct SpotifyTrack: Codable {
+                        let trackId: String
+                        let title: String?
+                        let albumTitle: String?
+                        let coverUrl: String?
+                        let releaseDate: String?
+                        let rarity: String?
+                        let rarityScore: Double?
+                        let backgroundColor: String?
+                        let borderColor: String?
+                        
+                        enum CodingKeys: String, CodingKey {
+                            case trackId = "track_id"
+                            case title
+                            case albumTitle = "album_title"
+                            case coverUrl = "cover_url"
+                            case releaseDate = "release_date"
+                            case rarity
+                            case rarityScore = "rarity_score"
+                            case backgroundColor = "background_color"
+                            case borderColor = "border_color"
+                        }
+                    }
+                    
+                    do {
+                        // First try to get artist info from spotify_artists
+                        let spotifyArtists: [SpotifyArtist] = try await SupabaseManager.client
+                            .from("spotify_artists")
+                            .select("spotify_id, name, picture_url")
+                            .eq("spotify_id", value: spotifyId)
+                            .limit(1)
+                            .execute()
+                            .value
+                        
+                        if let artist = spotifyArtists.first {
+                            if let name = artist.name {
+                                artistDisplayName = name
+                            }
+                            artistImageUrl = artist.pictureUrl ?? artistImageUrl
+                        }
+                        
+                        // Check if discography sync is in progress
+                        struct SpotifyArtistSyncStatus: Codable {
+                            let syncStatus: String?
+                            enum CodingKeys: String, CodingKey {
+                                case syncStatus = "sync_status"
+                            }
+                        }
+                        
+                        let syncStatus: SpotifyArtistSyncStatus? = try? await SupabaseManager.client
+                            .from("spotify_artists")
+                            .select("sync_status")
+                            .eq("spotify_id", value: spotifyId)
+                            .single()
+                            .execute()
+                            .value
+                        
+                        // If sync is in progress, wait a bit and retry once
+                        if syncStatus?.syncStatus == "syncing" {
+                            print("⚠️ Discography sync in progress for artist \(spotifyId), waiting 2 seconds...")
+                            try? await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
+                        }
+                        
+                        // Fetch tracks from spotify_artist_tracks
+                        var spotifyTracks: [SpotifyTrack] = try await SupabaseManager.client
+                            .from("spotify_artist_tracks")
+                            .select("track_id, title, album_title, cover_url, release_date, rarity, rarity_score, background_color, border_color")
+                            .eq("artist_spotify_id", value: spotifyId)
+                            .order("release_date", ascending: true)
+                            .order("rarity_score", ascending: false) // Changed to descending - higher scores first
+                            .execute()
+                            .value
+                        
+                        // If tracks are empty, check if sync is still in progress
+                        if spotifyTracks.isEmpty {
+                            let currentSyncStatus: SpotifyArtistSyncStatus? = try? await SupabaseManager.client
+                                .from("spotify_artists")
+                                .select("sync_status")
+                                .eq("spotify_id", value: spotifyId)
+                                .single()
+                                .execute()
+                                .value
+                            
+                            if currentSyncStatus?.syncStatus == "syncing" {
+                                print("⚠️ Spotify tracks empty but sync still in progress, waiting 3 more seconds...")
+                                try? await Task.sleep(nanoseconds: 3_000_000_000) // 3 more seconds
+                                
+                                // Retry once
+                                let retryTracks: [SpotifyTrack] = (try? await SupabaseManager.client
+                                    .from("spotify_artist_tracks")
+                                    .select("track_id, title, album_title, cover_url, release_date, rarity, rarity_score, background_color, border_color")
+                                    .eq("artist_spotify_id", value: spotifyId)
+                                    .order("release_date", ascending: true)
+                                    .order("rarity_score", ascending: false)
+                                    .execute()
+                                    .value) ?? []
+                                
+                                if !retryTracks.isEmpty {
+                                    spotifyTracks = retryTracks
+                                }
+                            }
+                        }
+                        
+                        fetchedTracks = spotifyTracks.enumerated().map { index, row in
+                            // Use rarity from DB, or derive from rarity_score if available
+                            let rarity: String
+                            if let dbRarity = row.rarity, !dbRarity.isEmpty {
+                                rarity = dbRarity
+                            } else if let score = row.rarityScore {
+                                // Derive rarity from score (similar to rank-based logic)
+                                if score <= 10 {
+                                    rarity = "legendary"
+                                } else if score <= 25 {
+                                    rarity = "epic"
+                                } else if score <= 50 {
+                                    rarity = "rare"
+                                } else {
+                                    rarity = "common"
+                                }
+                            } else {
+                                rarity = "common"
+                            }
+                            
+                            let palettes: AlbumArtPalettes? = (row.backgroundColor != nil || row.borderColor != nil) ?
+                                AlbumArtPalettes(backgroundColor: row.backgroundColor, borderColor: row.borderColor) : nil
+                            
+                            return TrackData(
+                                id: row.trackId.isEmpty ? "track-\(index)" : row.trackId,
+                                name: row.title ?? "Track \(index + 1)",
+                                imageUrl: row.coverUrl ?? "",
+                                rarityTier: rarity,
+                                releaseDate: row.releaseDate,
+                                albumArtPalettes: palettes,
+                                albumName: row.albumTitle,
+                                albumImageUrl: row.coverUrl
+                            )
+                        }
+                    } catch {
+                        print("Error fetching Spotify data: \(error)")
+                        
+                        // Fallback to Deezer if Spotify fails and we have a Deezer ID
+                        if let deezerId = deezerArtistId {
+                            struct DeezerArtist: Codable {
+                                let deezerId: String
+                                let name: String?
+                                let pictureUrl: String?
+                                
+                                enum CodingKeys: String, CodingKey {
+                                    case deezerId = "deezer_id"
+                                    case name
+                                    case pictureUrl = "picture_url"
+                                }
+                            }
+                            
+                            struct DeezerTrack: Codable {
+                                let trackId: String
+                                let title: String?
+                                let rank: Int?
+                                let albumTitle: String?
+                                let coverUrl: String?
+                                let releaseDate: String?
+                                let rarity: String?
+                                let backgroundColor: String?
+                                let borderColor: String?
+                                
+                                enum CodingKeys: String, CodingKey {
+                                    case trackId = "track_id"
+                                    case title
+                                    case rank
+                                    case albumTitle = "album_title"
+                                    case coverUrl = "cover_url"
+                                    case releaseDate = "release_date"
+                                    case rarity
+                                    case backgroundColor = "background_color"
+                                    case borderColor = "border_color"
+                                }
+                            }
+                            
+                            do {
+                                let artists: [DeezerArtist] = try await SupabaseManager.client
+                                    .from("deezer_artists")
+                                    .select("deezer_id, name, picture_url")
+                                    .eq("deezer_id", value: deezerId)
+                                    .limit(1)
+                                    .execute()
+                                    .value
+                                
+                                if let artist = artists.first {
+                                    if let name = artist.name {
+                                        artistDisplayName = name
+                                    }
+                                    artistImageUrl = artist.pictureUrl ?? artistImageUrl
+                                    
+                                    let deezerTracks: [DeezerTrack] = try await SupabaseManager.client
+                                        .from("deezer_artist_tracks")
+                                        .select("track_id, title, rank, album_title, cover_url, release_date, rarity, background_color, border_color")
+                                        .eq("artist_deezer_id", value: deezerId)
+                                        .order("release_date", ascending: true)
+                                        .order("rank", ascending: true)
+                                        .execute()
+                                        .value
+                                    
+                                    fetchedTracks = deezerTracks.enumerated().map { index, row in
+                                        let rarity = row.rarity ?? deriveRarityFromRank(row.rank)
+                                        let palettes: AlbumArtPalettes? = (row.backgroundColor != nil || row.borderColor != nil) ?
+                                            AlbumArtPalettes(backgroundColor: row.backgroundColor, borderColor: row.borderColor) : nil
+                                        
+                                        return TrackData(
+                                            id: row.trackId.isEmpty ? "track-\(index)" : row.trackId,
+                                            name: row.title ?? "Track \(index + 1)",
+                                            imageUrl: row.coverUrl ?? "",
+                                            rarityTier: rarity,
+                                            releaseDate: row.releaseDate,
+                                            albumArtPalettes: palettes,
+                                            albumName: row.albumTitle,
+                                            albumImageUrl: row.coverUrl
+                                        )
+                                    }
+                                }
+                            } catch {
+                                print("Error fetching Deezer fallback data: \(error)")
+                            }
+                        }
+                    }
+                } else if let deezerId = deezerArtistId {
+                    // Legacy Deezer fallback (for old crates that only have Deezer IDs)
                     struct DeezerArtist: Codable {
-                        let deezerId: String  // text in database
+                        let deezerId: String
                         let name: String?
                         let pictureUrl: String?
                         
@@ -778,7 +1163,7 @@ struct ArtistDiscographyView: View {
                         let artists: [DeezerArtist] = try await SupabaseManager.client
                             .from("deezer_artists")
                             .select("deezer_id, name, picture_url")
-                            .eq("deezer_id", value: deezerId)  // deezer_id is text, so use String
+                            .eq("deezer_id", value: deezerId)
                             .limit(1)
                             .execute()
                             .value
@@ -792,7 +1177,7 @@ struct ArtistDiscographyView: View {
                             let deezerTracks: [DeezerTrack] = try await SupabaseManager.client
                                 .from("deezer_artist_tracks")
                                 .select("track_id, title, rank, album_title, cover_url, release_date, rarity, background_color, border_color")
-                                .eq("artist_deezer_id", value: deezerId)  // artist_deezer_id is text
+                                .eq("artist_deezer_id", value: deezerId)
                                 .order("release_date", ascending: true)
                                 .order("rank", ascending: true)
                                 .execute()
@@ -862,32 +1247,40 @@ struct ArtistDiscographyView: View {
             var percentUntilNextRank: Double? = nil
             var coreCompletionPercent: Double? = nil
             
-            if let spotifyId = artistSpotifyIdentifier {
-                struct ProgressRow: Codable {
-                    let artistXp: Int?
-                    let collectedCoreTracks: Int?
-                    let progressRankKey: String?
-                    let progressRankDisplay: String?
-                    let nextRankDisplay: String?
-                    let nextRankMinCompletionPercent: Double?
-                    let completionPercentUntilNextRank: Double?
-                    let coreCompletionPercent: Double?
-                    
-                    enum CodingKeys: String, CodingKey {
-                        case artistXp = "artist_xp"
-                        case collectedCoreTracks = "collected_core_tracks"
-                        case progressRankKey = "progress_rank_key"
-                        case progressRankDisplay = "progress_rank_display"
-                        case nextRankDisplay = "next_rank_display"
-                        case nextRankMinCompletionPercent = "next_rank_min_completion_percent"
-                        case completionPercentUntilNextRank = "completion_percent_until_next_rank"
-                        case coreCompletionPercent = "core_completion_percent"
-                    }
-                }
+            // Use the ID from artists table for user progress (same as user_drops)
+            let spotifyIdForProgress = artistSpotifyIdForUserDrops ?? artistSpotifyIdentifier
+            
+            struct ProgressRow: Codable {
+                let artistSpotifyId: String
+                let artistXp: Int?
+                let collectedCoreTracks: Int?
+                let progressRankKey: String?
+                let progressRankDisplay: String?
+                let nextRankDisplay: String?
+                let nextRankMinCompletionPercent: Double?
+                let completionPercentUntilNextRank: Double?
+                let coreCompletionPercent: Double?
                 
-                let progressRows: [ProgressRow] = (try? await SupabaseManager.client
+                enum CodingKeys: String, CodingKey {
+                    case artistSpotifyId = "artist_spotify_id"
+                    case artistXp = "artist_xp"
+                    case collectedCoreTracks = "collected_core_tracks"
+                    case progressRankKey = "progress_rank_key"
+                    case progressRankDisplay = "progress_rank_display"
+                    case nextRankDisplay = "next_rank_display"
+                    case nextRankMinCompletionPercent = "next_rank_min_completion_percent"
+                    case completionPercentUntilNextRank = "completion_percent_until_next_rank"
+                    case coreCompletionPercent = "core_completion_percent"
+                }
+            }
+            
+            var progressRows: [ProgressRow] = []
+            
+            if let spotifyId = spotifyIdForProgress {
+                print("DEBUG: Querying user_artist_progress with artist_spotify_id: \(spotifyId)")
+                progressRows = (try? await SupabaseManager.client
                     .from("user_artist_progress")
-                    .select("artist_xp, collected_core_tracks, progress_rank_key, progress_rank_display, next_rank_display, next_rank_min_completion_percent, completion_percent_until_next_rank, core_completion_percent")
+                    .select("artist_spotify_id, artist_xp, collected_core_tracks, progress_rank_key, progress_rank_display, next_rank_display, next_rank_min_completion_percent, completion_percent_until_next_rank, core_completion_percent")
                     .eq("user_id", value: user.id)
                     .eq("artist_spotify_id", value: spotifyId)
                     .limit(1)
@@ -913,36 +1306,121 @@ struct ArtistDiscographyView: View {
             }
             
             // Fetch owned drops
+            // STRATEGY: Use artist_spotify_id from user_artist_progress if available (most efficient and consistent)
+            // Fall back to querying by track IDs if no progress row exists
             var ownedTrackIds: Set<String> = []
             var ownedDropImageUrls: [String: String] = [:]
             var ownedCraftNumbers: [String: Int] = [:]
             var ownedCardIds: [String: Int] = [:]
             
-            if let spotifyId = artistSpotifyIdentifier {
-                struct OwnedDrop: Codable {
-                    let id: Int
-                    let spotifyTrackId: String?
-                    let imageUrl: String?
-                    let craftNumber: Int?
+            struct OwnedDrop: Codable {
+                let id: Int
+                let spotifyTrackId: String?
+                let imageUrl: String?
+                let craftNumber: Int?
+                
+                enum CodingKeys: String, CodingKey {
+                    case id
+                    case spotifyTrackId = "spotify_track_id"
+                    case imageUrl = "image_url"
+                    case craftNumber = "craft_number"
+                }
+            }
+            
+            // Get all track IDs we fetched
+            let trackIds = Set(fetchedTracks.map { $0.id })
+            
+            if !trackIds.isEmpty {
+                var allOwned: [OwnedDrop] = []
+                
+                // PRIORITY 1: Use artist_spotify_id from user_artist_progress if we have a progress row
+                // This is the ID that was used to calculate progress, so it's guaranteed to match
+                if let progressRow = progressRows.first {
+                    let actualProgressId = progressRow.artistSpotifyId
+                    print("DEBUG: Querying user_drops with artist_spotify_id from progress: \(actualProgressId)")
+                    let progressOwned: [OwnedDrop] = (try? await SupabaseManager.client
+                        .from("user_drops")
+                        .select("id, spotify_track_id, image_url, craft_number")
+                        .eq("user_id", value: user.id)
+                        .eq("artist_spotify_id", value: actualProgressId)
+                        .execute()
+                        .value) ?? []
+                    allOwned.append(contentsOf: progressOwned)
+                    print("DEBUG: Found \(progressOwned.count) owned drops using progress artist_spotify_id")
                     
-                    enum CodingKeys: String, CodingKey {
-                        case id
-                        case spotifyTrackId = "spotify_track_id"
-                        case imageUrl = "image_url"
-                        case craftNumber = "craft_number"
+                    // If progress ID is Deezer-style, also check for mapped Spotify ID
+                    if actualProgressId.hasPrefix("deezer_") {
+                        let deezerIdString = String(actualProgressId.dropFirst(7)) // Remove "deezer_" prefix
+                        if let deezerIdInt = Int(deezerIdString) {
+                            struct MappingRow: Codable {
+                                let spotifyArtistId: String?
+                                
+                                enum CodingKeys: String, CodingKey {
+                                    case spotifyArtistId = "spotify_artist_id"
+                                }
+                            }
+                            
+                            let mappingRows: [MappingRow] = (try? await SupabaseManager.client
+                                .from("deezer_spotify_artist_mapping")
+                                .select("spotify_artist_id")
+                                .eq("deezer_artist_id", value: deezerIdInt)
+                                .limit(1)
+                                .execute()
+                                .value) ?? []
+                            
+                            if let mappedSpotifyId = mappingRows.first?.spotifyArtistId {
+                                print("DEBUG: Also querying user_drops with mapped Spotify ID: \(mappedSpotifyId)")
+                                let mappedOwned: [OwnedDrop] = (try? await SupabaseManager.client
+                                    .from("user_drops")
+                                    .select("id, spotify_track_id, image_url, craft_number")
+                                    .eq("user_id", value: user.id)
+                                    .eq("artist_spotify_id", value: mappedSpotifyId)
+                                    .execute()
+                                    .value) ?? []
+                                
+                                // Only add drops we don't already have
+                                let existingTrackIds = Set(allOwned.compactMap { $0.spotifyTrackId })
+                                for drop in mappedOwned {
+                                    if let trackId = drop.spotifyTrackId, !existingTrackIds.contains(trackId) {
+                                        allOwned.append(drop)
+                                    }
+                                }
+                                print("DEBUG: Found \(mappedOwned.count) additional drops with mapped Spotify ID")
+                            }
+                        }
                     }
                 }
                 
-                let owned: [OwnedDrop] = (try? await SupabaseManager.client
-                    .from("user_drops")
-                    .select("id, spotify_track_id, image_url, craft_number")
-                    .eq("user_id", value: user.id)
-                    .eq("artist_spotify_id", value: spotifyId)
-                    .execute()
-                    .value) ?? []
+                // PRIORITY 2: Query by track IDs directly (catches any drops that might have different artist_spotify_id)
+                // Split into chunks of 100 (Supabase limit)
+                let trackIdArray = Array(trackIds)
+                let existingTrackIds = Set(allOwned.compactMap { $0.spotifyTrackId })
                 
-                let trackIds = Set(fetchedTracks.map { $0.id })
-                for drop in owned {
+                for i in stride(from: 0, to: trackIdArray.count, by: 100) {
+                    let chunk = Array(trackIdArray[i..<min(i + 100, trackIdArray.count)])
+                    let chunkOwned: [OwnedDrop] = (try? await SupabaseManager.client
+                        .from("user_drops")
+                        .select("id, spotify_track_id, image_url, craft_number")
+                        .eq("user_id", value: user.id)
+                        .in("spotify_track_id", value: chunk)
+                        .execute()
+                        .value) ?? []
+                    
+                    // Only add drops we don't already have
+                    for drop in chunkOwned {
+                        if let trackId = drop.spotifyTrackId, !existingTrackIds.contains(trackId) {
+                            allOwned.append(drop)
+                        }
+                    }
+                }
+                
+                // Note: Priority 2 already queries by track IDs, which should catch all drops
+                // regardless of artist_spotify_id (including NULL values)
+                
+                print("DEBUG: Total found \(allOwned.count) unique owned drops")
+                
+                // Map owned drops to tracks
+                for drop in allOwned {
                     if let trackId = drop.spotifyTrackId, trackIds.contains(trackId) {
                         ownedTrackIds.insert(trackId)
                         ownedCardIds[trackId] = drop.id
@@ -954,6 +1432,10 @@ struct ArtistDiscographyView: View {
                         }
                     }
                 }
+                
+                print("DEBUG: Mapped \(ownedTrackIds.count) owned tracks out of \(trackIds.count) total tracks")
+                print("DEBUG: Track IDs in fetched tracks: \(Array(trackIds.prefix(5)))")
+                print("DEBUG: Track IDs in owned drops: \(Array(ownedTrackIds.prefix(5)))")
             }
             
             let ownedCount = uniqueTrackCount ?? ownedTrackIds.count
@@ -972,7 +1454,8 @@ struct ArtistDiscographyView: View {
             
             print("DEBUG: Fetched \(fetchedTracks.count) tracks for artist \(artistDisplayName)")
             print("DEBUG: Deezer Artist ID: \(deezerArtistId ?? "none")")
-            print("DEBUG: Spotify ID: \(artistSpotifyIdentifier ?? "none")")
+            print("DEBUG: Spotify ID (for tracks): \(artistSpotifyIdForTracks ?? artistSpotifyIdentifier ?? "none")")
+            print("DEBUG: Spotify ID (for user_drops): \(artistSpotifyIdForUserDrops ?? artistSpotifyIdentifier ?? "none")")
             
             await MainActor.run {
                 self.discographyData = DiscographyData(
@@ -997,13 +1480,6 @@ struct ArtistDiscographyView: View {
                 print("DEBUG: Grouped into \(self.groupedRows.count) rows")
                 self.isLoading = false
             }
-        } catch {
-            print("Error in fetchDiscography: \(error)")
-            await MainActor.run {
-                errorMessage = "Failed to load discography: \(error.localizedDescription)"
-                isLoading = false
-            }
-        }
     }
     
     private func rankColor(_ rankKey: String?) -> Color {
