@@ -154,6 +154,56 @@ struct HomeView: View {
                         }
                         .padding(.vertical, 20)
                         
+                        // Leaderboards Buttons
+                        VStack(spacing: 12) {
+                            NavigationLink(destination: LeaderboardsView()) {
+                                HStack {
+                                    Image(systemName: "trophy.fill")
+                                    Text("Net Worth")
+                                        .font(.monumentExtended(size: 16))
+                                }
+                                .foregroundColor(.white)
+                                .padding(.vertical, 12)
+                                .padding(.horizontal, 36)
+                                .background(
+                                    LinearGradient(
+                                        gradient: Gradient(colors: [
+                                            Color(red: 1.0, green: 0.84, blue: 0.0),
+                                            Color(red: 1.0, green: 0.65, blue: 0.0)
+                                        ]),
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .cornerRadius(25)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                            
+                            NavigationLink(destination: ArtistLeaderboardsView()) {
+                                HStack {
+                                    Image(systemName: "music.note.list")
+                                    Text("Artist Leaderboard")
+                                        .font(.monumentExtended(size: 16))
+                                }
+                                .foregroundColor(.white)
+                                .padding(.vertical, 12)
+                                .padding(.horizontal, 36)
+                                .background(
+                                    LinearGradient(
+                                        gradient: Gradient(colors: [
+                                            Color(red: 127/255, green: 108/255, blue: 255/255),
+                                            Color(red: 155/255, green: 66/255, blue: 180/255)
+                                        ]),
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .cornerRadius(25)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                        .padding(.bottom, 16)
+                        
                         // Discord Button
                         Button(action: {
                             if let url = URL(string: "https://discord.gg/6fngzdpDt7") {
