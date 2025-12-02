@@ -13,6 +13,7 @@ struct ArtistLeaderboardEntry: Identifiable {
     let totalValue: Double
     let cardValue: Double
     let coins: Double
+    let coreCompletionPercent: Double?
 }
 
 struct ArtistLeaderboardsView: View {
@@ -359,7 +360,8 @@ struct ArtistLeaderboardsView: View {
                         progressRankKey: item.progressRankKey,
                         totalValue: item.totalValue,
                         cardValue: item.cardValue,
-                        coins: item.coins
+                        coins: item.coins,
+                        coreCompletionPercent: item.coreCompletionPercent
                     )
                 }
             
@@ -406,6 +408,7 @@ struct ArtistTracksLeaderboardRPC: Codable {
     let totalValue: Double
     let cardValue: Double
     let coins: Double
+    let coreCompletionPercent: Double?
     
     enum CodingKeys: String, CodingKey {
         case userId = "user_id"
@@ -419,6 +422,7 @@ struct ArtistTracksLeaderboardRPC: Codable {
         case totalValue = "total_value"
         case cardValue = "card_value"
         case coins
+        case coreCompletionPercent = "core_completion_percent"
     }
 }
 
@@ -429,70 +433,90 @@ struct ArtistLeaderboardRow: View {
         HStack(spacing: 12) {
             // Rank
             Text("#\(entry.rank)")
-                .font(.system(size: 18, weight: .bold))
+                .font(.monumentExtended(size: 18))
                 .foregroundColor(rankColor(entry.rank))
                 .frame(width: 50, alignment: .leading)
             
-            // Avatar
-            if let avatarUrl = entry.avatarUrl, let url = URL(string: avatarUrl) {
-                AsyncImage(url: url) { image in
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                } placeholder: {
-                    RoundedRectangle(cornerRadius: 8)
+            // Avatar with rarity border and badge (matching LibraryView style)
+            ZStack {
+                if let avatarUrl = entry.avatarUrl, let url = URL(string: avatarUrl) {
+                    AsyncImage(url: url) { image in
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } placeholder: {
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(Color.gray.opacity(0.3))
+                    }
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                } else {
+                    RoundedRectangle(cornerRadius: 10)
                         .fill(Color.gray.opacity(0.3))
+                        .frame(width: 56, height: 56)
+                        .overlay(
+                            Text(String(entry.username.prefix(1)).uppercased())
+                                .font(.monumentExtended(size: 22))
+                                .foregroundColor(.white)
+                        )
                 }
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            } else {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.gray.opacity(0.3))
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        Text(String(entry.username.prefix(1)).uppercased())
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.white)
-                    )
             }
+            .frame(width: 56, height: 56)
+            .background(Color.white.opacity(0.05))
+            .cornerRadius(10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(getRarityBorderColor(entry.progressRankKey), lineWidth: 4)
+            )
+            .overlay(
+                // Rarity Badge - Bottom Center, protruding downward
+                Group {
+                    if let rankDisplay = entry.progressRankDisplay {
+                        VStack {
+                            Spacer()
+                            HStack {
+                                Spacer()
+                                RarityTierBadge(
+                                    rarityKey: entry.progressRankKey,
+                                    displayText: rankDisplay,
+                                    fontSize: 10
+                                )
+                                Spacer()
+                            }
+                        }
+                        .offset(y: 6) // Protrude downward
+                    }
+                }
+                .frame(width: 56, height: 56)
+            )
             
             // Username
             Text(entry.username)
-                .font(.system(size: 16, weight: .medium))
+                .font(.monumentExtended(size: 16))
                 .foregroundColor(.white)
                 .lineLimit(1)
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             
-            // Total Value, Tracks and Rank
+            // Tracks and Completion Percentage
             VStack(alignment: .trailing, spacing: 4) {
-                // Total Value (card value + coins)
-                HStack(spacing: 4) {
-                    Image(systemName: "dollarsign.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
-                    Text(formatValue(entry.totalValue))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.white)
-                }
-                
                 // Tracks
                 HStack(spacing: 4) {
                     Image(systemName: "music.note")
                         .font(.system(size: 12))
                         .foregroundColor(.white.opacity(0.7))
                     Text("\(entry.collectedCoreTracks)")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.monumentExtended(size: 14))
                         .foregroundColor(.white.opacity(0.8))
                 }
                 
-                // Rank
-                if let rankDisplay = entry.progressRankDisplay {
-                    Text(rankDisplay)
-                        .font(.system(size: 12))
-                        .foregroundColor(rankColorFromKey(entry.progressRankKey))
+                // Completion Percentage
+                if let completionPercent = entry.coreCompletionPercent {
+                    Text(formatPercentage(completionPercent))
+                        .font(.monumentExtended(size: 12))
+                        .foregroundColor(.white.opacity(0.7))
                 }
             }
-            .frame(width: 120, alignment: .trailing)
+            .frame(width: 100, alignment: .trailing)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
@@ -522,6 +546,32 @@ struct ArtistLeaderboardRow: View {
         }
     }
     
+    private func getRarityBorderColor(_ rarityKey: String?) -> Color {
+        guard let rarityKey = rarityKey else {
+            return Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2)
+        }
+        
+        // Map rarity tier to border style (matching LibraryView artist card mapping)
+        // common → bronze (craft3), uncommon → silver (craft2), rare → gold (craft1), epic → epic
+        let normalizedKey = rarityKey.lowercased()
+        let badgeStyle: PremiumBadgeVisual
+        
+        switch normalizedKey {
+        case "epic", "legendary":
+            badgeStyle = PremiumBadgeStyles.epic
+        case "rare":
+            badgeStyle = PremiumBadgeStyles.craft1 // Gold
+        case "uncommon":
+            badgeStyle = PremiumBadgeStyles.craft2 // Silver
+        case "common":
+            badgeStyle = PremiumBadgeStyles.craft3 // Bronze
+        default:
+            badgeStyle = PremiumBadgeStyles.craft3 // Default to bronze
+        }
+        
+        return Color(hex: badgeStyle.borderColor) ?? Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2)
+    }
+    
     private func formatValue(_ value: Double) -> String {
         if value >= 1000000 {
             return String(format: "%.1fM", value / 1000000)
@@ -530,6 +580,97 @@ struct ArtistLeaderboardRow: View {
         } else {
             return String(format: "%.0f", value)
         }
+    }
+    
+    private func formatPercentage(_ percent: Double) -> String {
+        return String(format: "%.1f%%", percent)
+    }
+}
+
+// MARK: - Rarity Tier Badge
+struct RarityTierBadge: View {
+    let rarityKey: String?
+    let displayText: String
+    let fontSize: CGFloat
+    
+    // Map rarity key to display text (common → Bronze, uncommon → Silver, rare → Gold, epic → Epic)
+    private var mappedDisplayText: String {
+        guard let rarityKey = rarityKey else {
+            return "Bronze"
+        }
+        
+        let normalizedKey = rarityKey.lowercased()
+        switch normalizedKey {
+        case "epic", "legendary":
+            return "Epic"
+        case "rare":
+            return "Gold"
+        case "uncommon":
+            return "Silver"
+        case "common":
+            return "Bronze"
+        default:
+            return "Bronze"
+        }
+    }
+    
+    private var badgeStyle: PremiumBadgeVisual {
+        guard let rarityKey = rarityKey else {
+            return PremiumBadgeStyles.craft3 // Default to bronze
+        }
+        
+        let normalizedKey = rarityKey.lowercased()
+        switch normalizedKey {
+        case "epic", "legendary":
+            return PremiumBadgeStyles.epic
+        case "rare":
+            return PremiumBadgeStyles.craft1 // Gold
+        case "uncommon":
+            return PremiumBadgeStyles.craft2 // Silver
+        case "common":
+            return PremiumBadgeStyles.craft3 // Bronze
+        default:
+            return PremiumBadgeStyles.craft3 // Default to bronze
+        }
+    }
+    
+    private var pillHeight: CGFloat {
+        fontSize * 2.2
+    }
+    
+    private var horizontalPadding: CGFloat {
+        fontSize * 0.8
+    }
+    
+    private var pillCornerRadius: CGFloat {
+        pillHeight / 2
+    }
+    
+    var body: some View {
+        Text(mappedDisplayText)
+            .font(.monumentExtended(size: fontSize))
+            .foregroundColor(Color(hex: badgeStyle.textColor) ?? .black)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, fontSize * 0.25)
+            .frame(height: pillHeight)
+            .fixedSize(horizontal: true, vertical: false)
+            .background(
+                RoundedRectangle(cornerRadius: pillCornerRadius)
+                    .fill(
+                        LinearGradient(
+                            gradient: Gradient(colors: [
+                                Color(hex: badgeStyle.gradient[0]) ?? Color.clear,
+                                Color(hex: badgeStyle.gradient[1]) ?? Color.clear
+                            ]),
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: pillCornerRadius)
+                    .stroke(Color.white.opacity(0.18), lineWidth: 1.2)
+            )
     }
 }
 

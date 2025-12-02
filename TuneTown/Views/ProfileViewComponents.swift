@@ -937,24 +937,21 @@ struct FriendsContent: View {
                         openInstagramInvite()
                     }) {
                         HStack {
-                            // Instagram gradient icon
-                            ZStack {
-                                LinearGradient(
-                                    colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                                Image(systemName: "camera.fill")
-                                    .font(.system(size: 20))
-                                    .foregroundColor(.white)
-                            }
-                            .frame(width: 32, height: 32)
-                            .cornerRadius(8)
+                            // Instagram icon
+                            Image("instagram-icon")
+                                .renderingMode(.template)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 32, height: 32)
+                                .foregroundColor(.white)
                             
                             Text("invite friends from Instagram")
                                 .font(.system(size: 16, weight: .medium))
                                 .foregroundColor(.white)
                             Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.6))
                         }
                         .padding(.horizontal, 20)
                         .padding(.vertical, 16)
@@ -973,19 +970,13 @@ struct FriendsContent: View {
                         openInstagramDM()
                     }) {
                         HStack {
-                            // Instagram gradient icon
-                            ZStack {
-                                LinearGradient(
-                                    colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                                Image(systemName: "camera.fill")
-                                    .font(.system(size: 20))
-                                    .foregroundColor(.white)
-                            }
-                            .frame(width: 32, height: 32)
-                            .cornerRadius(8)
+                            // Instagram icon
+                            Image("instagram-icon")
+                                .renderingMode(.template)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 32, height: 32)
+                                .foregroundColor(.white)
                             
                             Text("invite on Instagram DM")
                                 .font(.system(size: 16, weight: .medium))
@@ -1009,7 +1000,8 @@ struct FriendsContent: View {
                     .padding(.horizontal, 20)
                 }
                 
-                // Connect Contacts Card
+                // Connect Contacts Card - Hidden for now
+                /*
                 VStack(spacing: 16) {
                     // Icon with gradient
                     ZStack {
@@ -1068,6 +1060,7 @@ struct FriendsContent: View {
                 )
                 .padding(.horizontal, 20)
                 .padding(.bottom, 40)
+                */
             }
         }
         .onAppear {

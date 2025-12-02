@@ -25,7 +25,7 @@ class HomeViewModelRefactored: ObservableObject {
     // Other state (unchanged)
     @Published var avatarUrl: String?
     @Published var auxRating: Int?
-    @Published var inGameCurrency: Int?
+    @Published var inGameCurrency: Double?
     @Published var userSubscriptionTier: String?
     @Published var auxRank: String?
     @Published var auxRankTier: Int?

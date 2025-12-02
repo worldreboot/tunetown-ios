@@ -10,7 +10,7 @@ class HomeViewModel: ObservableObject {
     @Published var isLoadingProfile = false
     @Published var avatarUrl: String?
     @Published var auxRating: Int?
-    @Published var inGameCurrency: Int?
+    @Published var inGameCurrency: Double?
     @Published var userSubscriptionTier: String?
     @Published var auxRank: String?
     @Published var auxRankTier: Int?
@@ -293,10 +293,12 @@ class HomeViewModel: ObservableObject {
         ])
         
         // Update currency
-        if let remainingCurrency = purchaseResponse.remainingCurrency?.value as? Int {
+        if let remainingCurrency = purchaseResponse.remainingCurrency?.value as? Double {
             inGameCurrency = remainingCurrency
+        } else if let remainingCurrency = purchaseResponse.remainingCurrency?.value as? Int {
+            inGameCurrency = Double(remainingCurrency)
         } else if let remainingCurrencyString = purchaseResponse.remainingCurrency?.value as? String,
-                  let remainingCurrency = Int(remainingCurrencyString) {
+                  let remainingCurrency = Double(remainingCurrencyString) {
             inGameCurrency = remainingCurrency
         } else {
             // Fallback: refresh profile
@@ -323,10 +325,10 @@ class HomeViewModel: ObservableObject {
     
     func resetTooltips() {
         if let currency = inGameCurrency {
-            if currency > 0 {
+            if currency > 0.0 {
                 isTooltipDismissed = false
             }
-            if currency != 100 {
+            if currency != 100.0 {
                 isHundredCoinsTooltipDismissed = false
             }
         }

@@ -16,8 +16,9 @@ struct HomeView: View {
             ZStack {
                 Color.black.ignoresSafeArea()
                 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 20) {
+                GeometryReader { geometry in
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 20) {
                         // App Title
                         Text("tune64")
                             .font(.monumentExtended(size: min(UIScreen.main.bounds.width * 0.22, 80)))
@@ -50,7 +51,7 @@ struct HomeView: View {
                                 }
                                 
                                 // Zero Coins Tooltip
-                                if (viewModel.inGameCurrency ?? 0) == 0 && !viewModel.isTooltipDismissed {
+                                if (viewModel.inGameCurrency ?? 0.0) == 0.0 && !viewModel.isTooltipDismissed {
                                     TooltipView(
                                         text: "Tap to earn coins",
                                         color: Color(red: 1.0, green: 0.84, blue: 0.0),
@@ -114,7 +115,7 @@ struct HomeView: View {
                         // Currency Display and Get Songs Button
                         VStack(spacing: 16) {
                             // 100 Coins Tooltip
-                            if (viewModel.inGameCurrency ?? 0) == 100 && !viewModel.isHundredCoinsTooltipDismissed {
+                            if (viewModel.inGameCurrency ?? 0.0) == 100.0 && !viewModel.isHundredCoinsTooltipDismissed {
                                 TooltipView(
                                     text: "Purchase an artist crate to open for a drop!",
                                     color: Color(red: 127/255, green: 108/255, blue: 255/255),
@@ -123,7 +124,7 @@ struct HomeView: View {
                             }
                             
                             CurrencyDisplay(
-                                amount: viewModel.inGameCurrency ?? 0,
+                                amount: viewModel.inGameCurrency ?? 0.0,
                                 size: .large
                             )
                             
@@ -210,16 +211,26 @@ struct HomeView: View {
                                 UIApplication.shared.open(url)
                             }
                         }) {
-                            Image(systemName: "bubble.left.and.bubble.right.fill")
+                            Image("discord-icon")
+                                .renderingMode(.template)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
-                                .frame(width: 32, height: 32)
-                                .foregroundColor(Color(red: 0.35, green: 0.40, blue: 0.95))
+                                .frame(width: 48, height: 48)
+                                .foregroundColor(Color(red: 88/255, green: 101/255, blue: 242/255)) // Discord purple #5865F2
                         }
                         .padding(.bottom, 40)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, {
+                            // Tab bar height (60) + safe area + extra spacing
+                            let tabBarHeight: CGFloat = 60
+                            let safeAreaBottom = geometry.safeAreaInsets.bottom
+                            let extraSpacing: CGFloat = 40
+                            return tabBarHeight + safeAreaBottom + extraSpacing
+                        }())
                     }
-                    .padding(.horizontal, 20)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .navigationBarHidden(true)
             .onAppear {

@@ -19,6 +19,8 @@ struct ContentView: View {
     @State private var selectedTab = 0
     @State private var isSettingsMenuVisible = false
     @State private var shouldHideTabBar = false
+    @State private var needsUsername = false
+    @State private var userProfile: UserProfile?
     
     init() {
         // Customize TabBar appearance (fallback for default TabView if needed)
@@ -53,6 +55,13 @@ struct ContentView: View {
                         await checkSession()
                     }
                 }
+            } else if isAuthenticated && needsUsername {
+                // Show username setup screen if username is missing
+                UsernameSetupView(isPresented: $needsUsername, onSuccess: {
+                    Task {
+                        await checkUsernameStatus()
+                    }
+                })
             } else if isAuthenticated {
                 ZStack(alignment: .bottom) {
                     // Main Content
@@ -113,11 +122,23 @@ struct ContentView: View {
                                 }
                             
                             // Settings Menu Panel
-                            SettingsMenu(onClose: {
-                                withAnimation(.easeIn(duration: 0.25)) {
-                                    isSettingsMenuVisible = false
+                            SettingsMenu(
+                                onClose: {
+                                    withAnimation(.easeIn(duration: 0.25)) {
+                                        isSettingsMenuVisible = false
+                                    }
+                                },
+                                onAccountDeleted: {
+                                    // Close settings menu
+                                    withAnimation(.easeIn(duration: 0.25)) {
+                                        isSettingsMenuVisible = false
+                                    }
+                                    // Re-check session to redirect to sign-in
+                                    Task {
+                                        await checkSession()
+                                    }
                                 }
-                            })
+                            )
                             .frame(width: UIScreen.main.bounds.width * 0.9)
                             .background(Color(red: 26/255, green: 26/255, blue: 26/255))
                             .cornerRadius(24, corners: [.topLeft, .bottomLeft])
@@ -141,6 +162,12 @@ struct ContentView: View {
             // Identify user with Superwall for webhook mapping
             let userId = session.user.id.uuidString
             SuperwallManager.shared.identifyUser(supabaseUserId: userId)
+            
+            // Verify profile exists and create if missing (fallback for trigger failures)
+            await ensureProfileExists(userId: userId)
+            
+            // Check username status
+            await checkUsernameStatus()
             
             // Register device for App Attestation ONLY if no key exists (happy path - 99% of the time)
             // Error handling in signRequest() will catch edge cases (iCloud restore, server revocation)
@@ -193,6 +220,46 @@ struct ContentView: View {
             isAuthenticated = false
         }
         isLoading = false
+    }
+    
+    /// Ensures profile exists, creating it if missing (fallback for database trigger failures)
+    private func ensureProfileExists(userId: String) async {
+        do {
+            // Try to fetch profile - ProfileService will handle creation if missing
+            let _ = try await ProfileService.shared.fetchUserProfile(userId: userId)
+        } catch {
+            // ProfileService.fetchUserProfile already handles creation, but log if it fails
+            print("❌ [ContentView] Failed to ensure profile exists: \(error)")
+        }
+    }
+    
+    /// Checks if username is valid and sets needsUsername flag
+    private func checkUsernameStatus() async {
+        do {
+            guard let session = try? await SupabaseManager.client.auth.session else { return }
+            let userId = session.user.id.uuidString
+            
+            let profile = try await ProfileService.shared.fetchUserProfile(userId: userId)
+            await MainActor.run {
+                userProfile = profile
+                // Check if username is valid (3-30 chars, letters, numbers, underscores only)
+                if let username = profile.username, !username.isEmpty {
+                    let pattern = "^[a-zA-Z0-9_]{3,30}$"
+                    let regex = try? NSRegularExpression(pattern: pattern)
+                    let range = NSRange(location: 0, length: username.utf16.count)
+                    let isValid = regex?.firstMatch(in: username, options: [], range: range) != nil
+                    needsUsername = !isValid
+                } else {
+                    needsUsername = true
+                }
+            }
+        } catch {
+            print("⚠️ [ContentView] Error checking username status: \(error)")
+            // If we can't check, assume username is needed
+            await MainActor.run {
+                needsUsername = true
+            }
+        }
     }
 }
 

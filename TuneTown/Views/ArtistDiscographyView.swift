@@ -53,6 +53,7 @@ struct ArtistDiscographyView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarHidden(isFromCollectPage) // Hide nav bar when from collect page
+        .navigationBarBackButtonHidden(!isFromCollectPage) // Hide default back button when showing custom one
         .toolbar {
             if !isFromCollectPage {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -78,10 +79,11 @@ struct ArtistDiscographyView: View {
                 tabBarHideTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
                     hideTabBar?(true)
                 }
+                
             }
         }
         .onDisappear {
-            // Stop the timer and restore tab bar when leaving
+                // Stop the timer and restore tab bar when leaving
             if isFromCollectPage {
                 tabBarHideTimer?.invalidate()
                 tabBarHideTimer = nil
@@ -89,72 +91,45 @@ struct ArtistDiscographyView: View {
             }
         }
         .overlay(
-            // Bottom button - different for collect page vs normal
-            VStack {
-                Spacer()
+            // Bottom button - only for collect page
+            Group {
                 if isFromCollectPage {
-                    // Home button for collect page
-                    Button(action: {
-                        // Restore tab bar first
-                        hideTabBar?(false)
-                        // Navigate back to home by dismissing both views
-                        // First dismiss: ArtistDiscographyView -> CrateDetailsView
-                        dismiss()
-                        
-                        // Then notify CrateDetailsView to hide and dismiss itself
-                        // This will take us back to HomeView
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                            NotificationCenter.default.post(name: NSNotification.Name("HideCrateDetailsView"), object: nil)
-                        }
-                    }) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "house.fill")
-                                .font(.system(size: 18, weight: .semibold))
-                            Text("Home")
-                                .font(.system(size: 18, weight: .semibold))
-                        }
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(
-                            LinearGradient(
-                                colors: [Color(hex: "#7F6CFF")!, Color(hex: "#9B59B6")!, Color(hex: "#E74C3C")!],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .cornerRadius(30)
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 40)
-                } else {
-                    // Floating back button for normal navigation
-                    HStack {
+                    VStack {
                         Spacer()
+                        // Home button for collect page
                         Button(action: {
+                            // Restore tab bar first
+                            hideTabBar?(false)
+                            // Navigate back to home by dismissing both views
+                            // First dismiss: ArtistDiscographyView -> CrateDetailsView
                             dismiss()
+                            
+                            // Then notify CrateDetailsView to hide and dismiss itself
+                            // This will take us back to HomeView
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                NotificationCenter.default.post(name: NSNotification.Name("HideCrateDetailsView"), object: nil)
+                            }
                         }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "arrow.backward")
-                                    .font(.system(size: 16, weight: .semibold))
-                                Text("Back")
-                                    .font(.system(size: 16, weight: .semibold))
+                            HStack(spacing: 8) {
+                                Image(systemName: "house.fill")
+                                    .font(.system(size: 18, weight: .semibold))
+                                Text("Home")
+                                    .font(.system(size: 18, weight: .semibold))
                             }
                             .foregroundColor(.white)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
                             .background(
-                                RoundedRectangle(cornerRadius: 28)
-                                    .fill(Color.white.opacity(0.1))
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 28)
-                                            .stroke(Color.white.opacity(0.2), lineWidth: 1)
-                                    )
+                                LinearGradient(
+                                    colors: [Color(hex: "#7F6CFF")!, Color(hex: "#9B59B6")!, Color(hex: "#E74C3C")!],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
                             )
-                            .shadow(color: .black.opacity(0.2), radius: 12, x: 0, y: 4)
+                            .cornerRadius(30)
                         }
-                        .padding(.trailing, 24)
-                        .padding(.bottom, 24)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 40)
                     }
                 }
             }

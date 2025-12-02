@@ -229,7 +229,7 @@ struct NetWorthLeaderboardRow: View {
         HStack(spacing: 12) {
             // Rank
             Text("#\(entry.rank)")
-                .font(.system(size: 18, weight: .bold))
+                .font(.monumentExtended(size: 18))
                 .foregroundColor(rankColor(entry.rank))
                 .frame(width: 50, alignment: .leading)
             
@@ -251,25 +251,33 @@ struct NetWorthLeaderboardRow: View {
                     .frame(width: 44, height: 44)
                     .overlay(
                         Text(String(entry.username.prefix(1)).uppercased())
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.monumentExtended(size: 18))
                             .foregroundColor(.white)
                     )
             }
             
             // Username
             Text(entry.username)
-                .font(.system(size: 16, weight: .medium))
+                .font(.monumentExtended(size: 16))
                 .foregroundColor(.white)
                 .lineLimit(1)
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             
             // Net Worth (Card Value + Coins)
             HStack(spacing: 4) {
-                Image(systemName: "dollarsign.circle.fill")
-                    .font(.system(size: 16))
-                    .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                } placeholder: {
+                    Image(systemName: "dollarsign.circle.fill")
+                        .resizable()
+                        .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                }
+                .frame(width: 16, height: 16)
+                
                 Text(formatValue(entry.netWorth))
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.monumentExtended(size: 18))
                     .foregroundColor(.white)
             }
             .frame(width: 100, alignment: .trailing)

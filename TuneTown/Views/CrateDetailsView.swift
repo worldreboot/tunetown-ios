@@ -3,6 +3,7 @@ import Supabase
 import Combine
 import QuartzCore
 import SuperwallKit
+import AVFoundation
 
 // MARK: - Image Prefetcher
 
@@ -1222,6 +1223,7 @@ struct ResultView: View {
     let onDismiss: () -> Void
     let parentDismiss: () -> Void
     @State private var scale: CGFloat = 0.5
+    @State private var audioPlayer: AVPlayer? // Audio player for background preview playback
     
     var body: some View {
         VStack {
@@ -1240,6 +1242,17 @@ struct ResultView: View {
                     withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) {
                         scale = 1.0
                     }
+                    
+                    // Start playing preview audio in background
+                    if let trackId = viewModel.collectedTrackId {
+                        Task {
+                            await loadAndPlayPreview(trackId: trackId)
+                        }
+                    }
+                }
+                .onDisappear {
+                    // Stop audio playback when leaving the collect page
+                    stopAudio()
                 }
             }
             
@@ -1292,6 +1305,65 @@ struct ResultView: View {
                 .padding(20)
             }
         }
+    }
+    
+    // MARK: - Audio Playback
+    private func loadAndPlayPreview(trackId: String) async {
+        print("🎵 [ResultView] Loading preview for trackId: \(trackId)")
+        do {
+            let previewUrl = try await RhythmGameService.shared.fetchDeezerPreviewUrl(trackId: trackId)
+            await MainActor.run {
+                if let url = URL(string: previewUrl) {
+                    print("✅ [ResultView] Preview URL loaded, setting up audio: \(previewUrl)")
+                    setupAudio(url: url)
+                    startAudio()
+                } else {
+                    print("❌ [ResultView] Invalid preview URL format: \(previewUrl)")
+                }
+            }
+        } catch {
+            print("❌ [ResultView] Failed to load preview URL: \(error)")
+            // Don't show error to user - background audio is optional
+        }
+    }
+    
+    private func setupAudio(url: URL) {
+        print("🎵 [ResultView] Setting up audio playback from URL: \(url)")
+        
+        // Clean up previous player if any
+        audioPlayer?.pause()
+        audioPlayer = nil
+        
+        // Create new player
+        let player = AVPlayer(url: url)
+        player.volume = 1.0
+        
+        // Configure audio session for playback
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            print("❌ [ResultView] Failed to configure audio session: \(error)")
+        }
+        
+        audioPlayer = player
+        print("✅ [ResultView] Audio player created")
+    }
+    
+    private func startAudio() {
+        guard let player = audioPlayer else {
+            print("⚠️ [ResultView] Cannot start audio - player is nil")
+            return
+        }
+        print("🎵 [ResultView] Starting audio playback")
+        player.seek(to: .zero) // Reset to beginning
+        player.play()
+    }
+    
+    private func stopAudio() {
+        audioPlayer?.pause()
+        audioPlayer = nil
+        print("🛑 [ResultView] Audio playback stopped")
     }
 }
 

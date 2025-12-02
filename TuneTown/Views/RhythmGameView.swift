@@ -19,9 +19,9 @@ struct RhythmGameView: View {
     
     // Coin reward popup
     @State private var showCoinReward = false
-    @State private var coinsAwarded: Int = 0
-    @State private var previousBalance: Double = 0
-    @State private var newBalance: Double = 0
+    @State private var coinsAwarded: Double = 0.0
+    @State private var previousBalance: Double = 0.0
+    @State private var newBalance: Double = 0.0
     
     // Audio playback
     @State private var audioPlayer: AVPlayer?
@@ -739,7 +739,7 @@ struct RhythmGameView: View {
                 await MainActor.run {
                     coinsAwarded = response.coinsAwarded
                     newBalance = balance
-                    previousBalance = balance - Double(response.coinsAwarded)
+                    previousBalance = balance - response.coinsAwarded
                     showCoinReward = true
                 }
             }

@@ -5,25 +5,13 @@ import CryptoKit
 
 struct SplashScreen: View {
     @Binding var isAuthenticated: Bool
-    @State private var activeSlide = 0
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var currentNonce: String?
-    
-    struct ScreenData: Identifiable {
-        let id = UUID()
-        let title: String
-        let subtitle: String
-        let imageName: String
-        let isInteractive: Bool
-    }
-    
-    let screens: [ScreenData] = [
-        ScreenData(title: "Welcome to Tune64", subtitle: "Collect, Trade, and Battle with your favorite music.", imageName: "music.note.list", isInteractive: false),
-        ScreenData(title: "Collect Drops", subtitle: "Open crates to find rare songs and build your collection.", imageName: "cube.box.fill", isInteractive: false),
-        ScreenData(title: "Trade with Friends", subtitle: "Complete your collection by trading duplicates with others.", imageName: "arrow.triangle.2.circlepath", isInteractive: false),
-        ScreenData(title: "Interactive", subtitle: "Falling cards animation placeholder", imageName: "sparkles", isInteractive: true)
-    ]
+    @State private var featuredCards: [UserCard] = []
+    @State private var isLoadingCards = true
+    @State private var scrollOffset: CGFloat = 0
+    @State private var carouselTimer: Timer?
     
     var body: some View {
         ZStack {
@@ -33,10 +21,17 @@ struct SplashScreen: View {
             VStack {
                 // Header
                 HStack {
-                    Image(systemName: "circle.circle")
-                        .resizable()
-                        .frame(width: 40, height: 40)
-                        .foregroundColor(.white)
+                    AsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    } placeholder: {
+                        Image(systemName: "music.note.circle.fill")
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .foregroundColor(.white)
+                    }
+                    .frame(width: 40, height: 40)
                     
                     Text("tune64")
                         .font(.monumentExtended(size: 32))
@@ -46,55 +41,77 @@ struct SplashScreen: View {
                 }
                 .padding(.top, 60)
                 
-                // Carousel
-                TabView(selection: $activeSlide) {
-                    ForEach(0..<screens.count, id: \.self) { index in
-                        VStack {
-                            if screens[index].isInteractive {
-                                ZStack {
-                                    Color.black
-                                    Text("Interactive Animation Placeholder")
-                                        .foregroundColor(.gray)
-                                    Image(systemName: screens[index].imageName)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(width: 200, height: 200)
-                                        .foregroundColor(.purple.opacity(0.5))
+                // Card Carousel - Animated Horizontal Scroll
+                if isLoadingCards || featuredCards.isEmpty {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        .frame(height: 400)
+                } else {
+                    let cardWidth = min(UIScreen.main.bounds.width * 0.35, 140)
+                    let cardHeight = min(UIScreen.main.bounds.width * 0.35 * 1.6, 224)
+                    let spacing: CGFloat = 16
+                    let itemWidth = cardWidth + spacing
+                    let totalWidth = itemWidth * CGFloat(featuredCards.count)
+                    // Add extra height for epic card aura (aura extends ~20px above and below)
+                    let auraPadding: CGFloat = 40
+                    let carouselHeight: CGFloat = 300 + auraPadding
+                    
+                    ZStack(alignment: .top) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: spacing) {
+                                // Duplicate cards multiple times for seamless loop
+                                ForEach(featuredCards + featuredCards + featuredCards) { card in
+                                    CardView(
+                                        card: card,
+                                        cardWidth: cardWidth,
+                                        cardHeight: cardHeight,
+                                        onPress: {},
+                                        enableScrollAnimation: true,
+                                        enable3DGestures: false
+                                    )
                                 }
-                                .frame(height: 300)
-                            } else {
-                                Image(systemName: screens[index].imageName)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fit)
-                                    .frame(width: 200, height: 200)
-                                    .foregroundColor(.white)
-                                    .padding(.bottom, 40)
                             }
-                            
-                            VStack(spacing: 16) {
-                                Text(screens[index].title)
-                                    .font(.system(size: 32, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .multilineTextAlignment(.center)
-                                
-                                Text(screens[index].subtitle)
-                                    .font(.system(size: 18))
-                                    .foregroundColor(.white.opacity(0.9))
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 32)
-                            }
-                            .padding(.vertical, 20)
+                            .offset(x: scrollOffset)
+                            .padding(.vertical, auraPadding / 2) // Add vertical padding for aura
                         }
-                        .tag(index)
+                        .disabled(true) // Disable user interaction
+                        .frame(height: carouselHeight)
+                        
+                        // Overlaid text on top of carousel - split into 3 lines
+                        VStack(spacing: 6) {
+                            Text("Collect")
+                                .font(.system(size: 32, weight: .semibold))
+                                .foregroundColor(.white)
+                                .multilineTextAlignment(.center)
+                            Text("& trade")
+                                .font(.system(size: 32, weight: .semibold))
+                                .foregroundColor(.white)
+                                .multilineTextAlignment(.center)
+                            Text("your songs.")
+                                .font(.system(size: 32, weight: .semibold))
+                                .foregroundColor(.white)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 20)
+                    }
+                    .frame(height: carouselHeight)
+                    .onAppear {
+                        // Start from the middle set
+                        scrollOffset = -totalWidth
+                        startCarouselAnimation(totalWidth: totalWidth)
+                    }
+                    .onDisappear {
+                        stopCarouselAnimation()
                     }
                 }
-                .tabViewStyle(PageTabViewStyle(indexDisplayMode: .automatic))
                 
                 // Auth Buttons
                 VStack(spacing: 16) {
                     // Apple Sign In
                     SignInWithAppleButton(.signIn) { request in
-                        let nonce = SupabaseManager.client.auth.randomNonce()
+                        // Generate nonce synchronously (not using actor-isolated method)
+                        let nonce = generateRandomNonce()
                         currentNonce = nonce
                         request.requestedScopes = [.fullName, .email]
                         request.nonce = sha256(nonce)
@@ -132,7 +149,193 @@ struct SplashScreen: View {
                 }
             }
         }
+        .onAppear {
+            Task {
+                await fetchFeaturedCards()
+            }
+        }
     }
+    
+    private func fetchFeaturedCards() async {
+        isLoadingCards = true
+        do {
+            // Fetch featured cards from spotify_artist_tracks
+            // Join with spotify_artists to get artist name
+            struct SpotifyTrackResponse: Codable {
+                let trackId: String
+                let title: String
+                let coverUrl: String?
+                let rarity: String?
+                let backgroundColor: String?
+                let borderColor: String?
+                let albumSpotifyId: String?
+                let rarityScore: Double?
+                let artist: SpotifyArtistInfo?
+                
+                enum CodingKeys: String, CodingKey {
+                    case trackId = "track_id"
+                    case title
+                    case coverUrl = "cover_url"
+                    case rarity
+                    case backgroundColor = "background_color"
+                    case borderColor = "border_color"
+                    case albumSpotifyId = "album_spotify_id"
+                    case rarityScore = "rarity_score"
+                    case artist = "spotify_artists"
+                }
+            }
+            
+            struct SpotifyArtistInfo: Codable {
+                let name: String
+            }
+            
+            // Fetch a mix of all rarities
+            // Get some from each rarity tier
+            // Note: Database stores "legendary" for epic cards, not "epic"
+            let rarityTiers = ["legendary", "rare", "uncommon", "common"]
+            var allCards: [UserCard] = []
+            
+            for rarity in rarityTiers {
+                let response: [SpotifyTrackResponse] = try await SupabaseManager.client
+                    .from("spotify_artist_tracks")
+                    .select("""
+                        track_id,
+                        title,
+                        cover_url,
+                        rarity,
+                        background_color,
+                        border_color,
+                        album_spotify_id,
+                        rarity_score,
+                        spotify_artists (
+                            name
+                        )
+                    """)
+                    .eq("rarity", value: rarity)
+                    .order("rarity_score", ascending: false)
+                    .limit(5) // Get 5 from each rarity
+                    .execute()
+                    .value
+                
+                let cards = response.compactMap { track -> UserCard? in
+                    // Convert track_id (String) to Int by hashing
+                    let trackIdHash = abs(track.trackId.hashValue)
+                    
+                    // Get artist name from join or use fallback
+                    let artistName = track.artist?.name ?? "Unknown Artist"
+                    
+                    // Skip if no cover URL
+                    guard let coverUrl = track.coverUrl, !coverUrl.isEmpty else { return nil }
+                    
+                    // Create palette from colors
+                    let palettes: AlbumArtPalettes?
+                    if let bgColor = track.backgroundColor, let borderCol = track.borderColor {
+                        palettes = AlbumArtPalettes(
+                            backgroundColor: bgColor,
+                            borderColor: borderCol
+                        )
+                    } else {
+                        palettes = nil
+                    }
+                    
+                    return UserCard(
+                        id: trackIdHash,
+                        imageUrl: coverUrl,
+                        trackName: track.title,
+                        artistName: artistName,
+                        rarityTier: normalizeRarity(track.rarity),
+                        craftNumber: nil, // Not available in spotify_artist_tracks
+                        paletteAlbumSpotifyId: track.albumSpotifyId,
+                        albumArtPalettes: palettes,
+                        droppedAt: nil // Not available in spotify_artist_tracks
+                    )
+                }
+                
+                allCards.append(contentsOf: cards)
+            }
+            
+            // Arrange cards so the 5th card is epic
+            var arrangedCards: [UserCard] = []
+            var epicCards: [UserCard] = []
+            var otherCards: [UserCard] = []
+            
+            // Separate epic cards from others
+            for card in allCards {
+                if normalizeRarity(card.rarityTier) == "epic" {
+                    epicCards.append(card)
+                } else {
+                    otherCards.append(card)
+                }
+            }
+            
+            // Shuffle non-epic cards
+            otherCards.shuffle()
+            
+            // Ensure we have at least one epic card
+            guard let epicCard = epicCards.first else {
+                // If no epic cards, just use shuffled cards
+                await MainActor.run {
+                    featuredCards = Array(allCards.shuffled().prefix(20))
+                    isLoadingCards = false
+                }
+                return
+            }
+            
+            // Build the arrangement: first 4 cards, then epic at position 5, then rest
+            arrangedCards.append(contentsOf: Array(otherCards.prefix(4)))
+            arrangedCards.append(epicCard) // 5th card is epic
+            arrangedCards.append(contentsOf: Array(otherCards.dropFirst(4)))
+            
+            // If we have more cards, add them (shuffled)
+            if arrangedCards.count < 20 {
+                let remaining = allCards.filter { card in
+                    !arrangedCards.contains { $0.id == card.id }
+                }
+                arrangedCards.append(contentsOf: Array(remaining.shuffled().prefix(20 - arrangedCards.count)))
+            }
+            
+            await MainActor.run {
+                // Take up to 20 cards with epic at position 5
+                featuredCards = Array(arrangedCards.prefix(20))
+                isLoadingCards = false
+            }
+        } catch {
+            print("Error fetching featured cards: \(error)")
+            await MainActor.run {
+                isLoadingCards = false
+                // Continue with empty cards - will show fallback UI
+            }
+        }
+    }
+    
+    private func startCarouselAnimation(totalWidth: CGFloat) {
+        stopCarouselAnimation()
+        
+        guard totalWidth > 0 else { return }
+        
+        let scrollDuration: TimeInterval = 30.0 // 30 seconds to scroll through one set of cards
+        let framesPerSecond: Double = 60.0
+        let frameInterval = 1.0 / framesPerSecond
+        let scrollSpeed = totalWidth / scrollDuration / framesPerSecond // pixels per frame
+        
+        // Start from the middle set (second set of duplicated cards)
+        scrollOffset = -totalWidth
+        
+        carouselTimer = Timer.scheduledTimer(withTimeInterval: frameInterval, repeats: true) { [self] timer in
+            scrollOffset -= scrollSpeed
+            
+            // Reset to middle set when we've scrolled through one full set
+            if scrollOffset <= -totalWidth * 2 {
+                scrollOffset = -totalWidth
+            }
+        }
+    }
+    
+    private func stopCarouselAnimation() {
+        carouselTimer?.invalidate()
+        carouselTimer = nil
+    }
+    
     
     func handleAppleSignInResult(_ result: Result<ASAuthorization, Error>) {
         switch result {
@@ -197,17 +400,16 @@ struct SplashScreen: View {
         let hashedData = SHA256.hash(data: inputData)
         return hashedData.compactMap { String(format: "%02x", $0) }.joined()
     }
-}
-
-// Extension for nonce generation (helper)
-extension AuthClient {
-    func randomNonce() -> String {
-        // Simple random string for example; use proper crypto in production
+    
+    private func generateRandomNonce() -> String {
+        // Generate random nonce synchronously (not actor-isolated)
         let length = 32
         let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
         return String((0..<length).map { _ in letters.randomElement()! })
     }
 }
+
+
 
 #Preview {
     SplashScreen(isAuthenticated: .constant(false))

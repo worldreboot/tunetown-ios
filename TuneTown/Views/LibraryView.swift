@@ -4,7 +4,6 @@ import Supabase
 enum LibraryTab: String, CaseIterable {
     case all = "All"
     case artists = "Artists"
-    case rarities = "Rarities"
 }
 
 struct LibraryView: View {
@@ -18,8 +17,10 @@ struct LibraryView: View {
     @State private var debouncedSearchQuery = ""
     @State private var isSearchActive = false
     @State private var sortByRarity = false
-    @State private var firstTradeUserCards: [UserCard] = []
-    @State private var isLoadingTradeUserCards = false
+    @State private var isLoadingMore = false
+    @State private var hasMore = true
+    @State private var currentOffset = 0
+    private let pageSize = 50
     
     // Grid layout constants
     private let numColumns = 2
@@ -79,30 +80,6 @@ struct LibraryView: View {
         return filtered
     }
     
-    // Cards grouped by rarity
-    private var cardsByRarity: [String: [UserCard]] {
-        var grouped: [String: [UserCard]] = [:]
-        let rarityOrder = ["epic", "rare", "uncommon", "common"]
-        
-        userCards.forEach { card in
-            let rarity = normalizeRarity(card.rarityTier)
-            if grouped[rarity] == nil {
-                grouped[rarity] = []
-            }
-            grouped[rarity]?.append(card)
-        }
-        
-        // Sort groups by rarity order
-        var sorted: [String: [UserCard]] = [:]
-        rarityOrder.forEach { rarity in
-            if let cards = grouped[rarity] {
-                sorted[rarity] = cards
-            }
-        }
-        
-        return sorted
-    }
-    
     var body: some View {
         NavigationView {
             ZStack {
@@ -151,6 +128,34 @@ struct LibraryView: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, 20)
                     
+                    // Search Bar
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundColor(.gray)
+                        TextField(
+                            activeTab == .all ? "Search songs or artists..." : "Search artists...",
+                            text: $searchQuery
+                        )
+                        .foregroundColor(.white)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                        
+                        if !searchQuery.isEmpty {
+                            Button(action: {
+                                searchQuery = ""
+                            }) {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.gray)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Color.white.opacity(0.1))
+                    .cornerRadius(12)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 16)
+                    
                     // Content
                     if isLoading {
                         Spacer()
@@ -164,8 +169,6 @@ struct LibraryView: View {
                                 allCardsView
                             case .artists:
                                 artistsView
-                            case .rarities:
-                                raritiesView
                             }
                         }
                     }
@@ -237,6 +240,26 @@ struct LibraryView: View {
                             .padding(wrapperMargin)
                             .padding(isEpic ? 5 : 0) // Minimal padding for epic cards to allow aura expansion
                             .zIndex(isEpic ? 100 : 1) // Forces Epic cards to float above others
+                            .onAppear {
+                                // Load more when approaching the end (only if not searching)
+                                // Check if this card is one of the last 5 in the unfiltered userCards array
+                                if debouncedSearchQuery.isEmpty,
+                                   hasMore && !isLoadingMore,
+                                   let cardIndex = userCards.firstIndex(where: { $0.id == card.id }),
+                                   cardIndex >= userCards.count - 5 {
+                                    Task {
+                                        await loadMoreCards()
+                                    }
+                                }
+                            }
+                        }
+                        
+                        // Loading indicator at the bottom
+                        if isLoadingMore {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
+                                .frame(maxWidth: .infinity)
+                                .padding()
                         }
                     }
                     .padding(.horizontal, gridPadding)
@@ -299,70 +322,15 @@ struct LibraryView: View {
         }
     }
     
-    // MARK: - Rarities View
-    private var raritiesView: some View {
-        Group {
-            if isLoadingTradeUserCards {
-                Spacer()
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
-                Spacer()
-            } else if firstTradeUserCards.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 48))
-                        .foregroundColor(.gray)
-                    Text("No cards found from trade listings")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.gray)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: [
-                        GridItem(.flexible(), spacing: wrapperMargin * 2),
-                        GridItem(.flexible(), spacing: wrapperMargin * 2)
-                    ], spacing: wrapperMargin) {
-                        ForEach(firstTradeUserCards) { card in
-                            let isEpic = normalizeRarity(card.rarityTier) == "epic"
-                            ZStack {
-                                NavigationLink(destination: CardDetailsView(cardId: card.id)) {
-                                    CardView(
-                                        card: card,
-                                        cardWidth: cardWidth,
-                                        cardHeight: cardHeight,
-                                        onPress: {}
-                                    )
-                                }
-                            }
-                            .padding(wrapperMargin)
-                            .padding(isEpic ? 5 : 0) // Minimal padding for epic cards to allow aura expansion
-                            .zIndex(isEpic ? 100 : 1) // Forces Epic cards to float above others
-                        }
-                    }
-                    .padding(.horizontal, gridPadding)
-                    .padding(.bottom, 100)
-                }
-                .refreshable {
-                    await refreshData()
-                }
-            }
-        }
-        .onAppear {
-            if firstTradeUserCards.isEmpty {
-                Task {
-                    await fetchFirstTradeUserCards()
-                }
-            }
-        }
-    }
-    
     // MARK: - Data Fetching
     private func fetchData() async {
         await MainActor.run {
             isLoading = true
+            currentOffset = 0
+            hasMore = true
+            userCards = []
         }
-        await fetchCards()
+        await fetchCards(offset: 0, append: false)
         if activeTab == .artists {
             await fetchArtists()
         }
@@ -371,7 +339,7 @@ struct LibraryView: View {
         }
     }
     
-    private func fetchCards() async {
+    private func fetchCards(offset: Int = 0, append: Bool = false) async {
         do {
             guard let user = try? await SupabaseManager.client.auth.session.user else {
                 await MainActor.run {
@@ -401,7 +369,7 @@ struct LibraryView: View {
                 .eq("user_id", value: user.id)
                 .eq("is_opened", value: true)
                 .order("dropped_at", ascending: false)
-                .limit(100)
+                .range(from: offset, to: offset + pageSize - 1)
                 .execute()
                 .value
             
@@ -435,13 +403,36 @@ struct LibraryView: View {
             }
             
             await MainActor.run {
-                self.userCards = cards
+                if append {
+                    self.userCards.append(contentsOf: cards)
+                } else {
+                    self.userCards = cards
+                }
+                
+                // Check if there are more cards to load
+                self.hasMore = cards.count == pageSize
+                self.currentOffset = offset + cards.count
             }
         } catch {
             print("Error fetching cards: \(error)")
             await MainActor.run {
                 self.isLoading = false
+                self.isLoadingMore = false
             }
+        }
+    }
+    
+    private func loadMoreCards() async {
+        guard hasMore && !isLoadingMore && debouncedSearchQuery.isEmpty else { return }
+        
+        await MainActor.run {
+            isLoadingMore = true
+        }
+        
+        await fetchCards(offset: currentOffset, append: true)
+        
+        await MainActor.run {
+            isLoadingMore = false
         }
     }
     
@@ -495,7 +486,11 @@ struct LibraryView: View {
     
     private func refreshData() async {
         isRefreshing = true
-        await fetchCards()
+        await MainActor.run {
+            currentOffset = 0
+            hasMore = true
+        }
+        await fetchCards(offset: 0, append: false)
         if activeTab == .artists {
             await fetchArtists()
         }
@@ -504,111 +499,6 @@ struct LibraryView: View {
     
     private func refreshArtists() async {
         await fetchArtists()
-    }
-    
-    private func fetchFirstTradeUserCards() async {
-        await MainActor.run {
-            isLoadingTradeUserCards = true
-        }
-        
-        do {
-            // Use the same structure as TradeView - reuse existing models
-            struct TradeListingResponse: Codable {
-                let id: String
-                let listerUserId: String
-                let wantsDescription: String?
-                let createdAt: String?
-                let isActive: Bool
-                let updatedAt: String?
-                let profiles: ProfileStub?
-                let tradeListingItems: [ListingItem]
-                
-                enum CodingKeys: String, CodingKey {
-                    case id
-                    case listerUserId = "lister_user_id"
-                    case wantsDescription = "wants_description"
-                    case createdAt = "created_at"
-                    case isActive = "is_active"
-                    case updatedAt = "updated_at"
-                    case profiles
-                    case tradeListingItems = "trade_listing_items"
-                }
-            }
-            
-            // Fetch the first active trade listing (most recent) - matching TradeView structure exactly
-            let response: [TradeListingResponse] = try await SupabaseManager.client
-                .from("trade_listings")
-                .select("""
-                    id, lister_user_id, wants_description, created_at, is_active, updated_at,
-                    profiles!inner (
-                        username, avatar_url, full_name
-                    ),
-                    trade_listing_items!inner (
-                        id, user_drop_id, user_inventory_id,
-                        drop:user_drops!left (
-                            id, track_name, artist_name, image_url, rarity_tier, palette_album_spotify_id, craft_number,
-                            album_art_palettes:palette_album_spotify_id (
-                                background_color, border_color
-                            )
-                        )
-                    )
-                """)
-                .eq("is_active", value: true)
-                .order("created_at", ascending: false)
-                .limit(1)
-                .execute()
-                .value
-            
-            // Filter to only listings that have drops (like TradeView does)
-            let validListings = response.filter { listing in
-                listing.tradeListingItems.contains { item in
-                    item.drop != nil
-                }
-            }
-            
-            guard let firstListing = validListings.first else {
-                print("No valid listings with drops found")
-                await MainActor.run {
-                    isLoadingTradeUserCards = false
-                }
-                return
-            }
-            
-            print("Found listing with \(firstListing.tradeListingItems.count) items")
-            
-            // Extract cards (drops) from the first listing - these are what the user is offering in their trade
-            var cards: [UserCard] = []
-            for item in firstListing.tradeListingItems {
-                if let drop = item.drop {
-                    cards.append(UserCard(
-                        id: drop.id,
-                        imageUrl: drop.imageUrl ?? "",
-                        trackName: drop.trackName ?? "Unknown Track",
-                        artistName: drop.artistName ?? "Unknown Artist",
-                        rarityTier: normalizeRarity(drop.rarityTier ?? "common"),
-                        craftNumber: drop.craftNumber,
-                        paletteAlbumSpotifyId: nil, // DropDetails doesn't have this field
-                        albumArtPalettes: drop.albumArtPalettes,
-                        droppedAt: nil
-                    ))
-                }
-            }
-            
-            print("Extracted \(cards.count) cards from listing")
-            
-            await MainActor.run {
-                self.firstTradeUserCards = cards
-                self.isLoadingTradeUserCards = false
-            }
-        } catch {
-            print("Error fetching cards from trade listings: \(error)")
-            if let error = error as? DecodingError {
-                print("Decoding error details: \(error)")
-            }
-            await MainActor.run {
-                isLoadingTradeUserCards = false
-            }
-        }
     }
     
     // Helper function to calculate level from XP
@@ -773,59 +663,6 @@ struct ArtistCardView: View {
                     .multilineTextAlignment(.center)
                     .frame(width: cardWidth)
                     .padding(.top, 8)
-        }
-    }
-}
-
-// MARK: - Rarity Section View
-struct RaritySectionView: View {
-    let rarity: String
-    let cards: [UserCard]
-    let cardWidth: CGFloat
-    let cardHeight: CGFloat
-    
-    private var rarityColor: Color {
-        let hex = RarityColors.color(for: rarity)
-        return Color(hex: hex) ?? .gray
-    }
-    
-    private var rarityDisplayName: String {
-        rarity.capitalized
-    }
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            // Section Header
-            HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(rarityColor)
-                    .frame(width: 4, height: 20)
-                
-                Text(rarityDisplayName)
-                    .font(.monumentExtended(size: 20))
-                    .fontWeight(.semibold)
-                    .foregroundColor(.white)
-                
-                Spacer()
-            }
-            .padding(.horizontal, 4)
-            
-            // Cards Grid
-            LazyVGrid(columns: [
-                GridItem(.flexible(), spacing: 4),
-                GridItem(.flexible(), spacing: 4)
-            ], spacing: 4) {
-                ForEach(cards.prefix(2)) { card in
-                    NavigationLink(destination: CardDetailsView(cardId: card.id)) {
-                        CardView(
-                            card: card,
-                            cardWidth: cardWidth,
-                            cardHeight: cardHeight,
-                            onPress: {}
-                        )
-                    }
-                }
-            }
         }
     }
 }

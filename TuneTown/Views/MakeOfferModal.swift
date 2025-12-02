@@ -7,7 +7,7 @@ struct MakeOfferModal: View {
     @Binding var offerCurrency: String
     @Binding var offerMessage: String
     @Binding var selectedListingItemIds: [Int]
-    @Binding var userCurrencyBalance: Int
+    @Binding var userCurrencyBalance: Double
     @Binding var isSubmittingOffer: Bool
     let onOpenInventorySelector: () -> Void
     let onSubmitOffer: () async -> Void
@@ -24,7 +24,7 @@ struct MakeOfferModal: View {
         offerCurrency: Binding<String>,
         offerMessage: Binding<String>,
         selectedListingItemIds: Binding<[Int]>,
-        userCurrencyBalance: Binding<Int>,
+        userCurrencyBalance: Binding<Double>,
         isSubmittingOffer: Binding<Bool>,
         onOpenInventorySelector: @escaping () -> Void,
         onSubmitOffer: @escaping () async -> Void,
@@ -46,15 +46,29 @@ struct MakeOfferModal: View {
         self.selectedCardHeight = selectedCardWidth * 1.5
     }
     
-    var body: some View {
-        NavigationView {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                
-                ScrollView {
-                    VStack(spacing: 16) {
-                        // They're Trading Section
-                        VStack(alignment: .leading, spacing: 12) {
+    private func validateCurrencyInput(_ newValue: String) -> String {
+        // Strip non-numeric characters except decimal point
+        let numericValue = newValue.filter { $0.isNumber || $0 == "." }
+        
+        // Validate the amount
+        guard !numericValue.isEmpty else {
+            return ""
+        }
+        
+        if let amount = Double(numericValue) {
+            if amount <= userCurrencyBalance {
+                return numericValue
+            } else {
+                return String(format: "%.2f", userCurrencyBalance)
+            }
+        } else {
+            return String(format: "%.2f", userCurrencyBalance)
+        }
+    }
+    
+    @ViewBuilder
+    private var theyreTradingSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
                             Text("They're Trading")
                                 .font(.monumentExtended(size: 20))
                                 .foregroundColor(.white)
@@ -101,19 +115,23 @@ struct MakeOfferModal: View {
                         .cornerRadius(20)
                         .padding(.horizontal, 20)
                         .padding(.top, 20)
-                        
-                        // Exchange Icon
-                        HStack {
-                            Spacer()
-                            Image(systemName: "arrow.up.arrow.down")
-                                .font(.system(size: 24))
-                                .foregroundColor(.white)
-                            Spacer()
-                        }
-                        .padding(.vertical, 12)
-                        
-                        // Your Offer Section
-                        VStack(alignment: .leading, spacing: 12) {
+    }
+    
+    @ViewBuilder
+    private var exchangeIcon: some View {
+        HStack {
+            Spacer()
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.system(size: 24))
+                .foregroundColor(.white)
+            Spacer()
+        }
+        .padding(.vertical, 12)
+    }
+    
+    @ViewBuilder
+    private var yourOfferSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
                             Text("Your Offer")
                                 .font(.monumentExtended(size: 20))
                                 .foregroundColor(.white)
@@ -144,24 +162,23 @@ struct MakeOfferModal: View {
                                     .tracking(1)
                                 
                                 HStack(spacing: 12) {
-                                    Image(systemName: "dollarsign.circle.fill")
-                                        .font(.system(size: 32))
-                                        .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                                    AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                                        image
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fit)
+                                    } placeholder: {
+                                        Image(systemName: "dollarsign.circle.fill")
+                                            .resizable()
+                                            .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                                    }
+                                    .frame(width: 32, height: 32)
                                     
                                     TextField("0", text: $offerCurrency)
                                         .font(.monumentExtended(size: 16))
                                         .foregroundColor(.white)
-                                        .keyboardType(.numberPad)
+                                        .keyboardType(.decimalPad)
                                         .onChange(of: offerCurrency) { newValue in
-                                            // Strip non-numeric characters
-                                            let numericValue = newValue.filter { $0.isNumber }
-                                            if let amount = Int(numericValue), amount <= userCurrencyBalance {
-                                                offerCurrency = numericValue
-                                            } else if !numericValue.isEmpty {
-                                                offerCurrency = String(userCurrencyBalance)
-                                            } else {
-                                                offerCurrency = numericValue
-                                            }
+                                            offerCurrency = validateCurrencyInput(newValue)
                                         }
                                 }
                                 .padding(.horizontal, 16)
@@ -178,9 +195,16 @@ struct MakeOfferModal: View {
                                         .font(.system(size: 13))
                                         .foregroundColor(.white)
                                     
-                                    Image(systemName: "dollarsign.circle.fill")
-                                        .font(.system(size: 16))
-                                        .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                                    AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                                        image
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fit)
+                                    } placeholder: {
+                                        Image(systemName: "dollarsign.circle.fill")
+                                            .resizable()
+                                            .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                                    }
+                                    .frame(width: 16, height: 16)
                                     
                                     Text(formatCurrency(userCurrencyBalance))
                                         .font(.system(size: 13))
@@ -217,6 +241,18 @@ struct MakeOfferModal: View {
                         .cornerRadius(20)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 40)
+    }
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                
+                ScrollView {
+                    VStack(spacing: 16) {
+                        theyreTradingSection
+                        exchangeIcon
+                        yourOfferSection
                     }
                 }
             }
@@ -224,18 +260,28 @@ struct MakeOfferModal: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button(action: {
-                        isPresented = false
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            isPresented = false
+                        }
                     }) {
                         Image(systemName: "xmark")
                             .foregroundColor(.white)
                             .font(.system(size: 22))
                     }
+                    .buttonStyle(PlainButtonStyle())
+                    .transaction { $0.animation = nil }
                 }
                 
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: {
-                        Task {
-                            await onSubmitOffer()
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            Task {
+                                await onSubmitOffer()
+                            }
                         }
                     }) {
                         ZStack {
@@ -258,8 +304,12 @@ struct MakeOfferModal: View {
                                 .foregroundColor(.white)
                         }
                     }
+                    .buttonStyle(PlainButtonStyle())
                     .disabled(isSubmittingOffer || offerSelectedInventory.isEmpty)
                     .opacity((isSubmittingOffer || offerSelectedInventory.isEmpty) ? 0.3 : 1.0)
+                    .animation(nil, value: isSubmittingOffer)
+                    .animation(nil, value: offerSelectedInventory.isEmpty)
+                    .transaction { $0.animation = nil }
                 }
             }
         }
@@ -303,7 +353,6 @@ struct MakeOfferModal: View {
                 
                 VStack {
                     HStack {
-                        Spacer()
                         if isSelected {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 24))
@@ -315,6 +364,7 @@ struct MakeOfferModal: View {
                                 .foregroundColor(.red)
                                 .padding(8)
                         }
+                        Spacer()
                     }
                     Spacer()
                 }
@@ -392,7 +442,7 @@ struct MakeOfferModal: View {
     }
     
     // MARK: - Helper Functions
-    private func formatCurrency(_ amount: Int) -> String {
+    private func formatCurrency(_ amount: Double) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.groupingSeparator = ","

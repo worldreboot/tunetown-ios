@@ -46,7 +46,7 @@ struct GetSongsModal: View {
                             .foregroundColor(.white)
                         
                         CurrencyDisplay(
-                            amount: viewModel.inGameCurrency ?? 0,
+                            amount: viewModel.inGameCurrency ?? 0.0,
                             size: .medium
                         )
                     }
@@ -108,7 +108,7 @@ struct GetSongsModal: View {
                                     ArtistCrateCard(crate: crate) {
                                         viewModel.selectedCrate = crate
                                         viewModel.purchaseQuantity = 1
-                                        let maxAffordable = (viewModel.inGameCurrency ?? 0) / crate.price
+                                        let maxAffordable = Int((viewModel.inGameCurrency ?? 0.0) / Double(crate.price))
                                         viewModel.purchaseQuantity = max(1, min(1, maxAffordable))
                                         viewModel.shouldReopenShopAfterConfirm = true
                                         isVisible = false
@@ -175,7 +175,7 @@ struct ArtistCrateCard: View {
                         .lineLimit(2)
                     
                     CurrencyDisplay(
-                        amount: crate.price,
+                        amount: Double(crate.price),
                         size: .small,
                         showIcon: true,
                         centered: false

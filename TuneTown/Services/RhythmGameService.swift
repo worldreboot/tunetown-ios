@@ -278,7 +278,7 @@ class RhythmGameService {
     }
     
     struct SubmitRunResponse: Codable {
-        let coinsAwarded: Int
+        let coinsAwarded: Double
         let score: Int
         let accuracy: Double
         let noteCount: Int
@@ -309,7 +309,8 @@ class RhythmGameService {
         replayData: [ReplayEvent]? = nil,
         attestationKeyId: String? = nil,
         attestationAssertion: String? = nil,
-        signedBodyData: Data? = nil
+        signedBodyData: Data? = nil,
+        isRetry: Bool = false
     ) async throws -> SubmitRunResponse {
         let notesJudged = perfect + great + good + miss
         print("🏆 [RhythmGameService] submitRun called - dropId: \(dropId)")
@@ -390,7 +391,61 @@ class RhythmGameService {
                             let message: String?
                         }
                         
-                        // Error handling - just throw the error (self-healing removed for now)
+                        // Parse error response to check for device_not_registered
+                        if let errorData = try? JSONDecoder().decode(ErrorResponse.self, from: data),
+                           let errorCode = errorData.error,
+                           errorCode == "device_not_registered" {
+                            
+                            // Prevent infinite retry loops
+                            if isRetry {
+                                print("❌ [RhythmGameService] Device registration failed on retry - giving up")
+                                throw NSError(domain: "RhythmGameService", code: httpResponse.statusCode, userInfo: [
+                                    NSLocalizedDescriptionKey: "Device registration failed after retry. Please restart the app."
+                                ])
+                            }
+                            
+                            print("⚠️ [RhythmGameService] Device not registered - clearing stale key and re-registering")
+                            
+                            // Clear the stale key from UserDefaults
+                            UserDefaults.standard.removeObject(forKey: "TuneTown_Attestation_KeyID")
+                            
+                            // Get current user ID for re-registration
+                            let session = try await SupabaseManager.client.auth.session
+                            let userId = session.user.id.uuidString
+                            
+                            // Re-register device
+                            do {
+                                try await AttestationService.shared.registerDevice(userId: userId)
+                                print("✅ [RhythmGameService] Device re-registered successfully - retrying submission")
+                                
+                                // Re-sign the request body with the new key
+                                let (newKeyId, newAssertion, newSignedBodyData) = try await AttestationService.shared.signRequest(body: body)
+                                
+                                // Retry the submission with new attestation
+                                return try await submitRun(
+                                    dropId: dropId,
+                                    perfect: perfect,
+                                    great: great,
+                                    good: good,
+                                    miss: miss,
+                                    maxCombo: maxCombo,
+                                    accuracy: accuracy,
+                                    durationMs: durationMs,
+                                    replayData: replayData,
+                                    attestationKeyId: newKeyId,
+                                    attestationAssertion: newAssertion,
+                                    signedBodyData: newSignedBodyData,
+                                    isRetry: true
+                                )
+                            } catch {
+                                print("❌ [RhythmGameService] Failed to re-register device: \(error)")
+                                throw NSError(domain: "RhythmGameService", code: httpResponse.statusCode, userInfo: [
+                                    NSLocalizedDescriptionKey: "Device registration failed. Please restart the app."
+                                ])
+                            }
+                        }
+                        
+                        // For other errors, log and throw
                         if let errorMessage = String(data: data, encoding: .utf8) {
                             print("❌ [RhythmGameService] HTTP error \(httpResponse.statusCode): \(errorMessage)")
                         }
@@ -504,16 +559,44 @@ class RhythmGameService {
         }
     }
     
-    /// Fetches the preview URL for a track from the Deezer API
-    /// - Parameter trackId: The Deezer track ID
+    /// Fetches the preview URL for a track from the Deezer API using ISRC
+    /// First fetches ISRC from spotify_artist_tracks, then queries Deezer
+    /// - Parameter trackId: The Spotify track ID
     /// - Returns: The preview URL string
     /// - Throws: An error if the API call fails or no preview is available
     func fetchDeezerPreviewUrl(trackId: String) async throws -> String {
         print("🎵 [RhythmGameService] fetchDeezerPreviewUrl called for trackId: \(trackId)")
         
-        guard let url = URL(string: "https://api.deezer.com/track/\(trackId)") else {
+        // First, fetch ISRC from spotify_artist_tracks
+        struct TrackISRC: Codable {
+            let isrc: String?
+            
+            enum CodingKeys: String, CodingKey {
+                case isrc
+            }
+        }
+        
+        print("🎵 [RhythmGameService] Fetching ISRC from spotify_artist_tracks for trackId: \(trackId)")
+        let trackISRC: TrackISRC? = try? await SupabaseManager.client
+            .from("spotify_artist_tracks")
+            .select("isrc")
+            .eq("track_id", value: trackId)
+            .single()
+            .execute()
+            .value
+        
+        guard let isrc = trackISRC?.isrc, !isrc.isEmpty else {
             throw NSError(domain: "RhythmGameService", code: -1, userInfo: [
-                NSLocalizedDescriptionKey: "Invalid track ID"
+                NSLocalizedDescriptionKey: "No ISRC found for this track"
+            ])
+        }
+        
+        print("✅ [RhythmGameService] Found ISRC: \(isrc), querying Deezer...")
+        
+        // Deezer supports ISRC search via: https://api.deezer.com/track/isrc:ISRC_CODE
+        guard let url = URL(string: "https://api.deezer.com/track/isrc:\(isrc)") else {
+            throw NSError(domain: "RhythmGameService", code: -1, userInfo: [
+                NSLocalizedDescriptionKey: "Invalid ISRC code"
             ])
         }
         

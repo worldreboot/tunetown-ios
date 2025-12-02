@@ -11,7 +11,7 @@ struct PurchaseConfirmationModal: View {
     
     var maxAffordable: Int {
         guard let crate = selectedCrate, let currency = viewModel.inGameCurrency else { return 0 }
-        return currency / crate.price
+        return Int(currency / Double(crate.price))
     }
     
     var totalCost: Int {
@@ -23,7 +23,7 @@ struct PurchaseConfirmationModal: View {
         guard let crate = selectedCrate,
               let currency = viewModel.inGameCurrency,
               viewModel.purchaseQuantity > 0 else { return false }
-        return currency >= totalCost && viewModel.purchaseQuantity <= maxAffordable
+        return currency >= Double(totalCost) && viewModel.purchaseQuantity <= maxAffordable
     }
     
     var body: some View {
@@ -82,7 +82,7 @@ struct PurchaseConfirmationModal: View {
                                     .padding(.horizontal, 20)
                                 
                                 CurrencyDisplay(
-                                    amount: totalCost,
+                                    amount: Double(totalCost),
                                     size: .large
                                 )
                             }
@@ -169,11 +169,11 @@ struct PurchaseConfirmationModal: View {
                             }
                             
                             // Insufficient Funds Warning
-                            if let currency = viewModel.inGameCurrency, currency < crate.price {
+                            if let currency = viewModel.inGameCurrency, currency < Double(crate.price) {
                                 HStack {
                                     Image(systemName: "exclamationmark.circle")
                                         .foregroundColor(Color(red: 1.0, green: 0.42, blue: 0.42))
-                                    Text("You need \(crate.price - currency) more coins")
+                                    Text("You need \(Int(Double(crate.price) - currency)) more coins")
                                         .font(.monumentExtended(size: 14))
                                         .foregroundColor(Color(red: 1.0, green: 0.42, blue: 0.42))
                                 }

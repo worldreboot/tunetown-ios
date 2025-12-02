@@ -1,5 +1,6 @@
 import SwiftUI
 import Supabase
+import AVFoundation
 
 struct CardDetailsView: View {
     let cardId: Int
@@ -9,6 +10,7 @@ struct CardDetailsView: View {
     @State private var cardData: CardData?
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var audioPlayer: AVPlayer? // Audio player for background preview playback
     
     var body: some View {
         ZStack {
@@ -58,6 +60,7 @@ struct CardDetailsView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true) // Hide default back button
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button(action: {
@@ -79,6 +82,8 @@ struct CardDetailsView: View {
         .onDisappear {
             // Show tab bar when this view disappears
             hideTabBar?(false)
+            // Stop audio playback when leaving
+            stopAudio()
         }
     }
     
@@ -223,12 +228,76 @@ struct CardDetailsView: View {
                 )
                 self.isLoading = false
             }
+            
+            // Start playing preview when card data is loaded and has track ID
+            if let trackId = response.spotifyTrackId {
+                await loadAndPlayPreview(trackId: trackId)
+            }
         } catch {
             await MainActor.run {
                 errorMessage = "Card not found"
                 isLoading = false
             }
         }
+    }
+    
+    // MARK: - Audio Playback
+    private func loadAndPlayPreview(trackId: String) async {
+        print("🎵 [CardDetailsView] Loading preview for trackId: \(trackId)")
+        do {
+            let previewUrl = try await RhythmGameService.shared.fetchDeezerPreviewUrl(trackId: trackId)
+            await MainActor.run {
+                if let url = URL(string: previewUrl) {
+                    print("✅ [CardDetailsView] Preview URL loaded, setting up audio: \(previewUrl)")
+                    setupAudio(url: url)
+                    startAudio()
+                } else {
+                    print("❌ [CardDetailsView] Invalid preview URL format: \(previewUrl)")
+                }
+            }
+        } catch {
+            print("❌ [CardDetailsView] Failed to load preview URL: \(error)")
+            // Don't show error to user - background audio is optional
+        }
+    }
+    
+    private func setupAudio(url: URL) {
+        print("🎵 [CardDetailsView] Setting up audio playback from URL: \(url)")
+        
+        // Clean up previous player if any
+        audioPlayer?.pause()
+        audioPlayer = nil
+        
+        // Create new player
+        let player = AVPlayer(url: url)
+        player.volume = 1.0
+        
+        // Configure audio session for playback
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            print("❌ [CardDetailsView] Failed to configure audio session: \(error)")
+        }
+        
+        audioPlayer = player
+        print("✅ [CardDetailsView] Audio player created")
+    }
+    
+    private func startAudio() {
+        guard let player = audioPlayer else {
+            print("⚠️ [CardDetailsView] Cannot start audio - player is nil")
+            return
+        }
+        print("🎵 [CardDetailsView] Starting audio playback")
+        player.seek(to: .zero) // Reset to beginning
+        player.play()
+    }
+    
+    private func stopAudio() {
+        audioPlayer?.pause()
+        audioPlayer = nil
+        print("🛑 [CardDetailsView] Audio playback stopped")
     }
 }
 

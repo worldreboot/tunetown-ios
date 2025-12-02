@@ -61,6 +61,10 @@ struct DropDetails: Codable, Hashable, Identifiable {
     let craftNumber: Int?
     let albumArtPalettes: AlbumArtPalettes?
     
+    // Direct columns (prioritized over relation)
+    private let backgroundColor: String?
+    private let borderColor: String?
+    
     enum CodingKeys: String, CodingKey {
         case id
         case trackName = "track_name"
@@ -70,6 +74,44 @@ struct DropDetails: Codable, Hashable, Identifiable {
         case mintNumber = "mint_number"
         case craftNumber = "craft_number"
         case albumArtPalettes = "album_art_palettes"
+        case backgroundColor = "background_color"
+        case borderColor = "border_color"
+    }
+    
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        
+        id = try container.decode(Int.self, forKey: .id)
+        trackName = try container.decodeIfPresent(String.self, forKey: .trackName)
+        artistName = try container.decodeIfPresent(String.self, forKey: .artistName)
+        imageUrl = try container.decodeIfPresent(String.self, forKey: .imageUrl)
+        rarityTier = try container.decodeIfPresent(String.self, forKey: .rarityTier)
+        mintNumber = try container.decodeIfPresent(Int.self, forKey: .mintNumber)
+        craftNumber = try container.decodeIfPresent(Int.self, forKey: .craftNumber)
+        backgroundColor = try container.decodeIfPresent(String.self, forKey: .backgroundColor)
+        borderColor = try container.decodeIfPresent(String.self, forKey: .borderColor)
+        
+        // Prioritize direct columns, fallback to relation
+        if let bgColor = backgroundColor, let borderCol = borderColor {
+            // Use direct columns if available
+            albumArtPalettes = AlbumArtPalettes(backgroundColor: bgColor, borderColor: borderCol)
+        } else {
+            // Handle album_art_palettes which can be an array, a single object, or null
+            if container.contains(.albumArtPalettes) {
+                if let palettesArray = try? container.decode([AlbumArtPalettes].self, forKey: .albumArtPalettes) {
+                    // It's an array - take the first one
+                    albumArtPalettes = palettesArray.first
+                } else if let singlePalette = try? container.decode(AlbumArtPalettes.self, forKey: .albumArtPalettes) {
+                    // It's a single object
+                    albumArtPalettes = singlePalette
+                } else {
+                    // It's null or couldn't decode
+                    albumArtPalettes = nil
+                }
+            } else {
+                albumArtPalettes = nil
+            }
+        }
     }
 }
 

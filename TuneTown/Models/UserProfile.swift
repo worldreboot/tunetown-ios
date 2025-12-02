@@ -6,7 +6,7 @@ struct UserProfile: Codable, Identifiable {
     let fullName: String?
     let bio: String?
     let avatarUrl: String?
-    let inGameCurrency: Int
+    let inGameCurrency: Double
     let auxRating: Int
     let auxStars: Int
     let website: String?

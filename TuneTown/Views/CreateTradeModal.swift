@@ -120,18 +120,28 @@ struct CreateTradeModal: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button(action: {
-                        isPresented = false
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            isPresented = false
+                        }
                     }) {
                         Image(systemName: "xmark")
                             .foregroundColor(.white)
                             .font(.system(size: 22))
                     }
+                    .buttonStyle(PlainButtonStyle())
+                    .transaction { $0.animation = nil }
                 }
                 
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: {
-                        Task {
-                            await onPublish()
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            Task {
+                                await onPublish()
+                            }
                         }
                     }) {
                         ZStack {
@@ -156,8 +166,12 @@ struct CreateTradeModal: View {
                                 .padding(.vertical, 8)
                         }
                     }
+                    .buttonStyle(PlainButtonStyle())
                     .disabled(isPublishing || selectedInventory.isEmpty)
                     .opacity((isPublishing || selectedInventory.isEmpty) ? 0.3 : 1.0)
+                    .animation(nil, value: isPublishing)
+                    .animation(nil, value: selectedInventory.isEmpty)
+                    .transaction { $0.animation = nil }
                 }
             }
         }

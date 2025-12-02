@@ -25,7 +25,7 @@ struct TradeView: View {
     @State private var selectedListingItemIds: [Int] = []
     @State private var isSubmittingOffer = false
     @State private var inventorySelectorMode: String = "create" // "create" or "offer"
-    @State private var userCurrencyBalance: Int = 0
+    @State private var userCurrencyBalance: Double = 0.0
     @State private var loadingBalance = false
     @State private var searchQuery = ""
     @State private var isSearchFocused = false
@@ -187,6 +187,12 @@ struct TradeView: View {
                 onOpenInventorySelector: {
                     inventorySelectorMode = "create"
                     isCreateModalVisible = false
+                    // Ensure inventory is fetched when opening selector
+                    if !inventoryLoading {
+                        Task {
+                            await fetchInventory()
+                        }
+                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                         isInventoryModalVisible = true
                     }
@@ -197,8 +203,8 @@ struct TradeView: View {
         .sheet(isPresented: $isInventoryModalVisible) {
             InventorySelectorModal(
                 isPresented: $isInventoryModalVisible,
-                inventoryItems: inventoryItems,
-                dropCards: dropCards,
+                inventoryItems: $inventoryItems,
+                dropCards: $dropCards,
                 selectedInventory: inventorySelectorMode == "offer" ? $offerSelectedInventory : $selectedInventory,
                 inventorySearch: $inventorySearch,
                 inventoryRarityFilter: $inventoryRarityFilter,
@@ -218,6 +224,10 @@ struct TradeView: View {
                     }
                 }
             )
+            .onAppear {
+                // Debug: Log what data the modal received
+                print("📦 [TradeView] InventoryModal opened with \(inventoryItems.count) inventory items and \(dropCards.count) drop cards")
+            }
         }
         .sheet(isPresented: Binding(
             get: { isMakeOfferModalVisible && selectedListingForOffer != nil },
@@ -236,6 +246,12 @@ struct TradeView: View {
                     onOpenInventorySelector: {
                         inventorySelectorMode = "offer"
                         isMakeOfferModalVisible = false
+                        // Ensure inventory is fetched when opening selector
+                        if !inventoryLoading {
+                            Task {
+                                await fetchInventory(forOffers: true)
+                            }
+                        }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                             isInventoryModalVisible = true
                         }
@@ -249,6 +265,7 @@ struct TradeView: View {
         .onAppear {
             Task {
                 await fetchUser()
+                await fetchUserBalance()
                 await fetchListings()
             }
         }
@@ -343,6 +360,7 @@ struct TradeView: View {
                     avatarUrl: profile.avatarUrl,
                     fullName: profile.fullName
                 )
+                self.userCurrencyBalance = profile.inGameCurrency
             }
         } catch {
             print("Error fetching user: \(error)")
@@ -390,6 +408,7 @@ struct TradeView: View {
                         id, user_drop_id, user_inventory_id,
                         drop:user_drops!left (
                             id, track_name, artist_name, image_url, rarity_tier, palette_album_spotify_id, craft_number,
+                            background_color, border_color,
                             album_art_palettes:palette_album_spotify_id (
                                 background_color, border_color
                             )
@@ -440,7 +459,28 @@ struct TradeView: View {
     }
     
     private func fetchInventory(forOffers: Bool = false) async {
-        guard let userId = userId else { return }
+        // Ensure userId is set before fetching
+        if userId == nil {
+            do {
+                let user = try await SupabaseManager.client.auth.session.user
+                await MainActor.run {
+                    self.userId = user.id.uuidString
+                }
+            } catch {
+                print("Error fetching user ID: \(error)")
+                await MainActor.run {
+                    inventoryLoading = false
+                }
+                return
+            }
+        }
+        
+        guard let userId = userId else {
+            await MainActor.run {
+                inventoryLoading = false
+            }
+            return
+        }
         
         await MainActor.run {
             inventoryLoading = true
@@ -554,6 +594,8 @@ struct TradeView: View {
                 .execute()
                 .value
             
+            print("📦 [TradeView] Fetched \(dropsResponse.count) drops for user \(userId)")
+            
             let allDropCards = dropsResponse.map { response in
                 // Prioritize direct columns, fallback to relation
                 let palette: AlbumArtPalettes?
@@ -632,8 +674,11 @@ struct TradeView: View {
                 self.dropCards = filteredDropCards
                 self.inventoryLoading = false
             }
+            
+            print("📦 [TradeView] Final inventory: \(filteredInventoryItems.count) items, \(filteredDropCards.count) drops")
         } catch {
-            print("Error fetching inventory: \(error)")
+            print("❌ [TradeView] Error fetching inventory: \(error)")
+            print("❌ [TradeView] Error details: \(error.localizedDescription)")
             await MainActor.run {
                 self.inventoryLoading = false
                 self.showErrorAlert(title: "Error", message: "Failed to load inventory. Please try again.")
@@ -672,7 +717,8 @@ struct TradeView: View {
     // MARK: - Actions
     private func handleOpenCreateModal() {
         isCreateModalVisible = true
-        if inventoryItems.isEmpty && !inventoryLoading {
+        // Always fetch inventory when opening create modal to ensure we have latest data
+        if !inventoryLoading {
             Task {
                 await fetchInventory()
             }

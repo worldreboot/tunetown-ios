@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct CurrencyDisplay: View {
-    var amount: Int
+    var amount: Double
     var size: Size = .medium
     var showIcon: Bool = true
     var centered: Bool = true
@@ -50,6 +50,10 @@ struct CurrencyDisplay: View {
         }
     }
     
+    private func formatCurrency(_ amount: Double) -> String {
+        return String(format: "%.2f", amount)
+    }
+    
     var body: some View {
         HStack(spacing: 8) {
             if showIcon {
@@ -65,7 +69,7 @@ struct CurrencyDisplay: View {
                 .frame(width: size.iconSize, height: size.iconSize)
             }
             
-            Text("\(amount)")
+            Text(formatCurrency(amount))
                 .font(.monumentExtended(size: size.fontSize))
                 .fontWeight(.bold)
                 .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0)) // #FFD700
@@ -81,7 +85,7 @@ struct CurrencyDisplay: View {
 }
 
 #Preview {
-    CurrencyDisplay(amount: 1000, size: .large)
+    CurrencyDisplay(amount: 1000.50, size: .large)
         .padding()
         .background(Color.black)
 }

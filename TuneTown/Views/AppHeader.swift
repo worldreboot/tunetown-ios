@@ -4,11 +4,15 @@ import Supabase
 struct AppHeader: View {
     var avatarUrl: String?
     var auxRating: Int?
-    var inGameCurrency: Int?
+    var inGameCurrency: Double?
     var openedCardCount: Int?
     var avatarUploading: Bool = false
     var onAvatarPress: (() -> Void)?
     var onSettingsPress: (() -> Void)?
+    
+    private func formatCurrency(_ amount: Double) -> String {
+        return String(format: "%.2f", amount)
+    }
     
     var body: some View {
         HStack {
@@ -56,7 +60,7 @@ struct AppHeader: View {
                         Image(systemName: "circle.circle.fill")
                             .font(.system(size: 22))
                             .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
-                        Text("\(inGameCurrency?.formatted() ?? "0")")
+                        Text(formatCurrency(inGameCurrency ?? 0.0))
                             .font(.system(size: 11))
                             .foregroundColor(Color(red: 179/255, green: 179/255, blue: 179/255))
                     }
@@ -100,7 +104,7 @@ struct AppHeader: View {
     AppHeader(
         avatarUrl: nil,
         auxRating: 1200,
-        inGameCurrency: 500,
+        inGameCurrency: 500.75,
         openedCardCount: 42,
         onAvatarPress: {},
         onSettingsPress: {}

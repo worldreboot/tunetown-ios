@@ -2,8 +2,8 @@ import SwiftUI
 
 struct InventorySelectorModal: View {
     @Binding var isPresented: Bool
-    let inventoryItems: [InventorySelectionItem]
-    let dropCards: [SimpleDropDetails]
+    @Binding var inventoryItems: [InventorySelectionItem]
+    @Binding var dropCards: [SimpleDropDetails]
     @Binding var selectedInventory: [SelectedTradeCard]
     @Binding var inventorySearch: String
     @Binding var inventoryRarityFilter: String
@@ -17,8 +17,8 @@ struct InventorySelectorModal: View {
     
     init(
         isPresented: Binding<Bool>,
-        inventoryItems: [InventorySelectionItem],
-        dropCards: [SimpleDropDetails],
+        inventoryItems: Binding<[InventorySelectionItem]>,
+        dropCards: Binding<[SimpleDropDetails]>,
         selectedInventory: Binding<[SelectedTradeCard]>,
         inventorySearch: Binding<String>,
         inventoryRarityFilter: Binding<String>,
@@ -28,8 +28,8 @@ struct InventorySelectorModal: View {
         onClose: @escaping () -> Void
     ) {
         self._isPresented = isPresented
-        self.inventoryItems = inventoryItems
-        self.dropCards = dropCards
+        self._inventoryItems = inventoryItems
+        self._dropCards = dropCards
         self._selectedInventory = selectedInventory
         self._inventorySearch = inventorySearch
         self._inventoryRarityFilter = inventoryRarityFilter
@@ -136,16 +136,48 @@ struct InventorySelectorModal: View {
                                 GridItem(.flexible(), spacing: 8),
                                 GridItem(.flexible(), spacing: 8)
                             ], spacing: 16) {
-                                ForEach(Array(filteredItems.enumerated()), id: \.offset) { index, entry in
-                                    if entry.type == "inventory" {
-                                        if let item = entry.item as? InventorySelectionItem {
-                                            inventoryCardView(item: item)
-                                        }
-                                    } else if entry.type == "drop" {
-                                        if let card = entry.item as? SimpleDropDetails {
-                                            dropCardView(card: card)
-                                        }
+                                // Inventory items
+                                ForEach(inventoryItems.filter { item in
+                                    let search = inventorySearch.lowercased().trimmingCharacters(in: .whitespaces)
+                                    let isSelected = selectedInventory.contains { $0.type == .inventory && $0.id == item.id }
+                                    if isSelected { return true }
+                                    
+                                    let rarity = getInventoryMetadataValue(metadata: item.metadata, keys: ["rarity_tier", "rarity"], fallback: item.baseItem.category ?? "common").lowercased()
+                                    if inventoryRarityFilter != "all" && rarity != inventoryRarityFilter.lowercased() {
+                                        return false
                                     }
+                                    
+                                    if !search.isEmpty {
+                                        let name = item.baseItem.name.lowercased()
+                                        let artist = getInventoryMetadataValue(metadata: item.metadata, keys: ["artist_name", "artist"], fallback: "").lowercased()
+                                        return name.contains(search) || artist.contains(search)
+                                    }
+                                    
+                                    return true
+                                }, id: \.id) { item in
+                                    inventoryCardView(item: item)
+                                }
+                                
+                                // Drop cards
+                                ForEach(dropCards.filter { card in
+                                    let search = inventorySearch.lowercased().trimmingCharacters(in: .whitespaces)
+                                    let isSelected = selectedInventory.contains { $0.type == .drop && $0.id == card.id }
+                                    if isSelected { return true }
+                                    
+                                    let rarity = (card.rarityTier ?? "common").lowercased()
+                                    if inventoryRarityFilter != "all" && rarity != inventoryRarityFilter.lowercased() {
+                                        return false
+                                    }
+                                    
+                                    if !search.isEmpty {
+                                        let trackName = (card.trackName ?? "").lowercased()
+                                        let artistName = (card.artistName ?? "").lowercased()
+                                        return trackName.contains(search) || artistName.contains(search)
+                                    }
+                                    
+                                    return true
+                                }, id: \.id) { card in
+                                    dropCardView(card: card)
                                 }
                             }
                             .padding(.horizontal, 20)
@@ -186,11 +218,19 @@ struct InventorySelectorModal: View {
                 }
                 
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(action: onClose) {
+                    Button(action: {
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            onClose()
+                        }
+                    }) {
                         Image(systemName: "xmark")
                             .foregroundColor(.white)
                             .font(.system(size: 20))
                     }
+                    .buttonStyle(PlainButtonStyle())
+                    .transaction { $0.animation = nil }
                 }
             }
         }
@@ -224,7 +264,8 @@ struct InventorySelectorModal: View {
                     ),
                     cardWidth: modalCardWidth,
                     cardHeight: modalCardHeight,
-                    onPress: {}
+                    onPress: {},
+                    isInteractive: false
                 )
                 .background(
                     RoundedRectangle(cornerRadius: 18)
@@ -263,11 +304,17 @@ struct InventorySelectorModal: View {
         let borderColor = colors.borderColor ?? "#7F6CFF"
         
         return Button(action: {
+            print("🎯 [InventorySelectorModal] Tapped drop card \(card.id), currently selected: \(isSelected)")
             if isSelected {
                 selectedInventory.removeAll { $0.type == .drop && $0.id == card.id }
+                print("🎯 [InventorySelectorModal] Removed drop \(card.id), new count: \(selectedInventory.count)")
             } else {
                 if selectedInventory.count < maxTradeItems {
-                    selectedInventory.append(SelectedTradeCard(dropItem: card))
+                    let newCard = SelectedTradeCard(dropItem: card)
+                    selectedInventory.append(newCard)
+                    print("🎯 [InventorySelectorModal] Added drop \(card.id), new count: \(selectedInventory.count)")
+                } else {
+                    print("🎯 [InventorySelectorModal] Cannot add drop \(card.id), max items reached: \(maxTradeItems)")
                 }
             }
         }) {
@@ -286,7 +333,8 @@ struct InventorySelectorModal: View {
                     ),
                     cardWidth: modalCardWidth,
                     cardHeight: modalCardHeight,
-                    onPress: {}
+                    onPress: {},
+                    isInteractive: false
                 )
                 .background(
                     RoundedRectangle(cornerRadius: 18)
@@ -322,8 +370,8 @@ struct InventorySelectorModal: View {
 #Preview {
     InventorySelectorModal(
         isPresented: .constant(true),
-        inventoryItems: [],
-        dropCards: [],
+        inventoryItems: .constant([]),
+        dropCards: .constant([]),
         selectedInventory: .constant([]),
         inventorySearch: .constant(""),
         inventoryRarityFilter: .constant("all"),

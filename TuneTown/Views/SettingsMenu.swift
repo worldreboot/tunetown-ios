@@ -4,6 +4,7 @@ import PhotosUI
 
 struct SettingsMenu: View {
     var onClose: () -> Void
+    var onAccountDeleted: (() -> Void)? = nil
     
     @State private var userProfile: UserProfile?
     @State private var currentUserId: String?
@@ -13,6 +14,9 @@ struct SettingsMenu: View {
     @State private var showEditUsernameModal = false
     @State private var showEditBioModal = false
     @State private var showDeleteAccountAlert = false
+    @State private var showDeleteAccountError = false
+    @State private var showDeleteAccountSuccess = false
+    @State private var deleteAccountErrorMessage = ""
     @State private var isUpdating = false
     @State private var avatarRefreshKey = 0
     
@@ -175,7 +179,8 @@ struct SettingsMenu: View {
                             .padding(.vertical, 32)
                             .padding(.horizontal, 16)
                             
-                            // APP Section
+                            // APP Section - Hidden for now
+                            /*
                             SettingsSection(title: "APP") {
                                 SettingsItem(
                                     icon: "moon",
@@ -203,6 +208,7 @@ struct SettingsMenu: View {
                                     }
                                 )
                             }
+                            */
                             
                             // FRIENDS Section
                             SettingsSection(title: "FRIENDS") {
@@ -249,7 +255,7 @@ struct SettingsMenu: View {
                             // FOLLOW US Section
                             SettingsSection(title: "FOLLOW US") {
                                 SettingsItem(
-                                    icon: "camera",
+                                    icon: "instagram-icon",
                                     title: "Instagram",
                                     action: {
                                         // Handle Instagram
@@ -273,7 +279,7 @@ struct SettingsMenu: View {
                                 )
                                 
                                 SettingsItem(
-                                    icon: "message",
+                                    icon: "discord-icon",
                                     title: "Discord",
                                     action: {
                                         if let url = URL(string: "https://discord.gg/6fngzdpDt7") {
@@ -315,7 +321,8 @@ struct SettingsMenu: View {
                                 )
                             }
                             
-                            // DEBUG Section (Temporary)
+                            // DEBUG Section (Temporary) - Hidden for now
+                            /*
                             SettingsSection(title: "DEBUG") {
                                 SettingsItem(
                                     icon: "arrow.clockwise",
@@ -382,6 +389,7 @@ struct SettingsMenu: View {
                                 }
                                 .padding(.horizontal, 16)
                             }
+                            */
                         }
                         .padding(.bottom, 20)
                     }
@@ -468,6 +476,20 @@ struct SettingsMenu: View {
             }
         } message: {
             Text("Are you sure you want to delete your account? This action cannot be undone.")
+        }
+        .alert("Error", isPresented: $showDeleteAccountError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(deleteAccountErrorMessage)
+        }
+        .alert("Account Deleted", isPresented: $showDeleteAccountSuccess) {
+            Button("OK") {
+                onClose()
+                // Notify parent that account was deleted to trigger session re-check
+                onAccountDeleted?()
+            }
+        } message: {
+            Text("Your account has been successfully deleted.")
         }
         .onAppear {
             Task {
@@ -646,26 +668,26 @@ struct SettingsMenu: View {
     }
     
     private func handleDeleteAccount() async {
-        guard let userId = currentUserId else { return }
+        guard let userId = currentUserId else {
+            await MainActor.run {
+                deleteAccountErrorMessage = "Unable to identify your account. Please try again."
+                showDeleteAccountError = true
+            }
+            return
+        }
         
         do {
             // Get session for authorization
             let session = try await SupabaseManager.client.auth.session
-            
-            // Get access token from session
-            // The Supabase Swift SDK session structure may vary
-            // Try accessing the token property - adjust if compilation fails
-            let accessToken: String
-            
-            // Access the token - if this fails, the property name may be different
-            // Common alternatives: session.access_token, session.token, or session.accessToken
-            // Check Supabase Swift SDK documentation for the correct property
-            accessToken = session.accessToken
+            let accessToken = session.accessToken
             
             // Call delete-user edge function using URLSession
             let supabaseURL = "https://tpytbblqqibzpxdhkyat.supabase.co"
             guard let url = URL(string: "\(supabaseURL)/functions/v1/delete-user") else {
-                print("Error: Invalid URL")
+                await MainActor.run {
+                    deleteAccountErrorMessage = "Invalid server URL. Please contact support."
+                    showDeleteAccountError = true
+                }
                 return
             }
             
@@ -680,35 +702,44 @@ struct SettingsMenu: View {
             let (data, response) = try await URLSession.shared.data(for: request)
             
             guard let httpResponse = response as? HTTPURLResponse else {
-                throw NSError(domain: "DeleteAccountError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid response"])
-            }
-            
-            if httpResponse.statusCode != 200 {
-                if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let errorMessage = errorData["error"] as? String {
-                    print("Error deleting account: \(errorMessage)")
-                    await MainActor.run {
-                        // Show error to user if needed
-                    }
-                } else {
-                    print("Error deleting account: HTTP \(httpResponse.statusCode)")
+                await MainActor.run {
+                    deleteAccountErrorMessage = "Invalid response from server. Please try again."
+                    showDeleteAccountError = true
                 }
                 return
             }
             
-            // Sign out after successful deletion
+            if httpResponse.statusCode != 200 {
+                let errorMessage: String
+                if let errorData = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let error = errorData["error"] as? String {
+                    errorMessage = error
+                    print("Error deleting account: \(error)")
+                } else {
+                    errorMessage = "Failed to delete account. Server returned error code \(httpResponse.statusCode)."
+                    print("Error deleting account: HTTP \(httpResponse.statusCode)")
+                }
+                await MainActor.run {
+                    deleteAccountErrorMessage = errorMessage
+                    showDeleteAccountError = true
+                }
+                return
+            }
+            
+            // Success - sign out and show success message
             try? await SupabaseManager.client.auth.signOut()
             
-            // Close settings and return to login
             await MainActor.run {
-                onClose()
+                showDeleteAccountSuccess = true
             }
         } catch {
             print("Error deleting account: \(error)")
-            // Still sign out on error
-            try? await SupabaseManager.client.auth.signOut()
+            let errorMessage = error.localizedDescription.isEmpty 
+                ? "An unexpected error occurred. Please try again later." 
+                : error.localizedDescription
             await MainActor.run {
-                onClose()
+                deleteAccountErrorMessage = errorMessage
+                showDeleteAccountError = true
             }
         }
     }
@@ -866,13 +897,36 @@ struct SettingsItem: View {
     var isDestructive: Bool = false
     let action: () -> Void
     
+    // Check if icon is a custom image asset (ends with -icon) or SF Symbol
+    private var isCustomIcon: Bool {
+        icon.hasSuffix("-icon")
+    }
+    
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 20))
-                    .foregroundColor(isDestructive ? Color(red: 255/255, green: 107/255, blue: 107/255) : .white)
-                    .frame(width: 24)
+                if isCustomIcon {
+                    // Set icon-specific colors
+                    let iconColor: Color = {
+                        if icon == "discord-icon" {
+                            return Color(red: 88/255, green: 101/255, blue: 242/255) // Discord purple #5865F2
+                        } else {
+                            return .white // Instagram and other icons stay white
+                        }
+                    }()
+                    
+                    Image(icon)
+                        .renderingMode(.template)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 20, height: 20)
+                        .foregroundColor(iconColor)
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 20))
+                        .foregroundColor(isDestructive ? Color(red: 255/255, green: 107/255, blue: 107/255) : .white)
+                        .frame(width: 24)
+                }
                 
                 Text(title)
                     .font(.system(size: 16))

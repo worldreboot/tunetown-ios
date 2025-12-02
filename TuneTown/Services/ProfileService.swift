@@ -9,15 +9,55 @@ class ProfileService {
     private init() {}
     
     func fetchUserProfile(userId: String) async throws -> UserProfile {
-        let profile: UserProfile = try await SupabaseManager.client
+        do {
+            let profile: UserProfile = try await SupabaseManager.client
+                .from("profiles")
+                .select()
+                .eq("id", value: userId)
+                .single()
+                .execute()
+                .value
+            
+            return profile
+        } catch {
+            // If profile doesn't exist (PGRST116 error code or "not found" message), create a default one
+            // This is a fallback for when the database trigger fails
+            let errorDescription = error.localizedDescription.lowercased()
+            if errorDescription.contains("pgrst116") || 
+               errorDescription.contains("not found") ||
+               errorDescription.contains("no rows") {
+                print("⚠️ [ProfileService] Profile not found, creating default profile")
+                return try await upsertDefaultProfile(userId: userId)
+            }
+            throw error
+        }
+    }
+    
+    /// Creates a default profile if one doesn't exist (fallback for trigger failures)
+    /// Matches what handle_new_user trigger does: creates profile and usage_limits
+    private func upsertDefaultProfile(userId: String) async throws -> UserProfile {
+        // Insert profile - defaults will handle aux_rating (1000) and subscription_tier ('free')
+        // This matches the handle_new_user trigger behavior
+        let newProfile: UserProfile = try await SupabaseManager.client
             .from("profiles")
+            .insert([
+                "id": AnyCodable(userId)
+            ])
             .select()
-            .eq("id", value: userId)
             .single()
             .execute()
             .value
         
-        return profile
+        // Also create usage_limits record (matching handle_new_user trigger)
+        try? await SupabaseManager.client
+            .from("usage_limits")
+            .insert([
+                "user_id": AnyCodable(userId),
+                "request_count": AnyCodable(0)
+            ])
+            .execute()
+        
+        return newProfile
     }
     
     func updateAvatar(userId: String, imageData: Data) async throws -> String {

@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Coin Reward Popup
 
 struct CoinRewardPopupView: View {
-    let coinsAwarded: Int
+    let coinsAwarded: Double
     let previousBalance: Double
     let newBalance: Double
     let onDismiss: () -> Void
@@ -11,7 +11,7 @@ struct CoinRewardPopupView: View {
     @State private var displayedBalance: Double
     @State private var animationProgress: Double = 0.0
     
-    init(coinsAwarded: Int, previousBalance: Double, newBalance: Double, onDismiss: @escaping () -> Void) {
+    init(coinsAwarded: Double, previousBalance: Double, newBalance: Double, onDismiss: @escaping () -> Void) {
         self.coinsAwarded = coinsAwarded
         self.previousBalance = previousBalance
         self.newBalance = newBalance
@@ -63,7 +63,7 @@ struct CoinRewardPopupView: View {
                     }
                     .frame(width: 48, height: 48)
                     
-                    Text("+\(coinsAwarded)")
+                    Text("+\(String(format: "%.2f", coinsAwarded))")
                         .font(.system(size: 48, weight: .bold))
                         .foregroundColor(Color(red: 0.5, green: 1.0, blue: 0.5))
                 }
@@ -75,7 +75,7 @@ struct CoinRewardPopupView: View {
                         .foregroundColor(.gray)
                     
                     HStack(spacing: 4) {
-                        Text("\(Int(displayedBalance))")
+                        Text("\(String(format: "%.2f", displayedBalance))")
                             .font(.system(size: 24, weight: .semibold))
                             .foregroundColor(.white)
                             .contentTransition(.numericText())
