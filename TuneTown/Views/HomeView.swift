@@ -123,10 +123,23 @@ struct HomeView: View {
                                 )
                             }
                             
-                            CurrencyDisplay(
-                                amount: viewModel.inGameCurrency ?? 0.0,
-                                size: .large
-                            )
+                            // Currency and Boost Display
+                            VStack(spacing: 12) {
+                                BoostIndicator(multiplier: viewModel.coinMultiplier) {
+                                    // Trigger Superwall paywall for boost trigger
+                                    SuperwallManager.shared.forcePresentPaywall(placement: "boost_trigger") {
+                                        // After paywall is dismissed, refresh boost status in case user subscribed
+                                        Task {
+                                            await viewModel.loadProfile()
+                                        }
+                                    }
+                                }
+                                
+                                CurrencyDisplay(
+                                    amount: viewModel.inGameCurrency ?? 0.0,
+                                    size: .large
+                                )
+                            }
                             
                             Button(action: {
                                 viewModel.isGetSongsModalVisible = true

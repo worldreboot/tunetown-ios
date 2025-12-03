@@ -16,6 +16,9 @@ class HomeViewModel: ObservableObject {
     @Published var auxRankTier: Int?
     @Published var auxStars: Int = 0
     @Published var avatarUploading = false
+    @Published var hasActiveBoost: Bool = false
+    @Published var isPro: Bool = false
+    @Published var coinMultiplier: Double = 0.5 // Default to free user multiplier
     
     // Drops
     @Published var unopenedDrops: [UnopenedDrop] = []
@@ -110,6 +113,22 @@ class HomeViewModel: ObservableObject {
             auxRank = profile.auxRank
             auxRankTier = profile.auxRankTier
             auxStars = profile.auxStars
+            
+            // Check pro and boost status
+            isPro = (try? await EntitlementService.shared.hasProAccess()) ?? false
+            hasActiveBoost = (try? await EntitlementService.shared.hasActiveBoost()) ?? false
+            
+            // Calculate coin multiplier based on pro and boost status
+            // Free users: 0.5x, Pro users: 3x, Boosted users: 2x, Pro + Boosted: 6x
+            if isPro && hasActiveBoost {
+                coinMultiplier = 6.0
+            } else if isPro {
+                coinMultiplier = 3.0
+            } else if hasActiveBoost {
+                coinMultiplier = 2.0
+            } else {
+                coinMultiplier = 0.5
+            }
         } catch {
             print("Error loading profile: \(error)")
         }

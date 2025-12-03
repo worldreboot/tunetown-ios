@@ -11,6 +11,7 @@ struct SocialTradeCard: View {
     let commentsCount: Int
     let isVisible: Bool
     let currentUserId: String?
+    let isPro: Bool
     
     @State private var showDropdown = false
     
@@ -147,14 +148,14 @@ struct SocialTradeCard: View {
                 }
             }
             
-            // Trade Button - Only show if not user's own listing
+            // Trade Button - Only show if not user's own listing and user is pro
             // Show button if: currentUserId is nil/empty OR listing doesn't belong to current user
             if let onTradePress = onTradePress, !isOwnListing {
                 Button(action: onTradePress) {
                     HStack(spacing: 8) {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 18))
-                        Text("Make Offer")
+                        Text(isPro ? "Make Offer" : "Pro Required")
                             .font(.monumentExtended(size: 14))
                             .fontWeight(.bold)
                     }
@@ -163,17 +164,22 @@ struct SocialTradeCard: View {
                     .padding(.vertical, 14)
                     .background(
                         LinearGradient(
-                            gradient: Gradient(colors: [
+                            gradient: Gradient(colors: isPro ? [
                                 Color(red: 1.0, green: 0.43, blue: 0.78),
                                 Color(red: 127/255, green: 108/255, blue: 255/255),
                                 Color(red: 79/255, green: 70/255, blue: 229/255)
+                            ] : [
+                                Color.gray.opacity(0.5),
+                                Color.gray.opacity(0.3)
                             ]),
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     )
                     .cornerRadius(22)
+                    .opacity(isPro ? 1.0 : 0.6)
                 }
+                .disabled(!isPro)
             }
         }
         .padding(12)
@@ -250,7 +256,8 @@ struct SocialTradeCard: View {
         likesCount: 0,
         commentsCount: 0,
         isVisible: true,
-        currentUserId: nil
+        currentUserId: nil,
+        isPro: true
     )
     .padding()
     .background(Color.black)

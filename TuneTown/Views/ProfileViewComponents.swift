@@ -1,6 +1,7 @@
 import SwiftUI
 import Contacts
 import Supabase
+import MessageUI
 
 // MARK: - Profile Header
 
@@ -439,7 +440,7 @@ struct SpaceTilesGrid: View {
                         isDragging: isDragging,
                         onDelete: {
                             Task {
-                                await onDeleteTile(tile.id)
+                                onDeleteTile(tile.id)
                             }
                         },
                         onEdit: {
@@ -878,12 +879,25 @@ struct PicturePlaceholder: View {
 
 // MARK: - Friends Content
 
+// MARK: - Contact Model
+struct ContactItem: Identifiable {
+    let id: String
+    let name: String
+    let phoneNumbers: [String]
+    let emailAddresses: [String]
+    
+    var displayName: String {
+        name.isEmpty ? (phoneNumbers.first ?? emailAddresses.first ?? "Unknown") : name
+    }
+}
+
 struct FriendsContent: View {
     @State private var searchText = ""
     @State private var contactsPermissionStatus: CNAuthorizationStatus = .notDetermined
     @State private var showShareSheet = false
     @State private var currentUserId: String?
     @State private var qrCodeImage: UIImage?
+    @State private var userProfileData: (username: String?, fullName: String?, avatarUrl: String?) = (nil, nil, nil)
     
     // Friends data
     @State private var searchResults: [UserSearchResult] = []
@@ -893,6 +907,11 @@ struct FriendsContent: View {
     @State private var friends: [FriendshipItem] = []
     @State private var isLoadingFriends = true
     @State private var activeSection: FriendsSection = .friends
+    
+    // Contacts data
+    @State private var contacts: [ContactItem] = []
+    @State private var isLoadingContacts = false
+    @State private var showContactsSheet = false
     
     enum FriendsSection {
         case friends, outgoing, incoming
@@ -934,6 +953,177 @@ struct FriendsContent: View {
                 .cornerRadius(12)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
+                
+                // Invite Buttons (only show when not searching)
+                if searchText.isEmpty {
+                    VStack(spacing: 12) {
+                        // Pro Unlock Banner
+                        HStack(spacing: 12) {
+                            Image(systemName: "crown.fill")
+                                .font(.system(size: 24))
+                                .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                            
+                            Text("Invite 8 friends to Tune64 to unlock free lifetime pro!")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(.white)
+                                .fixedSize(horizontal: false, vertical: true)
+                            
+                            Spacer()
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                        .background(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2),
+                                    Color(red: 40/255, green: 199/255, blue: 250/255).opacity(0.2)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(
+                                    LinearGradient(
+                                        colors: [
+                                            Color(red: 127/255, green: 108/255, blue: 255/255),
+                                            Color(red: 40/255, green: 199/255, blue: 250/255)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 1.5
+                                )
+                        )
+                        .cornerRadius(12)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 4)
+                        
+                        // Share Invite Button
+                        Button(action: {
+                            shareInvite()
+                        }) {
+                            HStack {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 20))
+                                    .foregroundColor(.white)
+                                Text("share your invite")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(.white)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(.white.opacity(0.6))
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .background(Color.white.opacity(0.1))
+                            .cornerRadius(12)
+                        }
+                        .padding(.horizontal, 20)
+                        
+                        // Instagram Invite Buttons
+                        Button(action: {
+                            openInstagramStory()
+                        }) {
+                            HStack {
+                                // Instagram icon
+                                Image("instagram-icon")
+                                    .renderingMode(.template)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(width: 32, height: 32)
+                                    .foregroundColor(.white)
+                                
+                                Text("invite friends from Instagram")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(.white)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(.white.opacity(0.6))
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .background(
+                                LinearGradient(
+                                    colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .cornerRadius(12)
+                        }
+                        .padding(.horizontal, 20)
+                        
+                        Button(action: {
+                            openInstagramDM()
+                        }) {
+                            HStack {
+                                // Instagram icon
+                                Image("instagram-icon")
+                                    .renderingMode(.template)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(width: 32, height: 32)
+                                    .foregroundColor(.white)
+                                
+                                Text("invite on Instagram DM")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(.white)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(.white.opacity(0.6))
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .background(
+                                LinearGradient(
+                                    colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .cornerRadius(12)
+                        }
+                        .padding(.horizontal, 20)
+                        
+                        // Invite from Contacts Button (only show if permission is authorized)
+                        if contactsPermissionStatus == .authorized {
+                            Button(action: {
+                                showContactsSheet = true
+                            }) {
+                                HStack {
+                                    Image(systemName: "person.badge.plus")
+                                        .font(.system(size: 20))
+                                        .foregroundColor(.white)
+                                    Text("invite from contacts")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundColor(.white)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundColor(.white.opacity(0.6))
+                                }
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 16)
+                                .background(
+                                    LinearGradient(
+                                        colors: [Color(red: 127/255, green: 108/255, blue: 255/255), Color(red: 40/255, green: 199/255, blue: 250/255)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .cornerRadius(12)
+                            }
+                            .padding(.horizontal, 20)
+                        }
+                    }
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+                }
                 
                 // Search Results
                 if !searchText.isEmpty {
@@ -1077,203 +1267,100 @@ struct FriendsContent: View {
                     }
                 }
                 
-                // Share Invite Button
-                Button(action: {
-                    shareInvite()
-                }) {
-                    HStack {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 20))
-                            .foregroundColor(.white)
-                        Text("share your invite")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.white)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.6))
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-                    .background(Color.white.opacity(0.1))
-                    .cornerRadius(12)
-                }
-                .padding(.horizontal, 20)
-                
-                // Instagram Invite Buttons
-                VStack(spacing: 12) {
-                    Button(action: {
-                        openInstagramInvite()
-                    }) {
-                        HStack {
-                            // Instagram icon
-                            Image("instagram-icon")
-                                .renderingMode(.template)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 32, height: 32)
-                                .foregroundColor(.white)
-                            
-                            Text("invite friends from Instagram")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundColor(.white)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(.white.opacity(0.6))
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
-                        .background(
+                // Connect Contacts Card - Show only if permission not granted
+                if contactsPermissionStatus != .authorized {
+                    VStack(spacing: 16) {
+                        // Icon with gradient
+                        ZStack {
                             LinearGradient(
-                                colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
+                                colors: [Color(red: 127/255, green: 108/255, blue: 255/255), Color(red: 40/255, green: 199/255, blue: 250/255)],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
-                        )
-                        .cornerRadius(12)
-                    }
-                    .padding(.horizontal, 20)
-                    
-                    Button(action: {
-                        openInstagramDM()
-                    }) {
-                        HStack {
-                            // Instagram icon
-                            Image("instagram-icon")
-                                .renderingMode(.template)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 32, height: 32)
+                            Image(systemName: "person.badge.plus")
+                                .font(.system(size: 32))
                                 .foregroundColor(.white)
-                            
-                            Text("invite on Instagram DM")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundColor(.white)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(.white.opacity(0.6))
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
-                        .background(
-                            LinearGradient(
-                                colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .cornerRadius(12)
-                    }
-                    .padding(.horizontal, 20)
-                    
-                    Button(action: {
-                        openInstagramStory()
-                    }) {
-                        HStack {
-                            // Instagram icon
-                            Image("instagram-icon")
-                                .renderingMode(.template)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 32, height: 32)
-                                .foregroundColor(.white)
+                        .frame(width: 64, height: 64)
+                        .cornerRadius(32)
+                        
+                        VStack(spacing: 8) {
+                            HStack(spacing: 4) {
+                                Text("Find your friends faster")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundColor(.white)
+                                Text("⚡")
+                                    .font(.system(size: 18))
+                            }
                             
-                            Text("share to Instagram Story")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundColor(.white)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(.white.opacity(0.6))
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
-                        .background(
-                            LinearGradient(
-                                colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .cornerRadius(12)
-                    }
-                    .padding(.horizontal, 20)
-                }
-                
-                // Connect Contacts Card - Hidden for now
-                /*
-                VStack(spacing: 16) {
-                    // Icon with gradient
-                    ZStack {
-                        LinearGradient(
-                            colors: [Color(red: 127/255, green: 108/255, blue: 255/255), Color(red: 40/255, green: 199/255, blue: 250/255)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                        Image(systemName: "person.badge.plus")
-                            .font(.system(size: 32))
-                            .foregroundColor(.white)
-                    }
-                    .frame(width: 64, height: 64)
-                    .cornerRadius(32)
-                    
-                    VStack(spacing: 8) {
-                        HStack(spacing: 4) {
-                            Text("Find your friends faster")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundColor(.white)
-                            Text("⚡")
-                                .font(.system(size: 18))
+                            Text("Connect contacts to see who's already on Tune64")
+                                .font(.system(size: 14))
+                                .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 20)
                         }
                         
-                        Text("Connect contacts to see who's already on Tune64")
-                            .font(.system(size: 14))
-                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 20)
-                    }
-                    
-                    Button(action: {
-                        requestContactsPermission()
-                    }) {
-                        HStack {
-                            Text("ENABLE CONTACTS")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(.white)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(.white.opacity(0.6))
+                        Button(action: {
+                            requestContactsPermission()
+                        }) {
+                            HStack {
+                                Text("ENABLE CONTACTS")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(.white)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(.white.opacity(0.6))
+                            }
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 12)
+                            .background(Color(red: 42/255, green: 42/255, blue: 42/255))
+                            .cornerRadius(10)
                         }
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 12)
-                        .background(Color(red: 42/255, green: 42/255, blue: 42/255))
-                        .cornerRadius(10)
                     }
+                    .padding(24)
+                    .frame(maxWidth: .infinity)
+                    .background(Color(red: 35/255, green: 36/255, blue: 58/255).opacity(0.85))
+                    .cornerRadius(20)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20)
+                            .stroke(Color.white.opacity(0.1), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 40)
                 }
-                .padding(24)
-                .frame(maxWidth: .infinity)
-                .background(Color(red: 35/255, green: 36/255, blue: 58/255).opacity(0.85))
-                .cornerRadius(20)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20)
-                        .stroke(Color.white.opacity(0.1), lineWidth: 1)
-                )
-                .padding(.horizontal, 20)
-                .padding(.bottom, 40)
-                */
             }
         }
         .onAppear {
             checkContactsPermission()
+            // Fetch contacts if permission already granted
+            if contactsPermissionStatus == .authorized {
+                fetchContacts()
+            }
             // Fetch user ID first, then friendships
             Task {
                 await fetchCurrentUserIdAndFriendships()
             }
         }
+        .onChange(of: contactsPermissionStatus) { newStatus in
+            if newStatus == .authorized {
+                fetchContacts()
+            }
+        }
         .refreshable {
             await fetchFriendships()
+            if contactsPermissionStatus == .authorized {
+                fetchContacts()
+            }
+        }
+        .sheet(isPresented: $showContactsSheet) {
+            ContactsSheetView(
+                contacts: contacts,
+                isLoadingContacts: isLoadingContacts,
+                currentUserId: currentUserId,
+                onInvite: { contact in
+                    inviteContact(contact)
+                }
+            )
         }
     }
     
@@ -1319,10 +1406,202 @@ struct FriendsContent: View {
             DispatchQueue.main.async {
                 if granted {
                     contactsPermissionStatus = .authorized
-                    // Navigate to contacts screen or show contacts
+                    // Fetch contacts after permission is granted
+                    fetchContacts()
                 } else {
                     contactsPermissionStatus = .denied
                 }
+            }
+        }
+    }
+    
+    private func fetchContacts() {
+        guard contactsPermissionStatus == .authorized else { return }
+        
+        // Update loading state on main thread
+        DispatchQueue.main.async {
+            self.isLoadingContacts = true
+        }
+        
+        // Perform contact enumeration on background thread
+        DispatchQueue.global(qos: .userInitiated).async {
+            let store = CNContactStore()
+            
+            // Keys to fetch from contacts
+            let keysToFetch: [CNKeyDescriptor] = [
+                CNContactGivenNameKey as CNKeyDescriptor,
+                CNContactFamilyNameKey as CNKeyDescriptor,
+                CNContactPhoneNumbersKey as CNKeyDescriptor,
+                CNContactEmailAddressesKey as CNKeyDescriptor
+            ]
+            
+            // Create fetch request
+            let request = CNContactFetchRequest(keysToFetch: keysToFetch)
+            request.sortOrder = .givenName
+            
+            var fetchedContacts: [ContactItem] = []
+            
+            do {
+                try store.enumerateContacts(with: request) { contact, stop in
+                    // Get name
+                    let name = "\(contact.givenName) \(contact.familyName)".trimmingCharacters(in: .whitespaces)
+                    
+                    // Skip if no name and no phone/email
+                    guard !name.isEmpty || !contact.phoneNumbers.isEmpty || !contact.emailAddresses.isEmpty else {
+                        return
+                    }
+                    
+                    // Extract phone numbers
+                    let phoneNumbers = contact.phoneNumbers.compactMap { phoneNumber -> String? in
+                        phoneNumber.value.stringValue
+                    }
+                    
+                    // Extract email addresses
+                    let emailAddresses = contact.emailAddresses.compactMap { email -> String? in
+                        email.value as String
+                    }
+                    
+                    // Only add if has at least phone or email
+                    if !phoneNumbers.isEmpty || !emailAddresses.isEmpty {
+                        let contactItem = ContactItem(
+                            id: contact.identifier,
+                            name: name.isEmpty ? (phoneNumbers.first ?? emailAddresses.first ?? "") : name,
+                            phoneNumbers: phoneNumbers,
+                            emailAddresses: emailAddresses
+                        )
+                        fetchedContacts.append(contactItem)
+                    }
+                }
+                
+                // Sort contacts by name (still on background thread)
+                fetchedContacts.sort { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+                
+                // Update UI on main thread
+                DispatchQueue.main.async {
+                    self.contacts = fetchedContacts
+                    self.isLoadingContacts = false
+                }
+            } catch {
+                print("Error fetching contacts: \(error)")
+                // Update UI on main thread even on error
+                DispatchQueue.main.async {
+                    self.isLoadingContacts = false
+                }
+            }
+        }
+    }
+    
+    
+    private func inviteContact(_ contact: ContactItem) {
+        guard let userId = currentUserId else { return }
+        
+        // Generate invite link
+        AppsFlyerService.shared.generateInviteLinkWithHelper(referrerUserId: userId) { url in
+            let inviteLink: String
+            
+            if let url = url {
+                inviteLink = url.absoluteString
+            } else {
+                inviteLink = AppsFlyerService.shared.generateInviteLink(referrerUserId: userId)
+            }
+            
+            let message = "Checkout my music taste on Tune64 \(inviteLink)"
+            
+            DispatchQueue.main.async {
+                // Always copy the invite link to clipboard as backup
+                UIPasteboard.general.string = inviteLink
+                
+                // Find the topmost presented view controller (which should be the sheet)
+                guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+                      let rootViewController = windowScene.windows.first?.rootViewController else {
+                    return
+                }
+                
+                // Get the topmost presented view controller
+                var topViewController = rootViewController
+                while let presented = topViewController.presentedViewController {
+                    topViewController = presented
+                }
+                
+                // Prefer SMS if phone number is available
+                if let phoneNumber = contact.phoneNumbers.first {
+                    // Clean phone number
+                    let cleanPhone = phoneNumber.replacingOccurrences(of: " ", with: "")
+                        .replacingOccurrences(of: "-", with: "")
+                        .replacingOccurrences(of: "(", with: "")
+                        .replacingOccurrences(of: ")", with: "")
+                    
+                    // Use MFMessageComposeViewController to pre-fill message body
+                    if MFMessageComposeViewController.canSendText() {
+                        let messageComposer = MFMessageComposeViewController()
+                        messageComposer.messageComposeDelegate = MessageComposeDelegate.shared
+                        messageComposer.recipients = [cleanPhone]
+                        messageComposer.body = message
+                        
+                        // Store userId for logging after send
+                        MessageComposeDelegate.shared.userId = userId
+                        
+                        // Present from the topmost view controller (the sheet)
+                        topViewController.present(messageComposer, animated: true)
+                        AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "sms")
+                        return
+                    } else {
+                        // Fallback to URL scheme if Messages not available
+                        if let smsURL = URL(string: "sms://\(cleanPhone)") {
+                            UIPasteboard.general.string = message
+                            UIApplication.shared.open(smsURL)
+                            AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "sms")
+                            return
+                        }
+                    }
+                }
+                
+                // Try email if no phone number or SMS failed
+                if let email = contact.emailAddresses.first {
+                    // Use MFMailComposeViewController to pre-fill email body
+                    if MFMailComposeViewController.canSendMail() {
+                        let mailComposer = MFMailComposeViewController()
+                        mailComposer.mailComposeDelegate = MailComposeDelegate.shared
+                        mailComposer.setToRecipients([email])
+                        mailComposer.setSubject("Checkout my music taste on Tune64")
+                        mailComposer.setMessageBody(message, isHTML: false)
+                        
+                        // Store userId for logging after send
+                        MailComposeDelegate.shared.userId = userId
+                        
+                        // Present from the topmost view controller (the sheet)
+                        topViewController.present(mailComposer, animated: true)
+                        AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "email")
+                        return
+                    } else {
+                        // Fallback to mailto: URL scheme
+                        if let emailURL = URL(string: "mailto:\(email)?subject=Checkout my music taste on Tune64&body=\(message.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
+                            UIApplication.shared.open(emailURL)
+                            AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "email")
+                            return
+                        }
+                    }
+                }
+                
+                // Fallback to share sheet if compose views not available
+                let activityVC = UIActivityViewController(
+                    activityItems: [message],
+                    applicationActivities: nil
+                )
+                
+                activityVC.completionWithItemsHandler = { activityType, completed, returnedItems, error in
+                    if completed {
+                        let method = activityType?.rawValue ?? "unknown"
+                        AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: method)
+                    }
+                }
+                
+                if let popover = activityVC.popoverPresentationController {
+                    popover.sourceView = topViewController.view
+                    popover.sourceRect = CGRect(x: topViewController.view.bounds.midX, y: topViewController.view.bounds.midY, width: 0, height: 0)
+                    popover.permittedArrowDirections = []
+                }
+                topViewController.present(activityVC, animated: true)
             }
         }
     }
@@ -1397,7 +1676,7 @@ struct FriendsContent: View {
             
             DispatchQueue.main.async {
                 // Format message without URL - the URL will be passed separately so Instagram can make it clickable
-                let message = "Join me on Tune64!"
+                let message = "Checkout my music taste on Tune64"
                 
                 // First, try Instagram's share sheet URL scheme (more direct)
                 // This opens Instagram's interface directly if available
@@ -1429,46 +1708,271 @@ struct FriendsContent: View {
     
     private func loadQRCodeImage() {
         Task {
-            // TODO: Implement QR code generation
-            // For now, this is a placeholder that will be implemented later
-            // The QR code should contain the invite link: https://tune64.app/invite?referrerId=\(userId)
-            
             guard let userId = currentUserId else {
                 // Wait for user ID if not available yet
                 return
             }
             
-            // Placeholder: Generate or load QR code image
-            // This will be implemented later with actual QR code generation
-            // For now, create a placeholder image
-            // Create a placeholder image (will be replaced with actual QR code)
-            let size = CGSize(width: 1080, height: 1080) // Instagram Stories size
-            let renderer = UIGraphicsImageRenderer(size: size)
-            let placeholderImage = renderer.image { context in
-                // White background
-                UIColor.white.setFill()
-                context.fill(CGRect(origin: .zero, size: size))
-                
-                // Placeholder text
-                let text = "QR Code\n(Coming Soon)"
-                let attributes: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 48, weight: .bold),
-                    .foregroundColor: UIColor.black
-                ]
-                let attributedString = NSAttributedString(string: text, attributes: attributes)
-                let textSize = attributedString.size()
-                let textRect = CGRect(
-                    x: (size.width - textSize.width) / 2,
-                    y: (size.height - textSize.height) / 2,
-                    width: textSize.width,
-                    height: textSize.height
-                )
-                attributedString.draw(in: textRect)
+            // Generate invite link
+            let inviteLink = await withCheckedContinuation { continuation in
+                AppsFlyerService.shared.generateInviteLinkWithHelper(referrerUserId: userId) { url in
+                    let link: String
+                    if let url = url {
+                        link = url.absoluteString
+                    } else {
+                        link = AppsFlyerService.shared.generateInviteLink(referrerUserId: userId)
+                    }
+                    continuation.resume(returning: link)
+                }
             }
+            
+            // Fetch user profile data first
+            var profileUsername: String?
+            var profileFullName: String?
+            var profileAvatarUrl: String?
+            
+            do {
+                struct ProfileResponse: Codable {
+                    let username: String?
+                    let fullName: String?
+                    let avatarUrl: String?
+                    
+                    enum CodingKeys: String, CodingKey {
+                        case username
+                        case fullName = "full_name"
+                        case avatarUrl = "avatar_url"
+                    }
+                }
+                
+                let profile: ProfileResponse = try await SupabaseManager.client
+                    .from("profiles")
+                    .select("username, full_name, avatar_url")
+                    .eq("id", value: userId)
+                    .single()
+                    .execute()
+                    .value
+                
+                profileUsername = profile.username
+                profileFullName = profile.fullName
+                profileAvatarUrl = profile.avatarUrl
+                
+                await MainActor.run {
+                    userProfileData = (profile.username, profile.fullName, profile.avatarUrl)
+                }
+            } catch {
+                print("⚠️ Error fetching profile for QR code: \(error)")
+            }
+            
+            // Create shareable image with QR code and profile info
+            let shareableImage = await createShareableStoryImage(
+                inviteLink: inviteLink,
+                username: profileUsername,
+                fullName: profileFullName,
+                avatarUrl: profileAvatarUrl
+            )
+            
             await MainActor.run {
-                qrCodeImage = placeholderImage
+                self.qrCodeImage = shareableImage
             }
         }
+    }
+    
+    private func createShareableStoryImage(inviteLink: String, username: String?, fullName: String?, avatarUrl: String?) async -> UIImage? {
+        // 1. Create background image (Instagram Stories size: 1080x1080)
+        let size = CGSize(width: 1080, height: 1080)
+        let topPadding: CGFloat = 60
+        let bottomPadding: CGFloat = 60
+        
+        // 2. Generate QR code from invite link
+        guard let qrCodeImage = inviteLink.generateQRCode(scale: 20.0) else {
+            print("⚠️ Failed to generate QR code")
+            return nil
+        }
+        
+        // 3. Begin Image Context to composite background + QR code
+        let renderer = UIGraphicsImageRenderer(size: size)
+        
+        // Load avatar image asynchronously
+        var avatarImage: UIImage? = nil
+        if let avatarUrlString = avatarUrl, let avatarURL = URL(string: avatarUrlString) {
+            do {
+                let (data, _) = try await URLSession.shared.data(from: avatarURL)
+                avatarImage = UIImage(data: data)
+            } catch {
+                print("⚠️ Error loading avatar image: \(error)")
+            }
+        }
+        
+        // Load app icon from TuneTown/app-icon-transparent.png
+        var appIconImage: UIImage? = nil
+        if let iconURL = Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png"),
+           let iconData = try? Data(contentsOf: iconURL) {
+            appIconImage = UIImage(data: iconData)
+        } else if let iconAsset = UIImage(named: "app-icon-transparent") {
+            // Fallback to UIImage(named:) if in Assets catalog
+            appIconImage = iconAsset
+        }
+        
+        let combinedImage = renderer.image { context in
+            // A. Draw black background (fill entire story composer dimension)
+            UIColor.black.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            
+            // B. Draw profile section with top padding
+            let topSectionHeight: CGFloat = 180
+            let iconSize: CGFloat = 120 // Bigger icon
+            let iconY: CGFloat = topPadding + 20 // Position with top padding
+            // Calculate center position, then offset left by half the combined width (icon + text + spacing)
+            let tune64Text = "Tune64"
+            let monumentFontLogo = UIFont(name: "MonumentExtended-Regular", size: 48) ?? UIFont.systemFont(ofSize: 48, weight: .bold)
+            let logoAttributes: [NSAttributedString.Key: Any] = [
+                .font: monumentFontLogo,
+                .foregroundColor: UIColor.white
+            ]
+            let logoString = NSAttributedString(string: tune64Text, attributes: logoAttributes)
+            let logoSize = logoString.size()
+            let spacing: CGFloat = 20
+            let combinedWidth = iconSize + spacing + logoSize.width
+            let iconX = (size.width - combinedWidth) / 2
+            let iconRect = CGRect(x: iconX, y: iconY, width: iconSize, height: iconSize)
+            
+            if let appIcon = appIconImage {
+                appIcon.draw(in: iconRect)
+            }
+            
+            // "Tune64" text to the right of the icon, vertically centered
+            let logoRect = CGRect(
+                x: iconRect.maxX + spacing,
+                y: iconY + (iconSize - logoSize.height) / 2,
+                width: logoSize.width,
+                height: logoSize.height
+            )
+            logoString.draw(in: logoRect)
+            
+            // Profile section Y position (below icon + text)
+            let profileSectionY: CGFloat = iconY + iconSize + 40 // Position below app icon + "Tune64" text with spacing
+            
+            // Profile picture (rounded square)
+            let profilePicSize: CGFloat = 120
+            let profilePicX = (size.width - profilePicSize) / 2
+            let profilePicRect = CGRect(x: profilePicX, y: profileSectionY, width: profilePicSize, height: profilePicSize)
+            let cornerRadius: CGFloat = 24 // Rounded corners
+            
+            if let avatarImg = avatarImage {
+                // Draw avatar with rounded square clipping
+                context.cgContext.saveGState()
+                let path = UIBezierPath(roundedRect: profilePicRect, cornerRadius: cornerRadius)
+                context.cgContext.addPath(path.cgPath)
+                context.cgContext.clip()
+                avatarImg.draw(in: profilePicRect)
+                context.cgContext.restoreGState()
+                
+                // Draw white border around profile picture
+                context.cgContext.setStrokeColor(UIColor.white.cgColor)
+                context.cgContext.setLineWidth(4.0)
+                let borderPath = UIBezierPath(roundedRect: profilePicRect, cornerRadius: cornerRadius)
+                context.cgContext.addPath(borderPath.cgPath)
+                context.cgContext.strokePath()
+            } else {
+                // Draw placeholder rounded square
+                context.cgContext.setFillColor(UIColor.white.withAlphaComponent(0.2).cgColor)
+                let placeholderPath = UIBezierPath(roundedRect: profilePicRect, cornerRadius: cornerRadius)
+                context.cgContext.addPath(placeholderPath.cgPath)
+                context.cgContext.fillPath()
+                context.cgContext.setStrokeColor(UIColor.white.cgColor)
+                context.cgContext.setLineWidth(4.0)
+                context.cgContext.addPath(placeholderPath.cgPath)
+                context.cgContext.strokePath()
+            }
+            
+            // Display name or username (using Monument font)
+            let displayText = fullName ?? username ?? ""
+            if !displayText.isEmpty {
+                let monumentFont = UIFont(name: "MonumentExtended-Regular", size: 42) ?? UIFont.systemFont(ofSize: 42, weight: .bold)
+                let nameAttributes: [NSAttributedString.Key: Any] = [
+                    .font: monumentFont,
+                    .foregroundColor: UIColor.white
+                ]
+                let nameString = NSAttributedString(string: displayText, attributes: nameAttributes)
+                let nameSize = nameString.size()
+                let nameRect = CGRect(
+                    x: (size.width - nameSize.width) / 2,
+                    y: profilePicRect.maxY + 20,
+                    width: nameSize.width,
+                    height: nameSize.height
+                )
+                nameString.draw(in: nameRect)
+            }
+            
+            // Username (if we have both full name and username) - using Monument font
+            if let username = username, fullName != nil {
+                let usernameText = "@\(username)"
+                let monumentFontSmall = UIFont(name: "MonumentExtended-Regular", size: 30) ?? UIFont.systemFont(ofSize: 30, weight: .medium)
+                let usernameAttributes: [NSAttributedString.Key: Any] = [
+                    .font: monumentFontSmall,
+                    .foregroundColor: UIColor.white.withAlphaComponent(0.85)
+                ]
+                let usernameString = NSAttributedString(string: usernameText, attributes: usernameAttributes)
+                let usernameSize = usernameString.size()
+                let usernameRect = CGRect(
+                    x: (size.width - usernameSize.width) / 2,
+                    y: profilePicRect.maxY + (fullName != nil ? 75 : 20),
+                    width: usernameSize.width,
+                    height: usernameSize.height
+                )
+                usernameString.draw(in: usernameRect)
+            }
+            
+            // D. Define QR code size and position (centered, below profile section with spacing)
+            // Calculate available space for QR code and text
+            let maxQRBottom = size.height - bottomPadding
+            let availableHeightForQR = maxQRBottom - (profileSectionY + topSectionHeight + 60)
+            
+            // Adjust QR size if needed to fit with padding
+            let qrSize = CGSize(width: 500, height: min(500, availableHeightForQR - 100)) // Leave room for text below
+            let xPosition = (size.width - qrSize.width) / 2 // Centered horizontally
+            let spacingAboveQR: CGFloat = 70 // Extra spacing between profile section and QR code
+            let yPosition = profileSectionY + topSectionHeight + spacingAboveQR // Below profile section
+            let qrRect = CGRect(x: xPosition, y: yPosition, width: qrSize.width, height: qrSize.height)
+            
+            // C. Draw QR code with white color (transparent background from extension)
+            // Since the QR code is transparent (alpha mask), we need to tint it white
+            context.cgContext.saveGState()
+            // Fill the QR area with white first
+            context.cgContext.setFillColor(UIColor.white.cgColor)
+            context.cgContext.fill(qrRect)
+            // Use destinationIn blend mode: QR code acts as mask, keeping white only where QR is opaque
+            context.cgContext.setBlendMode(.destinationIn)
+            // Draw the QR code (transparent background, opaque QR pattern)
+            if let cgImage = qrCodeImage.cgImage {
+                context.cgContext.draw(cgImage, in: qrRect)
+            }
+            context.cgContext.restoreGState()
+            
+            // D. Optional: Add app name/text below QR code
+            let appName = "Checkout my music taste on Tune64"
+            let monumentFontText = UIFont(name: "MonumentExtended-Regular", size: 34) ?? UIFont.systemFont(ofSize: 34, weight: .bold)
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: monumentFontText,
+                .foregroundColor: UIColor.white
+            ]
+            let attributedString = NSAttributedString(string: appName, attributes: attributes)
+            let textSize = attributedString.size()
+            // E. Position text below QR code with bottom padding
+            let spacingBelowQR: CGFloat = 40 // Extra spacing between QR code and text
+            let textBottomY = yPosition + qrSize.height + spacingBelowQR
+            // Ensure text doesn't go below bottom padding
+            let textY = min(textBottomY, size.height - bottomPadding - textSize.height - 10)
+            let textRect = CGRect(
+                x: (size.width - textSize.width) / 2,
+                y: textY,
+                width: textSize.width,
+                height: textSize.height
+            )
+            attributedString.draw(in: textRect)
+        }
+        
+        return combinedImage
     }
     
     private func shareQRCodeToInstagramStories() {
@@ -1536,7 +2040,7 @@ struct FriendsContent: View {
             
             DispatchQueue.main.async {
                 // Format message without URL - the URL will be passed separately so Instagram can make it clickable
-                let message = "Join me on Tune64!"
+                let message = "Checkout my music taste on Tune64"
                 
                 // First, try Instagram's share sheet URL scheme (more direct)
                 // This opens Instagram's interface directly if available
@@ -2251,6 +2755,326 @@ struct SectionTab: View {
     }
 }
 
+// MARK: - Contacts Sheet View
+struct ContactsSheetView: View {
+    let contacts: [ContactItem]
+    let isLoadingContacts: Bool
+    let currentUserId: String?
+    let onInvite: (ContactItem) -> Void
+    
+    @Environment(\.dismiss) var dismiss
+    @State private var contactsSearchText = ""
+    
+    var filteredContacts: [ContactItem] {
+        if contactsSearchText.isEmpty {
+            return contacts
+        }
+        let searchLower = contactsSearchText.lowercased()
+        return contacts.filter { contact in
+            contact.displayName.lowercased().contains(searchLower) ||
+            contact.phoneNumbers.joined().contains(searchLower) ||
+            contact.emailAddresses.joined(separator: " ").lowercased().contains(searchLower)
+        }
+    }
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                // Background
+                Color.black.ignoresSafeArea()
+                
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        // Search Bar for Contacts
+                        HStack {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                .padding(.leading, 16)
+                            
+                            TextField("Search contacts", text: $contactsSearchText)
+                                .foregroundColor(.white)
+                                .font(.system(size: 16))
+                            
+                            if !contactsSearchText.isEmpty {
+                                Button(action: {
+                                    contactsSearchText = ""
+                                }) {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                }
+                                .padding(.trailing, 16)
+                            }
+                        }
+                        .frame(height: 44)
+                        .background(Color.white.opacity(0.1))
+                        .cornerRadius(12)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        
+                        // Contacts Count
+                        HStack {
+                            Text("\(filteredContacts.count) contact\(filteredContacts.count == 1 ? "" : "s")")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 20)
+                        
+                        // Contacts List
+                        if isLoadingContacts {
+                            HStack {
+                                Spacer()
+                                ProgressView()
+                                    .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
+                                Spacer()
+                            }
+                            .padding(.vertical, 40)
+                        } else if filteredContacts.isEmpty {
+                            VStack(spacing: 12) {
+                                Image(systemName: contactsSearchText.isEmpty ? "person.crop.circle.badge.questionmark" : "magnifyingglass")
+                                    .font(.system(size: 48))
+                                    .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                Text(contactsSearchText.isEmpty ? "No contacts found" : "No matching contacts")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(.white)
+                                Text(contactsSearchText.isEmpty ? "Your contacts will appear here" : "Try a different search term")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                            }
+                            .padding(.vertical, 60)
+                        } else {
+                            ForEach(filteredContacts) { contact in
+                                ContactRow(
+                                    contact: contact,
+                                    onInvite: {
+                                        // Call the invite handler which will set up the compose views
+                                        onInvite(contact)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    .padding(.bottom, 20)
+                }
+            }
+            .navigationTitle("Invite from Contacts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                    .foregroundColor(.white)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Contacts List View (for inline use, keeping for backwards compatibility)
+struct ContactsListView: View {
+    let contacts: [ContactItem]
+    let isLoadingContacts: Bool
+    let currentUserId: String?
+    let onInvite: (ContactItem) -> Void
+    
+    @State private var contactsSearchText = ""
+    
+    var filteredContacts: [ContactItem] {
+        if contactsSearchText.isEmpty {
+            return contacts
+        }
+        let searchLower = contactsSearchText.lowercased()
+        return contacts.filter { contact in
+            contact.displayName.lowercased().contains(searchLower) ||
+            contact.phoneNumbers.joined().contains(searchLower) ||
+            contact.emailAddresses.joined(separator: " ").lowercased().contains(searchLower)
+        }
+    }
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            // Section Header
+            HStack {
+                Text("CONTACTS")
+                    .font(.monumentExtended(size: 16))
+                    .foregroundColor(.white)
+                Spacer()
+                Text("\(contacts.count)")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+            }
+            .padding(.horizontal, 20)
+            
+            // Search Bar for Contacts
+            HStack {
+                Image(systemName: "magnifyingglass")
+                    .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                    .padding(.leading, 16)
+                
+                TextField("Search contacts", text: $contactsSearchText)
+                    .foregroundColor(.white)
+                    .font(.system(size: 16))
+                
+                if !contactsSearchText.isEmpty {
+                    Button(action: {
+                        contactsSearchText = ""
+                    }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                    }
+                    .padding(.trailing, 16)
+                }
+            }
+            .frame(height: 44)
+            .background(Color.white.opacity(0.1))
+            .cornerRadius(12)
+            .padding(.horizontal, 20)
+            
+            // Contacts List
+            if isLoadingContacts {
+                HStack {
+                    Spacer()
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
+                    Spacer()
+                }
+                .padding(.vertical, 40)
+            } else if filteredContacts.isEmpty {
+                EmptyStateView(
+                    icon: "person.crop.circle.badge.questionmark",
+                    title: contactsSearchText.isEmpty ? "No contacts found" : "No matching contacts",
+                    message: contactsSearchText.isEmpty ? "Your contacts will appear here" : "Try a different search term"
+                )
+                .padding(.vertical, 40)
+            } else {
+                ForEach(filteredContacts) { contact in
+                    ContactRow(
+                        contact: contact,
+                        onInvite: {
+                            onInvite(contact)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Contact Row
+struct ContactRow: View {
+    let contact: ContactItem
+    let onInvite: () -> Void
+    
+    var body: some View {
+        HStack(spacing: 12) {
+            // Contact Avatar (Initials)
+            ZStack {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(red: 127/255, green: 108/255, blue: 255/255), Color(red: 40/255, green: 199/255, blue: 250/255)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 48, height: 48)
+                
+                Text(getInitials(for: contact.displayName))
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(.white)
+            }
+            
+            VStack(alignment: .leading, spacing: 4) {
+                Text(contact.displayName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.white)
+                
+                // Show phone or email
+                if let phone = contact.phoneNumbers.first {
+                    Text(phone)
+                        .font(.system(size: 14))
+                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                } else if let email = contact.emailAddresses.first {
+                    Text(email)
+                        .font(.system(size: 14))
+                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                }
+            }
+            
+            Spacer()
+            
+            Button(action: onInvite) {
+                Text("Invite")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.43, blue: 0.78),
+                                Color(red: 127/255, green: 108/255, blue: 255/255)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .cornerRadius(12)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(Color.white.opacity(0.05))
+        .cornerRadius(12)
+        .padding(.horizontal, 20)
+    }
+    
+    private func getInitials(for name: String) -> String {
+        let components = name.components(separatedBy: " ").filter { !$0.isEmpty }
+        if components.count >= 2 {
+            return String(components[0].prefix(1) + components[components.count - 1].prefix(1)).uppercased()
+        } else if let first = components.first {
+            return String(first.prefix(2)).uppercased()
+        }
+        return "??"
+    }
+}
+
+// MARK: - Message Compose Delegate
+class MessageComposeDelegate: NSObject, MFMessageComposeViewControllerDelegate {
+    static let shared = MessageComposeDelegate()
+    var userId: String?
+    
+    func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
+        controller.dismiss(animated: true)
+        
+        if result == .sent, let userId = userId {
+            // Log successful send
+            AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "sms")
+        }
+        
+        userId = nil
+    }
+}
+
+// MARK: - Mail Compose Delegate
+class MailComposeDelegate: NSObject, MFMailComposeViewControllerDelegate {
+    static let shared = MailComposeDelegate()
+    var userId: String?
+    
+    func mailComposeController(_ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult, error: Error?) {
+        controller.dismiss(animated: true)
+        
+        if result == .sent, let userId = userId {
+            // Log successful send
+            AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "email")
+        }
+        
+        userId = nil
+    }
+}
+
 struct UserSearchResultRow: View {
     let user: UserSearchResult
     let currentUserId: String?
@@ -2604,6 +3428,53 @@ struct EditingModeBar: View {
         .cornerRadius(20)
     }
 }
+
+// MARK: - QR Code Generation Extension
+
+import CoreImage
+
+extension String {
+    /// Generate a crisp, transparent QR code image from a string
+    /// - Parameter scale: Scale factor for the QR code (higher = better quality, default: 10.0)
+    /// - Returns: UIImage with transparent background, or nil if generation fails
+    func generateQRCode(scale: CGFloat = 10.0) -> UIImage? {
+        // 1. Convert string to data
+        guard let data = self.data(using: .ascii) else { return nil }
+        
+        // 2. Create the CoreImage filter
+        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(data, forKey: "inputMessage")
+        
+        // "H" = High error correction. Allows the code to be readable even if slightly obstructed
+        // or if you want to overlay a small logo in the middle later.
+        filter.setValue("H", forKey: "inputCorrectionLevel")
+        
+        guard let qrImage = filter.outputImage else { return nil }
+        
+        // 3. SCALE IT UP
+        // CoreImage generates a 1x1 point image. If you just display it, it blurs.
+        // We must apply a transform to scale it up cleanly (nearest neighbor).
+        let transform = CGAffineTransform(scaleX: scale, y: scale)
+        let scaledImage = qrImage.transformed(by: transform)
+        
+        // 4. Make Background Transparent
+        // This filter turns White to Transparent and Black to Opaque.
+        // Use this to overlay the QR code on a colorful background.
+        guard let maskFilter = CIFilter(name: "CIMaskToAlpha") else { return nil }
+        maskFilter.setValue(scaledImage, forKey: kCIInputImageKey)
+        
+        guard let transparentImage = maskFilter.outputImage else { return nil }
+        
+        // 5. Convert to UIImage
+        let context = CIContext()
+        if let cgImage = context.createCGImage(transparentImage, from: transparentImage.extent) {
+            return UIImage(cgImage: cgImage)
+        }
+        
+        return nil
+    }
+}
+
 
 // Continue with modal views in next file...
 

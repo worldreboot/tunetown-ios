@@ -23,6 +23,7 @@ struct InboxView: View {
     @State private var offerToDecline: String?
     @State private var showCancelConfirmation = false
     @State private var offerToCancel: String?
+    @State private var isPro: Bool = false
     
     enum ViewMode {
         case incoming
@@ -224,6 +225,7 @@ struct InboxView: View {
         }
         .onAppear {
             Task {
+                await checkProStatus()
                 await fetchTradeOffers()
                 refreshBadgeCount()
             }
@@ -270,6 +272,20 @@ struct InboxView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("RefreshInboxBadge"))) { _ in
             // Badge will be refreshed when InboxView appears or when offers are fetched
+        }
+    }
+    
+    private func checkProStatus() async {
+        do {
+            let hasPro = try await EntitlementService.shared.hasProAccess()
+            await MainActor.run {
+                self.isPro = hasPro
+            }
+        } catch {
+            print("Error checking pro status: \(error)")
+            await MainActor.run {
+                self.isPro = false
+            }
         }
     }
     
@@ -436,6 +452,26 @@ struct InboxView: View {
     }
     
     private func handleAcceptOffer(offerId: String) {
+        guard isPro else {
+            // Trigger Superwall paywall for free users
+            SuperwallManager.shared.forcePresentPaywall(placement: "trade_trigger") {
+                // After paywall is dismissed, refresh pro status in case user upgraded
+                Task {
+                    await checkProStatus()
+                    // If user upgraded, proceed with accepting the offer
+                    await MainActor.run {
+                        if self.isPro {
+                            if let offer = incomingOffers.first(where: { $0.id == offerId }) {
+                                self.offerToConfirm = offer
+                                self.isConfirmModalVisible = true
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+        
         if let offer = incomingOffers.first(where: { $0.id == offerId }) {
             offerToConfirm = offer
             isConfirmModalVisible = true
@@ -471,8 +507,18 @@ struct InboxView: View {
                 print("Error accepting offer: \(error)")
                 await MainActor.run {
                     isAccepting = false
-                    let errorMessage = parseAcceptErrorMessage(from: error)
-                    showErrorAlert(title: "Error", message: errorMessage)
+                    let errorString = String(describing: error)
+                    if errorString.contains("PRO_REQUIRED") {
+                        // Trigger Superwall paywall for pro-required errors
+                        SuperwallManager.shared.forcePresentPaywall(placement: "trade_trigger") {
+                            Task {
+                                await checkProStatus()
+                            }
+                        }
+                    } else {
+                        let errorMessage = parseAcceptErrorMessage(from: error)
+                        showErrorAlert(title: "Error", message: errorMessage)
+                    }
                 }
             }
         }
@@ -549,7 +595,9 @@ struct InboxView: View {
     
     private func parseAcceptErrorMessage(from error: Error) -> String {
         let errorString = String(describing: error)
-        if errorString.contains("INSUFFICIENT_FUNDS") {
+        if errorString.contains("PRO_REQUIRED") {
+            return "Trading is a Pro feature. Please upgrade to Pro to accept trade offers."
+        } else if errorString.contains("INSUFFICIENT_FUNDS") {
             return "Insufficient funds to complete this trade."
         } else if errorString.contains("INTEGRITY_ERROR") {
             return "Some items are no longer available."
