@@ -179,10 +179,6 @@ struct CreateTradeModal: View {
     
     private func selectedCardView(item: SelectedTradeCard) -> some View {
         ZStack(alignment: .topLeading) {
-            let colors = getCardColorsFromPalettes(item.albumArtPalettes)
-            let bgColor = colors.backgroundColor ?? "#1A1B2E"
-            let borderColor = colors.borderColor ?? "#7F6CFF"
-            
             CardView(
                 card: UserCard(
                     id: item.id,
@@ -198,14 +194,6 @@ struct CreateTradeModal: View {
                 cardWidth: selectedCardWidth,
                 cardHeight: selectedCardHeight,
                 onPress: {}
-            )
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(Color(hex: bgColor) ?? Color(red: 26/255, green: 27/255, blue: 46/255))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(Color(hex: borderColor) ?? Color(red: 127/255, green: 108/255, blue: 255/255), lineWidth: 2)
-                    )
             )
             
             // Remove button

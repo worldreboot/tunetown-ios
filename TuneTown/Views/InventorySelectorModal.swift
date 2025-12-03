@@ -267,15 +267,11 @@ struct InventorySelectorModal: View {
                     onPress: {},
                     isInteractive: false
                 )
-                .background(
+                .overlay(
                     RoundedRectangle(cornerRadius: 18)
-                        .fill(Color(hex: "#1A1B2E") ?? Color(red: 26/255, green: 27/255, blue: 46/255))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18)
-                                .stroke(isSelected ? Color(red: 127/255, green: 108/255, blue: 255/255) : Color.clear, lineWidth: 2)
-                        )
-                        .shadow(color: isSelected ? Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.35) : .clear, radius: 10, x: 0, y: 6)
+                        .stroke(isSelected ? Color(red: 127/255, green: 108/255, blue: 255/255) : Color.clear, lineWidth: 2)
                 )
+                .shadow(color: isSelected ? Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.35) : .clear, radius: 10, x: 0, y: 6)
                 
                 if isSelected {
                     VStack {
@@ -299,9 +295,6 @@ struct InventorySelectorModal: View {
     
     private func dropCardView(card: SimpleDropDetails) -> some View {
         let isSelected = selectedInventory.contains { $0.type == .drop && $0.id == card.id }
-        let colors = getCardColorsFromPalettes(card.albumArtPalettes)
-        let bgColor = colors.backgroundColor ?? "#1A1B2E"
-        let borderColor = colors.borderColor ?? "#7F6CFF"
         
         return Button(action: {
             print("🎯 [InventorySelectorModal] Tapped drop card \(card.id), currently selected: \(isSelected)")
@@ -336,15 +329,11 @@ struct InventorySelectorModal: View {
                     onPress: {},
                     isInteractive: false
                 )
-                .background(
+                .overlay(
                     RoundedRectangle(cornerRadius: 18)
-                        .fill(Color(hex: bgColor) ?? Color(red: 26/255, green: 27/255, blue: 46/255))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18)
-                                .stroke(isSelected ? Color(red: 127/255, green: 108/255, blue: 255/255) : Color(hex: borderColor) ?? Color(red: 127/255, green: 108/255, blue: 255/255), lineWidth: 2)
-                        )
-                        .shadow(color: isSelected ? Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.35) : .clear, radius: 10, x: 0, y: 6)
+                        .stroke(isSelected ? Color(red: 127/255, green: 108/255, blue: 255/255) : Color.clear, lineWidth: 2)
                 )
+                .shadow(color: isSelected ? Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.35) : .clear, radius: 10, x: 0, y: 6)
                 
                 if isSelected {
                     VStack {

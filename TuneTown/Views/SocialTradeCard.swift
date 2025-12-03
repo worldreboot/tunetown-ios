@@ -15,8 +15,11 @@ struct SocialTradeCard: View {
     @State private var showDropdown = false
     
     private var isOwnListing: Bool {
-        guard let currentUserId = currentUserId else { return false }
-        return listing.listerUserId == currentUserId
+        guard let currentUserId = currentUserId, !currentUserId.isEmpty else { return false }
+        // Normalize both IDs by trimming whitespace and converting to lowercase for comparison
+        let normalizedListerId = listing.listerUserId.trimmingCharacters(in: .whitespaces).lowercased()
+        let normalizedCurrentId = currentUserId.trimmingCharacters(in: .whitespaces).lowercased()
+        return normalizedListerId == normalizedCurrentId
     }
     
     private var offeredDrops: [DropDetails] {
@@ -29,7 +32,15 @@ struct SocialTradeCard: View {
     }
     
     private var cardSize: CGFloat {
-        (UIScreen.main.bounds.width - 60) / 2
+        // Account for:
+        // - TradeView container padding: 20 * 2 = 40
+        // - SocialTradeCard padding: 12 * 2 = 24 (Reduced from 20)
+        // - Grid spacing between cards: 12 (Reduced from 16)
+        // Total deduction: 76
+        // This ensures cards have enough space and don't overlap
+        let screenWidth = UIScreen.main.bounds.width
+        let availableWidth = screenWidth - 76
+        return availableWidth / 2
     }
     
     var body: some View {
@@ -76,14 +87,28 @@ struct SocialTradeCard: View {
                 
                 Spacer()
                 
+                // Always show 3-dots button for own listings
                 if isOwnListing {
                     Button(action: {
-                        showDropdown.toggle()
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                            showDropdown.toggle()
+                        }
                     }) {
-                        Image(systemName: "ellipsis")
-                            .foregroundColor(.white)
-                            .font(.system(size: 20))
+                        ZStack {
+                            Circle()
+                                .fill(showDropdown ? Color.white.opacity(0.25) : Color.white.opacity(0.15))
+                                .frame(width: 36, height: 36)
+                            
+                            Image(systemName: "ellipsis")
+                                .foregroundColor(.white)
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .overlay(
+                            Circle()
+                                .stroke(Color.white.opacity(0.3), lineWidth: 1)
+                        )
                     }
+                    .buttonStyle(PlainButtonStyle())
                 }
             }
             
@@ -97,14 +122,10 @@ struct SocialTradeCard: View {
             
             // Cards Grid
             LazyVGrid(columns: [
-                GridItem(.flexible(), spacing: 8),
-                GridItem(.flexible(), spacing: 8)
-            ], spacing: 8) {
+                GridItem(.flexible(), spacing: 12),
+                GridItem(.flexible(), spacing: 12)
+            ], spacing: 12) {
                 ForEach(dropsToShow) { drop in
-                    let colors = getCardColorsFromPalettes(drop.albumArtPalettes)
-                    let bgColor = colors.backgroundColor ?? "#1a1a1a"
-                    let borderColor = colors.borderColor ?? "#333"
-                    
                     CardView(
                         card: UserCard(
                             id: drop.id,
@@ -118,22 +139,17 @@ struct SocialTradeCard: View {
                             droppedAt: nil
                         ),
                         cardWidth: cardSize,
-                        cardHeight: cardSize * 1.5,
-                        onPress: onPress
+                        cardHeight: cardSize * 1.6,
+                        onPress: onPress,
+                        enableScrollAnimation: true
                     )
-                    .background(
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(Color(hex: bgColor) ?? Color(red: 26/255, green: 26/255, blue: 30/255))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .stroke(Color(hex: borderColor) ?? Color.gray, lineWidth: 2)
-                            )
-                    )
+                    .id("\(drop.id)-\(cardSize)") // Stable ID to prevent layout animations
                 }
             }
             
             // Trade Button - Only show if not user's own listing
-            if !isOwnListing, let onTradePress = onTradePress {
+            // Show button if: currentUserId is nil/empty OR listing doesn't belong to current user
+            if let onTradePress = onTradePress, !isOwnListing {
                 Button(action: onTradePress) {
                     HStack(spacing: 8) {
                         Image(systemName: "arrow.triangle.2.circlepath")
@@ -160,35 +176,57 @@ struct SocialTradeCard: View {
                 }
             }
         }
-        .padding(20)
-        .background(Color(white: 0.1))
-        .cornerRadius(20)
+        .padding(12)
         .overlay(
             Group {
                 if showDropdown {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Button(action: {
-                            onRemoveFromMarket?()
-                            showDropdown = false
-                        }) {
-                            HStack {
-                                Image(systemName: "trash")
-                                Text("Remove from Market")
+                    ZStack(alignment: .topTrailing) {
+                        // Background tap to dismiss
+                        Color.black.opacity(0.01)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                withAnimation {
+                                    showDropdown = false
+                                }
                             }
-                            .font(.system(size: 14))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .background(Color(white: 0.2))
+                        
+                        // Dropdown menu
+                        VStack(alignment: .leading, spacing: 0) {
+                            Button(action: {
+                                onRemoveFromMarket?()
+                                withAnimation {
+                                    showDropdown = false
+                                }
+                            }) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 14))
+                                    Text("Remove from Market")
+                                        .font(.system(size: 14))
+                                }
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(PlainButtonStyle())
                         }
+                        .background(Color(white: 0.2))
+                        .cornerRadius(12)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.white.opacity(0.1), lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.4), radius: 12, x: 0, y: 4)
+                        .frame(width: 200)
+                        .offset(x: -8, y: 48)
                     }
-                    .background(Color(white: 0.15))
-                    .cornerRadius(12)
-                    .offset(x: -20, y: 40)
                 }
             },
             alignment: .topTrailing
         )
+        .zIndex(showDropdown ? 1000 : 1)
+        .animation(.none, value: listing)
     }
 }
 

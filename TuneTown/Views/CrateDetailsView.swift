@@ -374,7 +374,7 @@ class CrateDetailsViewModel: ObservableObject {
                     )
                 }
                 
-                // Find winner
+                // Find winner BEFORE shuffling
                 if let winner = self.drops.first(where: { $0.isWinner }) {
                     self.winnerDrop = winner
                 } else if let dropPayload = result.dropPayload,
@@ -392,6 +392,24 @@ class CrateDetailsViewModel: ObservableObject {
                 // Store collected track ID for navigation
                 if let winner = self.winnerDrop {
                     self.collectedTrackId = winner.id
+                }
+                
+                // Shuffle the drops array so the winner appears in a random position
+                // This adds anticipation to the animation instead of always showing the drop first
+                if let winnerId = self.winnerDrop?.id {
+                    // Shuffle the array
+                    self.drops.shuffle()
+                    
+                    // Re-find the winner after shuffling to ensure the reference is correct
+                    // (The winner object itself is still valid, but we want to make sure)
+                    if let shuffledWinner = self.drops.first(where: { $0.id == winnerId }) {
+                        self.winnerDrop = shuffledWinner
+                        print("🎲 Cards shuffled - winner now at position \(self.drops.firstIndex(where: { $0.id == winnerId }) ?? -1)")
+                    }
+                } else {
+                    // If no winner found, still shuffle for variety
+                    self.drops.shuffle()
+                    print("🎲 Cards shuffled (no winner identified)")
                 }
                 
                 // Prepare Reel (multiply drops)
@@ -429,13 +447,21 @@ class CrateDetailsViewModel: ObservableObject {
             // Instead, it returns a success response with discography_sync_triggered status
             // The polling logic above handles that case
             
-            // Check for daily limit error (check both error code and message)
-            if fullErrorDescription.contains("daily_lootbox_limit_reached") || 
-               fullErrorDescription.contains("daily lootbox limit reached") ||
-               fullErrorDescription.contains("upgrade to pro for unlimited opens") {
-                // Show Superwall paywall directly
+            // Check for daily limit error (check error code P0001, message, and description)
+            // PostgrestError from Supabase returns code "P0001" for daily_lootbox_limit_reached
+            let isDailyLimitError = fullErrorDescription.contains("daily_lootbox_limit_reached") || 
+                                    fullErrorDescription.contains("daily lootbox limit reached") ||
+                                    fullErrorDescription.contains("upgrade to pro for unlimited opens") ||
+                                    fullErrorDescription.contains("p0001") ||
+                                    errorString.contains("P0001")
+            
+            if isDailyLimitError {
+                print("✅ Daily lootbox limit error detected - forcing paywall presentation")
+                // Force present paywall (bypasses Superwall rules)
+                // This is necessary because the backend already confirmed user doesn't have pro
+                // Use "campaign_trigger" placement as configured in Superwall dashboard
                 await MainActor.run {
-                    SuperwallManager.shared.presentPaywall(placement: "campaign_trigger") {
+                    SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
                         // Paywall dismissed - dismiss the view to go back to home
                         Task { @MainActor in
                             self.shouldDismiss = true

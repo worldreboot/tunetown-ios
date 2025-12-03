@@ -77,9 +77,10 @@ struct ProfileView: View {
     
     var body: some View {
         let _ = print("⚪ [DEBUG] ProfileView body computed, showTileModal: \(showTileModal), selectedTileType: '\(selectedTileType)'")
-        return ZStack {
-            (Color(hex: profileBackgroundColor) ?? Color.black)
-                .ignoresSafeArea()
+        return NavigationView {
+            ZStack {
+                (Color(hex: profileBackgroundColor) ?? Color.black)
+                    .ignoresSafeArea()
             
             if loading {
                 ProgressView()
@@ -790,6 +791,8 @@ struct ProfileView: View {
                     await checkBlockStatus()
                 }
             }
+        }
+        .navigationBarHidden(true) // Hide the default navigation bar since we have custom header
         }
     }
     

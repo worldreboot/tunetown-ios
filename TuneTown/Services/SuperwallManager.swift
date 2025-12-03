@@ -48,6 +48,31 @@ class SuperwallManager {
         }
     }
     
+    /// Force present a paywall at a specific placement, bypassing subscription checks
+    /// This is useful when you want to show a paywall even if Superwall thinks user has subscription
+    /// (e.g., when backend says user doesn't have pro but Superwall hasn't synced)
+    /// 
+    /// IMPORTANT: For this to work, configure the placement in Superwall dashboard:
+    /// - Set entitlement to "For All Users" (not just unsubscribed)
+    /// - This allows the paywall to show even if Superwall thinks user has subscription
+    /// 
+    /// - Parameters:
+    ///   - placement: The placement identifier configured in Superwall dashboard
+    ///   - completion: Closure executed after paywall is dismissed
+    func forcePresentPaywall(placement: String, completion: @escaping () -> Void) {
+        print("🎯 Force presenting paywall for placement: \(placement)")
+        print("📊 Current subscription status: \(Superwall.shared.subscriptionStatus)")
+        
+        // Use register() to present the paywall
+        // Note: If placement is configured to only show for unsubscribed users,
+        // it will skip if Superwall thinks user has subscription
+        // Configure placement in dashboard to "For All Users" to force show
+        Superwall.shared.register(placement: placement) {
+            print("✅ Paywall register() completed for placement: \(placement)")
+            completion()
+        }
+    }
+    
     /// Check if the user has an active subscription
     /// - Returns: True if user has active subscription, false otherwise
     func hasActiveSubscription() -> Bool {

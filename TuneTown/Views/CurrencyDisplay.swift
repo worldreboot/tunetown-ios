@@ -51,7 +51,38 @@ struct CurrencyDisplay: View {
     }
     
     private func formatCurrency(_ amount: Double) -> String {
-        return String(format: "%.2f", amount)
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: amount)) ?? String(format: "%.2f", amount)
+    }
+    
+    // OSRS GP color coding based on coin amount
+    private func coinColor(for amount: Double) -> Color {
+        switch amount {
+        case 0..<25:
+            // Bronze/Copper for very small amounts
+            return Color(red: 184/255, green: 115/255, blue: 51/255) // #B87333
+        case 25..<100:
+            // Silver
+            return Color(red: 192/255, green: 192/255, blue: 192/255) // #C0C0C0
+        case 100..<1000:
+            // Gold
+            return Color(red: 1.0, green: 0.84, blue: 0.0) // #FFD700
+        case 1000..<10000:
+            // Green
+            return Color(red: 0.0, green: 0.8, blue: 0.0) // #00CC00
+        case 10000..<100000:
+            // Cyan/Blue
+            return Color(red: 0.0, green: 0.8, blue: 1.0) // #00CCFF
+        case 100000..<1000000:
+            // Purple
+            return Color(red: 0.6, green: 0.0, blue: 0.8) // #9900CC
+        default:
+            // Red for 1M+
+            return Color(red: 1.0, green: 0.0, blue: 0.0) // #FF0000
+        }
     }
     
     var body: some View {
@@ -64,7 +95,7 @@ struct CurrencyDisplay: View {
                 } placeholder: {
                     Image(systemName: "dollarsign.circle.fill")
                         .resizable()
-                        .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                        .foregroundColor(coinColor(for: amount))
                 }
                 .frame(width: size.iconSize, height: size.iconSize)
             }
@@ -72,7 +103,7 @@ struct CurrencyDisplay: View {
             Text(formatCurrency(amount))
                 .font(.monumentExtended(size: size.fontSize))
                 .fontWeight(.bold)
-                .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0)) // #FFD700
+                .foregroundColor(coinColor(for: amount))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }

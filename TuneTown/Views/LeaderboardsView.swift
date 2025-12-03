@@ -272,15 +272,18 @@ struct NetWorthLeaderboardRow: View {
                 } placeholder: {
                     Image(systemName: "dollarsign.circle.fill")
                         .resizable()
-                        .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                        .foregroundColor(coinColor(for: entry.netWorth))
                 }
                 .frame(width: 16, height: 16)
                 
                 Text(formatValue(entry.netWorth))
                     .font(.monumentExtended(size: 18))
-                    .foregroundColor(.white)
+                    .foregroundColor(coinColor(for: entry.netWorth))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .frame(width: 100, alignment: .trailing)
+            .frame(minWidth: 100, alignment: .trailing)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
@@ -304,6 +307,33 @@ struct NetWorthLeaderboardRow: View {
             return String(format: "%.1fK", value / 1000)
         } else {
             return String(format: "%.0f", value)
+        }
+    }
+    
+    // OSRS GP color coding based on net worth amount
+    private func coinColor(for amount: Double) -> Color {
+        switch amount {
+        case 0..<25:
+            // Bronze/Copper for very small amounts
+            return Color(red: 184/255, green: 115/255, blue: 51/255) // #B87333
+        case 25..<100:
+            // Silver
+            return Color(red: 192/255, green: 192/255, blue: 192/255) // #C0C0C0
+        case 100..<1000:
+            // Gold
+            return Color(red: 1.0, green: 0.84, blue: 0.0) // #FFD700
+        case 1000..<10000:
+            // Green
+            return Color(red: 0.0, green: 0.8, blue: 0.0) // #00CC00
+        case 10000..<100000:
+            // Cyan/Blue
+            return Color(red: 0.0, green: 0.8, blue: 1.0) // #00CCFF
+        case 100000..<1000000:
+            // Purple
+            return Color(red: 0.6, green: 0.0, blue: 0.8) // #9900CC
+        default:
+            // Red for 1M+
+            return Color(red: 1.0, green: 0.0, blue: 0.0) // #FF0000
         }
     }
 }

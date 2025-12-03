@@ -309,7 +309,7 @@ struct InboxView: View {
                             image_url,
                             rarity_tier,
                             craft_number,
-                            album_art_palettes:palette_album_spotify_id (
+                            album_art_palettes!user_drops_palette_album_spotify_id_fkey (
                                 background_color,
                                 border_color
                             )
@@ -354,7 +354,7 @@ struct InboxView: View {
                             image_url,
                             rarity_tier,
                             craft_number,
-                            album_art_palettes:palette_album_spotify_id (
+                            album_art_palettes!user_drops_palette_album_spotify_id_fkey (
                                 background_color,
                                 border_color
                             )

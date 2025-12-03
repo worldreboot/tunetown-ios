@@ -103,6 +103,8 @@ struct ProfilePicture: View {
                                 .aspectRatio(contentMode: .fill)
                         case .failure:
                             DefaultAvatar()
+                        @unknown default:
+                            DefaultAvatar()
                         }
                     }
                 } else {
@@ -719,6 +721,8 @@ struct ArtistTileView: View {
                             .aspectRatio(contentMode: .fill)
                     case .failure:
                         Color(red: 42/255, green: 42/255, blue: 42/255)
+                    @unknown default:
+                        Color(red: 42/255, green: 42/255, blue: 42/255)
                     }
                 }
             } else {
@@ -845,6 +849,8 @@ struct PictureTileView: View {
                             .aspectRatio(contentMode: .fill)
                     case .failure:
                         PicturePlaceholder()
+                    @unknown default:
+                        PicturePlaceholder()
                     }
                 }
             } else {
@@ -879,6 +885,19 @@ struct FriendsContent: View {
     @State private var currentUserId: String?
     @State private var qrCodeImage: UIImage?
     
+    // Friends data
+    @State private var searchResults: [UserSearchResult] = []
+    @State private var isSearching = false
+    @State private var outgoingRequests: [FriendshipItem] = []
+    @State private var incomingRequests: [FriendshipItem] = []
+    @State private var friends: [FriendshipItem] = []
+    @State private var isLoadingFriends = true
+    @State private var activeSection: FriendsSection = .friends
+    
+    enum FriendsSection {
+        case friends, outgoing, incoming
+    }
+    
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 20) {
@@ -888,13 +907,21 @@ struct FriendsContent: View {
                         .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
                         .padding(.leading, 16)
                     
-                    TextField("Find friends", text: $searchText)
+                    TextField("Search by username", text: $searchText)
                         .foregroundColor(.white)
                         .font(.system(size: 16))
+                        .onChange(of: searchText) { newValue in
+                            if !newValue.isEmpty {
+                                searchUsers(query: newValue)
+                            } else {
+                                searchResults = []
+                            }
+                        }
                     
                     if !searchText.isEmpty {
                         Button(action: {
                             searchText = ""
+                            searchResults = []
                         }) {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
@@ -907,6 +934,148 @@ struct FriendsContent: View {
                 .cornerRadius(12)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
+                
+                // Search Results
+                if !searchText.isEmpty {
+                    if isSearching {
+                        HStack {
+                            Spacer()
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
+                            Spacer()
+                        }
+                        .padding(.vertical, 20)
+                    } else if searchResults.isEmpty {
+                        Text("No users found")
+                            .font(.system(size: 14))
+                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                            .padding(.vertical, 20)
+                    } else {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Search Results")
+                                .font(.monumentExtended(size: 16))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 20)
+                            
+                            ForEach(searchResults) { result in
+                                UserSearchResultRow(
+                                    user: result,
+                                    currentUserId: currentUserId,
+                                    onAddFriend: {
+                                        sendFriendRequest(to: result.id)
+                                    }
+                                )
+                            }
+                        }
+                        .padding(.bottom, 20)
+                    }
+                } else {
+                    // Friends Sections
+                    if isLoadingFriends {
+                        HStack {
+                            Spacer()
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
+                            Spacer()
+                        }
+                        .padding(.vertical, 40)
+                    } else {
+                        // Section Tabs
+                        HStack(spacing: 4) {
+                            SectionTab(
+                                title: "Friends",
+                                count: friends.count,
+                                isActive: activeSection == .friends,
+                                action: { activeSection = .friends }
+                            )
+                            SectionTab(
+                                title: "Outgoing",
+                                count: outgoingRequests.count,
+                                isActive: activeSection == .outgoing,
+                                action: { activeSection = .outgoing }
+                            )
+                            SectionTab(
+                                title: "Incoming",
+                                count: incomingRequests.count,
+                                isActive: activeSection == .incoming,
+                                action: { activeSection = .incoming }
+                            )
+                        }
+                        .padding(4)
+                        .background(Color.white.opacity(0.05))
+                        .cornerRadius(25)
+                        .padding(.horizontal, 20)
+                        
+                        // Section Content
+                        VStack(spacing: 12) {
+                            if activeSection == .friends {
+                                if friends.isEmpty {
+                                    EmptyStateView(
+                                        icon: "person.2.fill",
+                                        title: "No friends yet",
+                                        message: "Search for users above to add friends"
+                                    )
+                                } else {
+                                    ForEach(friends) { friend in
+                                        FriendRow(
+                                            friendship: friend,
+                                            currentUserId: currentUserId,
+                                            onRemove: {
+                                                removeFriend(friendId: friend.otherUserId)
+                                            }
+                                        )
+                                    }
+                                }
+                            } else if activeSection == .outgoing {
+                                if outgoingRequests.isEmpty {
+                                    EmptyStateView(
+                                        icon: "arrow.up.circle",
+                                        title: "No outgoing requests",
+                                        message: "Friend requests you send will appear here"
+                                    )
+                                } else {
+                                    ForEach(outgoingRequests) { request in
+                                        FriendRequestRow(
+                                            friendship: request,
+                                            currentUserId: currentUserId,
+                                            isIncoming: false,
+                                            onAccept: nil,
+                                            onDecline: nil,
+                                            onCancel: {
+                                                cancelFriendRequest(friendId: request.otherUserId)
+                                            }
+                                        )
+                                    }
+                                }
+                            } else if activeSection == .incoming {
+                                if incomingRequests.isEmpty {
+                                    EmptyStateView(
+                                        icon: "arrow.down.circle",
+                                        title: "No incoming requests",
+                                        message: "Friend requests you receive will appear here"
+                                    )
+                                } else {
+                                    ForEach(incomingRequests) { request in
+                                        FriendRequestRow(
+                                            friendship: request,
+                                            currentUserId: currentUserId,
+                                            isIncoming: true,
+                                            onAccept: {
+                                                respondToFriendRequest(friendId: request.otherUserId, accept: true)
+                                            },
+                                            onDecline: {
+                                                respondToFriendRequest(friendId: request.otherUserId, accept: false)
+                                            },
+                                            onCancel: nil
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 16)
+                    }
+                }
                 
                 // Share Invite Button
                 Button(action: {
@@ -998,6 +1167,39 @@ struct FriendsContent: View {
                         .cornerRadius(12)
                     }
                     .padding(.horizontal, 20)
+                    
+                    Button(action: {
+                        openInstagramStory()
+                    }) {
+                        HStack {
+                            // Instagram icon
+                            Image("instagram-icon")
+                                .renderingMode(.template)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 32, height: 32)
+                                .foregroundColor(.white)
+                            
+                            Text("share to Instagram Story")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(.white)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.6))
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(red: 1.0, green: 0.4, blue: 0.0), Color(red: 0.8, green: 0.2, blue: 0.6)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .cornerRadius(12)
+                    }
+                    .padding(.horizontal, 20)
                 }
                 
                 // Connect Contacts Card - Hidden for now
@@ -1065,23 +1267,46 @@ struct FriendsContent: View {
         }
         .onAppear {
             checkContactsPermission()
-            fetchCurrentUserId()
+            // Fetch user ID first, then friendships
+            Task {
+                await fetchCurrentUserIdAndFriendships()
+            }
+        }
+        .refreshable {
+            await fetchFriendships()
         }
     }
     
+    // MARK: - Data Fetching
+    
     private func fetchCurrentUserId() {
         Task {
-            do {
-                guard let user = try? await SupabaseManager.client.auth.session.user else { return }
-                await MainActor.run {
-                    currentUserId = user.id.uuidString
-                    // Load QR code after user ID is available
-                    loadQRCodeImage()
-                }
-            } catch {
-                print("Error fetching current user ID: \(error)")
+            guard let user = try? await SupabaseManager.client.auth.session.user else { return }
+            await MainActor.run {
+                currentUserId = user.id.uuidString
+                // Load QR code after user ID is available
+                loadQRCodeImage()
             }
         }
+    }
+    
+    private func fetchCurrentUserIdAndFriendships() async {
+        // First, get the current user ID
+        guard let user = try? await SupabaseManager.client.auth.session.user else {
+            await MainActor.run {
+                isLoadingFriends = false
+            }
+            return
+        }
+        
+        await MainActor.run {
+            currentUserId = user.id.uuidString
+            // Load QR code after user ID is available
+            loadQRCodeImage()
+        }
+        
+        // Then fetch friendships (this will use the currentUserId we just set)
+        await fetchFriendships()
     }
     
     private func checkContactsPermission() {
@@ -1153,9 +1378,53 @@ struct FriendsContent: View {
     }
     
     private func openInstagramInvite() {
-        // Share QR code to Instagram Stories
-        // The share sheet will show Instagram Stories as an option if installed
-        shareQRCodeToInstagramStories()
+        guard let userId = currentUserId else {
+            // Show error if user ID not available
+            return
+        }
+        
+        // Generate invite link
+        AppsFlyerService.shared.generateInviteLinkWithHelper(referrerUserId: userId) { url in
+            let inviteLink: String
+            
+            if let url = url {
+                // Use OneLink URL from helper
+                inviteLink = url.absoluteString
+            } else {
+                // Fallback to manual URL generation (works without OneLink template)
+                inviteLink = AppsFlyerService.shared.generateInviteLink(referrerUserId: userId)
+            }
+            
+            DispatchQueue.main.async {
+                // Format message without URL - the URL will be passed separately so Instagram can make it clickable
+                let message = "Join me on Tune64!"
+                
+                // First, try Instagram's share sheet URL scheme (more direct)
+                // This opens Instagram's interface directly if available
+                // Include the link in the text for URL scheme (Instagram will parse it)
+                let messageWithLink = "\(message) \(inviteLink)"
+                if let encodedMessage = messageWithLink.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                   let instagramURL = URL(string: "instagram://sharesheet?text=\(encodedMessage)"),
+                   UIApplication.shared.canOpenURL(instagramURL) {
+                    
+                    // Copy to clipboard as backup (Instagram might read from clipboard)
+                    UIPasteboard.general.string = messageWithLink
+                    
+                    // Try to open Instagram's share sheet directly
+                    UIApplication.shared.open(instagramURL, options: [:]) { success in
+                        if success {
+                            AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "instagram")
+                        } else {
+                            // If URL scheme fails, fall back to native share sheet
+                            self.showNativeShareSheet(message: message, inviteLink: inviteLink, userId: userId)
+                        }
+                    }
+                } else {
+                    // Instagram not installed or URL scheme not available - use native share sheet
+                    self.showNativeShareSheet(message: message, inviteLink: inviteLink, userId: userId)
+                }
+            }
+        }
     }
     
     private func loadQRCodeImage() {
@@ -1172,31 +1441,31 @@ struct FriendsContent: View {
             // Placeholder: Generate or load QR code image
             // This will be implemented later with actual QR code generation
             // For now, create a placeholder image
+            // Create a placeholder image (will be replaced with actual QR code)
+            let size = CGSize(width: 1080, height: 1080) // Instagram Stories size
+            let renderer = UIGraphicsImageRenderer(size: size)
+            let placeholderImage = renderer.image { context in
+                // White background
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                
+                // Placeholder text
+                let text = "QR Code\n(Coming Soon)"
+                let attributes: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.systemFont(ofSize: 48, weight: .bold),
+                    .foregroundColor: UIColor.black
+                ]
+                let attributedString = NSAttributedString(string: text, attributes: attributes)
+                let textSize = attributedString.size()
+                let textRect = CGRect(
+                    x: (size.width - textSize.width) / 2,
+                    y: (size.height - textSize.height) / 2,
+                    width: textSize.width,
+                    height: textSize.height
+                )
+                attributedString.draw(in: textRect)
+            }
             await MainActor.run {
-                // Create a placeholder image (will be replaced with actual QR code)
-                let size = CGSize(width: 1080, height: 1080) // Instagram Stories size
-                let renderer = UIGraphicsImageRenderer(size: size)
-                let placeholderImage = renderer.image { context in
-                    // White background
-                    UIColor.white.setFill()
-                    context.fill(CGRect(origin: .zero, size: size))
-                    
-                    // Placeholder text
-                    let text = "QR Code\n(Coming Soon)"
-                    let attributes: [NSAttributedString.Key: Any] = [
-                        .font: UIFont.systemFont(ofSize: 48, weight: .bold),
-                        .foregroundColor: UIColor.black
-                    ]
-                    let attributedString = NSAttributedString(string: text, attributes: attributes)
-                    let textSize = attributedString.size()
-                    let textRect = CGRect(
-                        x: (size.width - textSize.width) / 2,
-                        y: (size.height - textSize.height) / 2,
-                        width: textSize.width,
-                        height: textSize.height
-                    )
-                    attributedString.draw(in: textRect)
-                }
                 qrCodeImage = placeholderImage
             }
         }
@@ -1251,51 +1520,116 @@ struct FriendsContent: View {
     }
     
     private func openInstagramDM() {
-        // First, try to open Instagram DMs directly
-        // This opens the user's Instagram Direct Message inbox
-        if let url = URL(string: "instagram://direct-inbox") {
-            if UIApplication.shared.canOpenURL(url) {
-                UIApplication.shared.open(url)
-                // Note: This opens DMs but doesn't pre-fill the QR code
-                // The user can then manually share the QR code from the Stories share
-                return
+        // Try to open Instagram's share sheet directly, then fall back to native share sheet
+        // This gives users the most direct path to Instagram's Direct UI with "Send" buttons
+        
+        guard let userId = currentUserId else { return }
+        
+        AppsFlyerService.shared.generateInviteLinkWithHelper(referrerUserId: userId) { url in
+            let inviteLink: String
+            
+            if let url = url {
+                inviteLink = url.absoluteString
+            } else {
+                inviteLink = AppsFlyerService.shared.generateInviteLink(referrerUserId: userId)
+            }
+            
+            DispatchQueue.main.async {
+                // Format message without URL - the URL will be passed separately so Instagram can make it clickable
+                let message = "Join me on Tune64!"
+                
+                // First, try Instagram's share sheet URL scheme (more direct)
+                // This opens Instagram's interface directly if available
+                // Include the link in the text for URL scheme (Instagram will parse it)
+                let messageWithLink = "\(message) \(inviteLink)"
+                if let encodedMessage = messageWithLink.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                   let instagramURL = URL(string: "instagram://sharesheet?text=\(encodedMessage)"),
+                   UIApplication.shared.canOpenURL(instagramURL) {
+                    
+                    // Copy to clipboard as backup (Instagram might read from clipboard)
+                    UIPasteboard.general.string = messageWithLink
+                    
+                    // Try to open Instagram's share sheet directly
+                    UIApplication.shared.open(instagramURL, options: [:]) { success in
+                        if success {
+                            AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "instagram_dm")
+                        } else {
+                            // If URL scheme fails, fall back to native share sheet
+                            self.showNativeShareSheet(message: message, inviteLink: inviteLink, userId: userId)
+                        }
+                    }
+                } else {
+                    // Instagram not installed or URL scheme not available - use native share sheet
+                    self.showNativeShareSheet(message: message, inviteLink: inviteLink, userId: userId)
+                }
             }
         }
-        
-        // Fallback: If Instagram app is not installed, use share sheet
-        // This allows sharing the QR code, and Instagram will appear as an option
-        guard let qrImage = qrCodeImage else {
-            // If no QR code yet, load it first
-            loadQRCodeImage()
-            // Then try again after a short delay
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                openInstagramDM()
-            }
+    }
+    
+    private func showNativeShareSheet(message: String, inviteLink: String, userId: String) {
+        // Fallback to native OS Share Sheet
+        // When user selects Instagram, it opens the Direct sheet with "Send" buttons
+        // IMPORTANT: Pass URL as separate item AND ensure it's in proper format for Instagram to recognize as clickable
+        guard let url = URL(string: inviteLink) else {
+            // If URL is invalid, just share the message
+            let activityVC = UIActivityViewController(activityItems: [message], applicationActivities: nil)
+            presentShareSheet(activityVC: activityVC, userId: userId)
             return
         }
         
-        // Use native share sheet with QR code image
-        // Users can select Instagram and choose "Send in Direct Message"
+        // Share both message text and URL separately
+        // Instagram will recognize the URL object and make it clickable
+        // The message text provides context, and the URL is passed as a URL object for Instagram to parse
+        let items: [Any] = [message, url]
+        
         let activityVC = UIActivityViewController(
-            activityItems: [qrImage],
+            activityItems: items,
             applicationActivities: nil
         )
         
-        // Exclude some activities that don't make sense
+        // Exclude activities to make Instagram more prominent
         activityVC.excludedActivityTypes = [
             .assignToContact,
             .addToReadingList,
             .openInIBooks,
+            .print,
+            .saveToCameraRoll,
             .postToFacebook,
             .postToTwitter,
             .postToWeibo,
-            .print,
-            .saveToCameraRoll
+            .postToFlickr,
+            .postToVimeo,
+            .postToTencentWeibo
         ]
+        
+        presentShareSheet(activityVC: activityVC, userId: userId)
+    }
+    
+    private func presentShareSheet(activityVC: UIActivityViewController, userId: String) {
+        // Exclude activities to make Instagram more prominent
+        activityVC.excludedActivityTypes = [
+            .assignToContact,
+            .addToReadingList,
+            .openInIBooks,
+            .print,
+            .saveToCameraRoll,
+            .postToFacebook,
+            .postToTwitter,
+            .postToWeibo,
+            .postToFlickr,
+            .postToVimeo,
+            .postToTencentWeibo
+        ]
+        
+        activityVC.completionWithItemsHandler = { activityType, completed, returnedItems, error in
+            if completed {
+                let method = activityType?.rawValue ?? "unknown"
+                AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "instagram_dm_\(method)")
+            }
+        }
         
         if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
            let rootViewController = windowScene.windows.first?.rootViewController {
-            // For iPad
             if let popover = activityVC.popoverPresentationController {
                 popover.sourceView = rootViewController.view
                 popover.sourceRect = CGRect(x: rootViewController.view.bounds.midX, y: rootViewController.view.bounds.midY, width: 0, height: 0)
@@ -1303,6 +1637,883 @@ struct FriendsContent: View {
             }
             rootViewController.present(activityVC, animated: true)
         }
+    }
+    
+    private func openInstagramStory() {
+        // Use Meta's "Sharing to Stories" proprietary protocol
+        // Render your view to an image, put it in pasteboard with specific keys, then launch instagram-stories://share
+        
+        // Get Facebook App ID from Info.plist (REQUIRED for Instagram to accept the share)
+        guard let facebookAppID = Bundle.main.object(forInfoDictionaryKey: "FacebookAppID") as? String,
+              facebookAppID != "YOUR_FACEBOOK_APP_ID" else {
+            print("⚠️ [Instagram Stories] FacebookAppID not configured in Info.plist. Please add your Facebook App ID.")
+            // Fall back to share sheet if Facebook App ID is not configured
+            guard let qrImage = qrCodeImage else {
+                loadQRCodeImage()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    openInstagramStory()
+                }
+                return
+            }
+            let activityVC = UIActivityViewController(activityItems: [qrImage], applicationActivities: nil)
+            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+               let rootViewController = windowScene.windows.first?.rootViewController {
+                rootViewController.present(activityVC, animated: true)
+            }
+            return
+        }
+        
+        // Include bundle ID in URL for source_application parameter
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.liglius.tunetown"
+        guard let instagramURL = URL(string: "instagram-stories://share?source_application=\(bundleID)") else { return }
+        
+        guard UIApplication.shared.canOpenURL(instagramURL) else {
+            // Instagram not installed - fall back to share sheet
+            guard let qrImage = qrCodeImage else {
+                loadQRCodeImage()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    openInstagramStory()
+                }
+                return
+            }
+            
+            let activityVC = UIActivityViewController(
+                activityItems: [qrImage],
+                applicationActivities: nil
+            )
+            
+            activityVC.excludedActivityTypes = [
+                .assignToContact,
+                .addToReadingList,
+                .openInIBooks,
+                .postToFacebook,
+                .postToTwitter,
+                .postToWeibo,
+                .print,
+                .saveToCameraRoll
+            ]
+            
+            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+               let rootViewController = windowScene.windows.first?.rootViewController {
+                if let popover = activityVC.popoverPresentationController {
+                    popover.sourceView = rootViewController.view
+                    popover.sourceRect = CGRect(x: rootViewController.view.bounds.midX, y: rootViewController.view.bounds.midY, width: 0, height: 0)
+                    popover.permittedArrowDirections = []
+                }
+                rootViewController.present(activityVC, animated: true)
+            }
+            return
+        }
+        
+        // If we have a QR code image, share it as a sticker
+        if let qrImage = qrCodeImage {
+            // 1. Convert image to PNG Data (supports transparency)
+            guard let stickerData = qrImage.pngData() else { return }
+            
+            // 2. Define pasteboard items with Instagram's specific keys
+            // IMPORTANT: Must include appID key or Instagram will reject the share
+            let pasteboardItems: [String: Any] = [
+                // The floating sticker (the card/image you want to show)
+                "com.instagram.sharedSticker.stickerImage": stickerData,
+                
+                // REQUIRED: Facebook App ID (Instagram uses this to verify permission)
+                "com.instagram.sharedSticker.appID": facebookAppID,
+                
+                // Optional: Gradient background colors (hex strings)
+                // "com.instagram.sharedSticker.backgroundTopColor": "#FF6600",
+                // "com.instagram.sharedSticker.backgroundBottomColor": "#CC3399"
+            ]
+            
+            // 3. Set options and expiration time (5 minutes)
+            let pasteboardOptions: [UIPasteboard.OptionsKey: Any] = [
+                .expirationDate: Date().addingTimeInterval(60 * 5)
+            ]
+            
+            // 4. Copy to pasteboard
+            UIPasteboard.general.setItems([pasteboardItems], options: pasteboardOptions)
+            
+            // 5. Open Instagram Story composer
+            UIApplication.shared.open(instagramURL, options: [:]) { success in
+                if success {
+                    // Log invite share event if we have a user ID
+                    if let userId = currentUserId {
+                        AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "instagram_stories")
+                    }
+                }
+            }
+        } else {
+            // If no QR code image, try loading it first
+            loadQRCodeImage()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                openInstagramStory()
+            }
+        }
+    }
+    
+    // MARK: - Friends Functions
+    
+    private func searchUsers(query: String) {
+        guard !query.isEmpty, let currentUserId = currentUserId else { return }
+        
+        Task {
+            await MainActor.run {
+                isSearching = true
+            }
+            
+            do {
+                struct UserSearchResponse: Codable {
+                    let id: String
+                    let username: String?
+                    let fullName: String?
+                    let avatarUrl: String?
+                    
+                    enum CodingKeys: String, CodingKey {
+                        case id
+                        case username
+                        case fullName = "full_name"
+                        case avatarUrl = "avatar_url"
+                    }
+                }
+                
+                let results: [UserSearchResponse] = try await SupabaseManager.client
+                    .from("profiles")
+                    .select("id, username, full_name, avatar_url")
+                    .ilike("username", pattern: "%\(query)%")
+                    .neq("id", value: currentUserId)
+                    .limit(20)
+                    .execute()
+                    .value
+                
+                await MainActor.run {
+                    searchResults = results.map { result in
+                        UserSearchResult(
+                            id: result.id,
+                            username: result.username,
+                            fullName: result.fullName,
+                            avatarUrl: result.avatarUrl
+                        )
+                    }
+                    isSearching = false
+                }
+            } catch {
+                print("Error searching users: \(error)")
+                await MainActor.run {
+                    isSearching = false
+                }
+            }
+        }
+    }
+    
+    private func fetchFriendships() async {
+        guard let currentUserId = currentUserId else {
+            await MainActor.run {
+                isLoadingFriends = false
+            }
+            return
+        }
+        
+        await MainActor.run {
+            isLoadingFriends = true
+        }
+        
+        do {
+            struct FriendshipResponse: Codable {
+                let id: Int64
+                let userIdOne: String
+                let userIdTwo: String
+                let actionUserId: String
+                let status: String
+                let createdAt: String?
+                let updatedAt: String?
+                
+                enum CodingKeys: String, CodingKey {
+                    case id
+                    case userIdOne = "user_id_one"
+                    case userIdTwo = "user_id_two"
+                    case actionUserId = "action_user_id"
+                    case status
+                    case createdAt = "created_at"
+                    case updatedAt = "updated_at"
+                }
+            }
+            
+            // Fetch all friendships where current user is involved
+            let friendships: [FriendshipResponse] = try await SupabaseManager.client
+                .from("user_friendships")
+                .select("id, user_id_one, user_id_two, action_user_id, status, created_at, updated_at")
+                .or("user_id_one.eq.\(currentUserId),user_id_two.eq.\(currentUserId)")
+                .order("updated_at", ascending: false)
+                .execute()
+                .value
+            
+            var friendsList: [FriendshipItem] = []
+            var outgoingList: [FriendshipItem] = []
+            var incomingList: [FriendshipItem] = []
+            
+            // Normalize currentUserId for case-insensitive comparison
+            let normalizedCurrentUserId = currentUserId.trimmingCharacters(in: .whitespaces).lowercased()
+            
+            // First pass: collect all other user IDs using case-insensitive comparison
+            var otherUserIdsSet = Set<String>()
+            for friendship in friendships {
+                let normalizedUserIdOne = friendship.userIdOne.trimmingCharacters(in: .whitespaces).lowercased()
+                let normalizedUserIdTwo = friendship.userIdTwo.trimmingCharacters(in: .whitespaces).lowercased()
+                
+                if normalizedUserIdOne == normalizedCurrentUserId {
+                    otherUserIdsSet.insert(friendship.userIdTwo) // Use original case from DB
+                } else if normalizedUserIdTwo == normalizedCurrentUserId {
+                    otherUserIdsSet.insert(friendship.userIdOne) // Use original case from DB
+                }
+            }
+            
+            struct ProfileResponse: Codable {
+                let id: String
+                let username: String?
+                let fullName: String?
+                let avatarUrl: String?
+                
+                enum CodingKeys: String, CodingKey {
+                    case id
+                    case username
+                    case fullName = "full_name"
+                    case avatarUrl = "avatar_url"
+                }
+            }
+            
+            // Create a case-insensitive profile map (use lowercase keys for lookup)
+            var profilesMap: [String: ProfileStub] = [:]
+            var profilesMapByOriginalId: [String: ProfileStub] = [:] // Map original ID to profile
+            
+            if !otherUserIdsSet.isEmpty {
+                let profiles: [ProfileResponse] = try await SupabaseManager.client
+                    .from("profiles")
+                    .select("id, username, full_name, avatar_url")
+                    .in("id", values: Array(otherUserIdsSet))
+                    .execute()
+                    .value
+                
+                print("📥 Fetched \(profiles.count) profiles for \(otherUserIdsSet.count) user IDs")
+                
+                for profile in profiles {
+                    let profileStub = ProfileStub(
+                        username: profile.username,
+                        avatarUrl: profile.avatarUrl,
+                        fullName: profile.fullName
+                    )
+                    // Store with both lowercase key (for case-insensitive lookup) and original key
+                    profilesMap[profile.id.lowercased()] = profileStub
+                    profilesMapByOriginalId[profile.id] = profileStub
+                }
+            }
+            
+            for friendship in friendships {
+                // Determine the other user (the one who is NOT the current user)
+                // Use case-insensitive comparison for UUIDs
+                let normalizedUserIdOne = friendship.userIdOne.trimmingCharacters(in: .whitespaces).lowercased()
+                let normalizedUserIdTwo = friendship.userIdTwo.trimmingCharacters(in: .whitespaces).lowercased()
+                
+                let otherUserId: String
+                if normalizedUserIdOne == normalizedCurrentUserId {
+                    otherUserId = friendship.userIdTwo
+                } else if normalizedUserIdTwo == normalizedCurrentUserId {
+                    otherUserId = friendship.userIdOne
+                } else {
+                    // This shouldn't happen, but handle it gracefully
+                    print("⚠️ Friendship doesn't involve current user: user_one=\(friendship.userIdOne), user_two=\(friendship.userIdTwo), current=\(currentUserId)")
+                    continue
+                }
+                
+                // Look up profile using case-insensitive key
+                let otherUser = profilesMapByOriginalId[otherUserId] ?? profilesMap[otherUserId.lowercased()] ?? ProfileStub(username: nil, avatarUrl: nil, fullName: nil)
+                
+                if otherUser.username == nil && otherUser.avatarUrl == nil && otherUser.fullName == nil {
+                    print("⚠️ Profile not found for otherUserId: \(otherUserId) (normalized: \(otherUserId.lowercased()))")
+                    print("   Available profile IDs: \(profilesMapByOriginalId.keys.joined(separator: ", "))")
+                }
+                
+                let item = FriendshipItem(
+                    id: friendship.id,
+                    otherUserId: otherUserId,
+                    status: friendship.status,
+                    actionUserId: friendship.actionUserId,
+                    createdAt: friendship.createdAt,
+                    updatedAt: friendship.updatedAt,
+                    otherUser: otherUser
+                )
+                
+                if friendship.status == "accepted" {
+                    friendsList.append(item)
+                } else if friendship.status == "pending" {
+                    // Outgoing: current user is the one who sent the request (action_user_id)
+                    // Incoming: current user is NOT the action_user_id (someone sent them a request)
+                    // Compare UUIDs directly (they should be in standard format, but normalize just in case)
+                    let normalizedActionUserId = friendship.actionUserId.trimmingCharacters(in: .whitespaces).lowercased()
+                    let normalizedCurrentUserId = currentUserId.trimmingCharacters(in: .whitespaces).lowercased()
+                    let isOutgoing = normalizedActionUserId == normalizedCurrentUserId
+                    
+                    print("🔍 Processing pending friendship:")
+                    print("   friendship.id: \(friendship.id)")
+                    print("   otherUserId: \(otherUserId)")
+                    print("   actionUserId: \(friendship.actionUserId) (normalized: \(normalizedActionUserId))")
+                    print("   currentUserId: \(currentUserId) (normalized: \(normalizedCurrentUserId))")
+                    print("   isOutgoing: \(isOutgoing)")
+                    
+                    if isOutgoing {
+                        outgoingList.append(item)
+                        print("   ✅ Added to outgoingList (count: \(outgoingList.count))")
+                    } else {
+                        incomingList.append(item)
+                        print("   ✅ Added to incomingList (count: \(incomingList.count))")
+                    }
+                }
+            }
+            
+            await MainActor.run {
+                print("📊 Final friendship counts:")
+                print("   Friends: \(friendsList.count)")
+                print("   Outgoing: \(outgoingList.count)")
+                print("   Incoming: \(incomingList.count)")
+                
+                self.friends = friendsList
+                self.outgoingRequests = outgoingList
+                self.incomingRequests = incomingList
+                self.isLoadingFriends = false
+                
+                print("✅ Updated UI state - outgoingRequests now has \(self.outgoingRequests.count) items")
+            }
+        } catch {
+            print("Error fetching friendships: \(error)")
+            await MainActor.run {
+                isLoadingFriends = false
+            }
+        }
+    }
+    
+    private func sendFriendRequest(to friendId: String) {
+        Task {
+            do {
+                let result: Bool = try await SupabaseManager.client
+                    .rpc("send_friend_request", params: ["friend_id_in": AnyCodable(friendId)])
+                    .execute()
+                    .value
+                
+                if result {
+                    await fetchFriendships()
+                    await MainActor.run {
+                        searchResults.removeAll { $0.id == friendId }
+                        // Automatically switch to Outgoing tab to show the sent request
+                        activeSection = .outgoing
+                        // Clear search text to show the outgoing requests
+                        searchText = ""
+                    }
+                }
+            } catch {
+                print("Error sending friend request: \(error)")
+                
+                // Check database state to determine what actually happened
+                // This helps us provide better feedback even when the error message is generic
+                var userFriendlyMessage = "Failed to send friend request. Please try again."
+                
+                // Always refresh friendships first to get the latest state
+                await fetchFriendships()
+                
+                // Then check database state to determine what actually happened
+                do {
+                    guard let currentUserId = currentUserId else {
+                        print("⚠️ No currentUserId available for error check")
+                        return
+                    }
+                    
+                    print("🔍 Checking friendship state for currentUserId: \(currentUserId), friendId: \(friendId)")
+                    
+                    // Check if a friendship already exists between these users
+                    struct FriendshipCheck: Codable {
+                        let id: Int64
+                        let user_id_one: String
+                        let user_id_two: String
+                        let action_user_id: String
+                        let status: String
+                    }
+                    
+                    let existingFriendships: [FriendshipCheck] = try await SupabaseManager.client
+                        .from("user_friendships")
+                        .select("id, user_id_one, user_id_two, action_user_id, status")
+                        .or("user_id_one.eq.\(currentUserId),user_id_two.eq.\(currentUserId)")
+                        .execute()
+                        .value
+                    
+                    print("🔍 Found \(existingFriendships.count) existing friendships")
+                    
+                    // Find the friendship with the target user
+                    // Normalize UUIDs for comparison (case-insensitive)
+                    let normalizedCurrentUserId = currentUserId.lowercased()
+                    let normalizedFriendId = friendId.lowercased()
+                    
+                    if let existingFriendship = existingFriendships.first(where: { friendship in
+                        let normalizedUserIdOne = friendship.user_id_one.lowercased()
+                        let normalizedUserIdTwo = friendship.user_id_two.lowercased()
+                        
+                        // Check if this friendship involves the current user
+                        let involvesCurrentUser = normalizedUserIdOne == normalizedCurrentUserId || normalizedUserIdTwo == normalizedCurrentUserId
+                        
+                        if !involvesCurrentUser {
+                            return false
+                        }
+                        
+                        // Get the other user ID (the one that's not the current user)
+                        let otherUserId = normalizedUserIdOne == normalizedCurrentUserId ? normalizedUserIdTwo : normalizedUserIdOne
+                        let matches = otherUserId == normalizedFriendId
+                        
+                        if matches {
+                            print("✅ Found existing friendship: status=\(friendship.status), action_user_id=\(friendship.action_user_id)")
+                            print("   currentUserId: \(currentUserId) (normalized: \(normalizedCurrentUserId))")
+                            print("   friendId: \(friendId) (normalized: \(normalizedFriendId))")
+                            print("   friendship user_one: \(friendship.user_id_one), user_two: \(friendship.user_id_two)")
+                        } else {
+                            print("   No match: otherUserId=\(otherUserId), target=\(normalizedFriendId)")
+                        }
+                        return matches
+                    }) {
+                        // Determine the appropriate message based on the existing friendship state
+                        if existingFriendship.status == "accepted" {
+                            userFriendlyMessage = "You are already friends with this user."
+                        } else if existingFriendship.status == "pending" {
+                            if existingFriendship.action_user_id.lowercased() == currentUserId.lowercased() {
+                                userFriendlyMessage = "You already sent a friend request to this user."
+                            } else {
+                                userFriendlyMessage = "This user already sent you a friend request. Check your incoming requests."
+                            }
+                        } else if existingFriendship.status == "declined" {
+                            userFriendlyMessage = "You previously declined a request from this user. Remove the friendship first to send a new request."
+                        } else {
+                            userFriendlyMessage = "A friendship relationship already exists with this user."
+                        }
+                        print("✅ Determined error message: \(userFriendlyMessage)")
+                    } else {
+                        print("⚠️ No existing friendship found with target user")
+                        // No existing friendship found - try to parse the error message as fallback
+                        let errorString = String(describing: error)
+                        let errorMessage = error.localizedDescription
+                        let fullErrorDescription = "\(errorString) \(errorMessage)".lowercased()
+                        
+                        if fullErrorDescription.contains("cannot send friend request to yourself") {
+                            userFriendlyMessage = "You cannot send a friend request to yourself."
+                        } else if fullErrorDescription.contains("target user profile not found") ||
+                                  fullErrorDescription.contains("user profile not found") {
+                            userFriendlyMessage = "User not found."
+                        }
+                    }
+                } catch {
+                    // If checking database fails, use generic message
+                    print("❌ Error checking friendship state: \(error)")
+                }
+                
+                await MainActor.run {
+                    // Refresh friendships to show current state
+                    Task {
+                        await fetchFriendships()
+                    }
+                    print("User-friendly error: \(userFriendlyMessage)")
+                    // Note: In a production app, you'd want to show an alert/toast here
+                }
+            }
+        }
+    }
+    
+    private func respondToFriendRequest(friendId: String, accept: Bool) {
+        Task {
+            do {
+                let status = accept ? "accepted" : "declined"
+                print("📤 Responding to friend request from \(friendId) with status: \(status)")
+                
+                let result: Bool = try await SupabaseManager.client
+                    .rpc("respond_friend_request", params: [
+                        "requester_id_in": AnyCodable(friendId),
+                        "response_status": AnyCodable(status)
+                    ])
+                    .execute()
+                    .value
+                
+                print("✅ Response result: \(result)")
+                
+                // Always refresh to show current state, even if result is false
+                await fetchFriendships()
+                
+                if !result {
+                    print("⚠️ respond_friend_request returned false")
+                }
+            } catch {
+                print("❌ Error responding to friend request: \(error)")
+                // Refresh anyway to show current state
+                await fetchFriendships()
+            }
+        }
+    }
+    
+    private func cancelFriendRequest(friendId: String) {
+        Task {
+            do {
+                // Use remove_friend to cancel an outgoing request (deletes the friendship regardless of status)
+                let result: Bool = try await SupabaseManager.client
+                    .rpc("remove_friend", params: ["friend_id_in": AnyCodable(friendId)])
+                    .execute()
+                    .value
+                
+                if result {
+                    await fetchFriendships()
+                } else {
+                    print("⚠️ Failed to cancel friend request - no friendship found")
+                }
+            } catch {
+                print("Error canceling friend request: \(error)")
+                // Refresh anyway to show current state
+                await fetchFriendships()
+            }
+        }
+    }
+    
+    private func removeFriend(friendId: String) {
+        Task {
+            do {
+                let result: Bool = try await SupabaseManager.client
+                    .rpc("remove_friend", params: ["friend_id_in": AnyCodable(friendId)])
+                    .execute()
+                    .value
+                
+                if result {
+                    await fetchFriendships()
+                }
+            } catch {
+                print("Error removing friend: \(error)")
+            }
+        }
+    }
+}
+
+// MARK: - Friends Models
+
+struct UserSearchResult: Identifiable {
+    let id: String
+    let username: String?
+    let fullName: String?
+    let avatarUrl: String?
+}
+
+struct FriendshipItem: Identifiable {
+    let id: Int64
+    let otherUserId: String
+    let status: String
+    let actionUserId: String
+    let createdAt: String?
+    let updatedAt: String?
+    let otherUser: ProfileStub
+}
+
+// MARK: - Friends UI Components
+
+struct SectionTab: View {
+    let title: String
+    let count: Int
+    let isActive: Bool
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 13, weight: isActive ? .semibold : .medium))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.monumentExtended(size: 12))
+                        .fontWeight(.bold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color(red: 127/255, green: 108/255, blue: 255/255))
+                        .cornerRadius(10)
+                        .frame(minWidth: 20, minHeight: 20)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .background(isActive ? Color.black : Color.clear)
+            .cornerRadius(21)
+            .overlay(
+                RoundedRectangle(cornerRadius: 21)
+                    .stroke(isActive ? Color.white.opacity(0.2) : Color.clear, lineWidth: 1)
+            )
+        }
+    }
+}
+
+struct UserSearchResultRow: View {
+    let user: UserSearchResult
+    let currentUserId: String?
+    let onAddFriend: () -> Void
+    
+    var body: some View {
+        HStack(spacing: 12) {
+            AsyncImage(url: URL(string: user.avatarUrl ?? "")) { phase in
+                switch phase {
+                case .empty:
+                    ProgressView()
+                        .frame(width: 48, height: 48)
+                case .success(let image):
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                case .failure:
+                    Image(systemName: "person.circle.fill")
+                        .foregroundColor(.gray)
+                @unknown default:
+                    Image(systemName: "person.circle.fill")
+                        .foregroundColor(.gray)
+                }
+            }
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            
+            VStack(alignment: .leading, spacing: 4) {
+                Text(user.fullName ?? user.username ?? "Unknown")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.white)
+                
+                if let username = user.username, user.fullName != nil {
+                    Text("@\(username)")
+                        .font(.system(size: 14))
+                        .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                }
+            }
+            
+            Spacer()
+            
+            Button(action: onAddFriend) {
+                Text("Add")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.43, blue: 0.78),
+                                Color(red: 127/255, green: 108/255, blue: 255/255)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .cornerRadius(12)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(Color.white.opacity(0.05))
+        .cornerRadius(12)
+        .padding(.horizontal, 20)
+    }
+}
+
+struct FriendRow: View {
+    let friendship: FriendshipItem
+    let currentUserId: String?
+    let onRemove: () -> Void
+    
+    var body: some View {
+        NavigationLink(destination: ProfileView(targetUserId: friendship.otherUserId)) {
+            HStack(spacing: 12) {
+                AsyncImage(url: URL(string: friendship.otherUser.avatarUrl ?? "")) { phase in
+                    switch phase {
+                    case .empty:
+                        ProgressView()
+                            .frame(width: 48, height: 48)
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    case .failure:
+                        Image(systemName: "person.circle.fill")
+                            .foregroundColor(.gray)
+                    @unknown default:
+                        Image(systemName: "person.circle.fill")
+                            .foregroundColor(.gray)
+                    }
+                }
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(friendship.otherUser.fullName ?? friendship.otherUser.username ?? "Unknown")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                    
+                    if let username = friendship.otherUser.username, friendship.otherUser.fullName != nil {
+                        Text("@\(username)")
+                            .font(.system(size: 14))
+                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                    }
+                }
+                
+                Spacer()
+                
+                Button(action: {
+                    // Stop propagation to prevent navigation when removing
+                    onRemove()
+                }) {
+                    Image(systemName: "person.badge.minus")
+                        .font(.system(size: 18))
+                        .foregroundColor(Color(red: 255/255, green: 68/255, blue: 68/255))
+                        .padding(10)
+                        .background(Color(red: 255/255, green: 68/255, blue: 68/255).opacity(0.1))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(PlainButtonStyle()) // Prevent button from interfering with NavigationLink
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(Color.white.opacity(0.05))
+            .cornerRadius(12)
+        }
+        .buttonStyle(PlainButtonStyle()) // Make the entire row tappable without button styling
+    }
+}
+
+struct FriendRequestRow: View {
+    let friendship: FriendshipItem
+    let currentUserId: String?
+    let isIncoming: Bool
+    let onAccept: (() -> Void)?
+    let onDecline: (() -> Void)?
+    let onCancel: (() -> Void)?
+    
+    var body: some View {
+        NavigationLink(destination: ProfileView(targetUserId: friendship.otherUserId)) {
+            HStack(spacing: 12) {
+                AsyncImage(url: URL(string: friendship.otherUser.avatarUrl ?? "")) { phase in
+                    switch phase {
+                    case .empty:
+                        ProgressView()
+                            .frame(width: 48, height: 48)
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    case .failure:
+                        Image(systemName: "person.circle.fill")
+                            .foregroundColor(.gray)
+                    @unknown default:
+                        Image(systemName: "person.circle.fill")
+                            .foregroundColor(.gray)
+                    }
+                }
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(friendship.otherUser.fullName ?? friendship.otherUser.username ?? "Unknown")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                    
+                    if let username = friendship.otherUser.username, friendship.otherUser.fullName != nil {
+                        Text("@\(username)")
+                            .font(.system(size: 14))
+                            .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                    }
+                }
+                
+                Spacer()
+                
+                if isIncoming, let onAccept = onAccept, let onDecline = onDecline {
+                    HStack(spacing: 8) {
+                        Button(action: {
+                            // Stop propagation to prevent navigation when declining
+                            onDecline()
+                        }) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(Color(red: 255/255, green: 68/255, blue: 68/255))
+                                .frame(width: 36, height: 36)
+                                .background(Color(red: 255/255, green: 68/255, blue: 68/255).opacity(0.1))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(PlainButtonStyle()) // Prevent button from interfering with NavigationLink
+                        
+                        Button(action: {
+                            // Stop propagation to prevent navigation when accepting
+                            onAccept()
+                        }) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    LinearGradient(
+                                        colors: [
+                                            Color(red: 76/255, green: 175/255, blue: 80/255),
+                                            Color(red: 69/255, green: 160/255, blue: 73/255)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(PlainButtonStyle()) // Prevent button from interfering with NavigationLink
+                    }
+                } else if let onCancel = onCancel {
+                    Button(action: {
+                        // Stop propagation to prevent navigation when canceling
+                        onCancel()
+                    }) {
+                        Text("Cancel")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(Color(red: 255/255, green: 165/255, blue: 0/255))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(Color(red: 255/255, green: 165/255, blue: 0/255).opacity(0.1))
+                            .cornerRadius(12)
+                    }
+                    .buttonStyle(PlainButtonStyle()) // Prevent button from interfering with NavigationLink
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(Color.white.opacity(0.05))
+            .cornerRadius(12)
+        }
+        .buttonStyle(PlainButtonStyle()) // Make the entire row tappable without button styling
+    }
+}
+
+struct EmptyStateView: View {
+    let icon: String
+    let title: String
+    let message: String
+    
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: icon)
+                .font(.system(size: 48))
+                .foregroundColor(Color(red: 68/255, green: 68/255, blue: 68/255))
+                .padding(.top, 40)
+            
+            Text(title)
+                .font(.monumentExtended(size: 18))
+                .foregroundColor(Color(red: 102/255, green: 102/255, blue: 102/255))
+            
+            Text(message)
+                .font(.system(size: 14))
+                .foregroundColor(Color(red: 68/255, green: 68/255, blue: 68/255))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 40)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
     }
 }
 

@@ -28,6 +28,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>tune64</string>
+				<string>fb1485301689206633</string>
 			</array>
 		</dict>
 		<dict/>
@@ -48,6 +49,10 @@
 	<string>pk_cf75714180dbeb60bbb9ee14229ef6edd85e2dff3c039373</string>
 	<key>AppsFlyerOneLinkID</key>
 	<string>ZHxo</string>
+	<key>FacebookAppID</key>
+	<string>1485301689206633</string>
+	<key>FacebookDisplayName</key>
+	<string>Tune64</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>monument-extended.ttf</string>
@@ -61,6 +66,11 @@
 	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>instagram</string>
+		<string>instagram-stories</string>
+	</array>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>armv7</string>

@@ -751,22 +751,28 @@ struct TradeView: View {
             do {
                 guard let userId = userId else { return }
                 
-                try await SupabaseManager.client
-                    .from("trade_listings")
-                    .update(["is_active": false])
-                    .eq("id", value: listingId)
-                    .eq("lister_user_id", value: userId)
+                // Use the RPC function to properly unlist the trade listing
+                let result: Bool = try await SupabaseManager.client
+                    .rpc("unlist_trade_listing", params: ["listing_id_to_remove": AnyCodable(listingId)])
                     .execute()
+                    .value
                 
-                await MainActor.run {
-                    showSuccess(message: "Your trade listing has been removed from the market.")
+                if result {
+                    await MainActor.run {
+                        showSuccess(message: "Your trade listing has been removed from the market.")
+                    }
+                    
+                    await fetchListings()
+                } else {
+                    await MainActor.run {
+                        showErrorAlert(title: "Error", message: "Failed to remove listing from market. Please try again.")
+                    }
                 }
-                
-                await fetchListings()
             } catch {
                 print("Error removing listing: \(error)")
                 await MainActor.run {
-                    showErrorAlert(title: "Error", message: "Failed to remove listing from market. Please try again.")
+                    let errorMessage = parseErrorMessage(from: error)
+                    showErrorAlert(title: "Error", message: errorMessage)
                 }
             }
         }
