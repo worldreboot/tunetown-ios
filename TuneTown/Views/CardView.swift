@@ -15,6 +15,9 @@ struct CardView: View {
     var staticBackgroundColor: String? = nil
     var isInteractive: Bool = true
     
+    // OPTIMIZATION 1: Cache processed artist text to avoid recalculating 60 times per second
+    private let processedArtistText: ProcessedText
+    
     // Animation States
     @State private var isPressed = false
     @State private var rotationX: Double = 0
@@ -38,6 +41,11 @@ struct CardView: View {
         normalizeRarity(card.rarityTier) == "epic"
     }
     
+    // NEW: Helper for Rare check
+    private var isRare: Bool {
+        normalizeRarity(card.rarityTier) == "rare"
+    }
+    
     private var backgroundColor: Color {
         if let staticBg = staticBackgroundColor, let color = Color(hex: staticBg) { return color }
         if let paletteBg = card.albumArtPalettes?.backgroundColor, let color = Color(hex: paletteBg) { return color }
@@ -56,6 +64,59 @@ struct CardView: View {
         case "silver": return .silver
         default: return .bronze
         }
+    }
+    
+    // NEW HELPER: Ensures Offset is Identical for Text and Mask
+    private var currentTitleOffset: CGFloat {
+        if needsScrolling {
+            return titleScrollOffset
+        }
+        if titleTextWidth > 0 && titleTextWidth < availableTextWidth {
+            return (availableTextWidth - titleTextWidth) / 2
+        }
+        return 0
+    }
+    
+    // MARK: - Initializer
+    
+    init(
+        card: UserCard,
+        cardWidth: CGFloat,
+        cardHeight: CGFloat,
+        onPress: @escaping () -> Void,
+        collectionName: String? = nil,
+        tokenId: String? = nil,
+        enableScrollAnimation: Bool = true,
+        enable3DGestures: Bool = false,
+        borderWidth: CGFloat = 12,
+        staticBackgroundColor: String? = nil,
+        isInteractive: Bool = true
+    ) {
+        self.card = card
+        self.cardWidth = cardWidth
+        self.cardHeight = cardHeight
+        self.onPress = onPress
+        self.collectionName = collectionName
+        self.tokenId = tokenId
+        self.enableScrollAnimation = enableScrollAnimation
+        self.enable3DGestures = enable3DGestures
+        self.borderWidth = borderWidth
+        self.staticBackgroundColor = staticBackgroundColor
+        self.isInteractive = isInteractive
+        
+        // OPTIMIZATION 1: Calculate processed artist text once during initialization
+        // This prevents expensive text processing from running 60 times per second during animations
+        let artistSize = max(12, cardWidth / 15 * 1.1)
+        let availWidth = cardWidth - borderWidth * 2 - 36
+        
+        self.processedArtistText = TextProcessor.processText(
+            text: TextUtilities.getFirstArtistName(card.artistName),
+            initialFontSize: artistSize,
+            minFontSize: max(6, artistSize * 0.4),
+            maxWidth: availWidth,
+            maxLines: 2,
+            preventEllipsis: false
+        )
     }
     
     // Font calculations (Pure functions)
@@ -99,15 +160,14 @@ struct CardView: View {
                     .offset(x: 0, y: -8) // Center behind the card
             }
             
-            // OPTIMIZATION 1: Decoupled Shadow
-            // Render shadow on a simple shape instead of the complex view hierarchy
-            if !isPressed {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(Color.black.opacity(0.3))
-                    .blur(radius: 8) // Pre-calculated blur
-                    .offset(y: 4)
-                    .frame(width: cardWidth, height: cardHeight)
-            }
+            // OPTIMIZATION 2: Shadow with opacity instead of conditional view
+            // Using opacity is more performant than adding/removing views from the hierarchy
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.black.opacity(0.3))
+                .blur(radius: 8) // Pre-calculated blur
+                .offset(y: 4)
+                .frame(width: cardWidth, height: cardHeight)
+                .opacity(isPressed ? 0 : 1)
             
             // Content
             if isInteractive {
@@ -142,16 +202,15 @@ struct CardView: View {
     private var mainCardContent: some View {
         ZStack {
             // 1. The Card Structure
-            // We split this into Static (Background/Image) and Dynamic (Text)
-            // to allow rasterizing the heavy parts
+            // FIX: AsyncImage removed from drawingGroup to prevent blank rendering
             VStack(spacing: 0) {
                 topHalfImage
+                
+                // FIX: Apply drawingGroup ONLY to the complex vector background
                 bottomHalfBackground
+                    .drawingGroup()
             }
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            // OPTIMIZATION 3: Rasterize the static container
-            // This flattens the clip shapes, gradients, and images into one texture
-            .drawingGroup()
             
             // 2. Dynamic Text Overlay
             // Must sit ON TOP of the drawingGroup to render sharp text
@@ -256,135 +315,149 @@ struct CardView: View {
     
     // MARK: - Text Components (Optimized)
     
-    private var titleView: some View {
-        // OPTIMIZATION 5: Strict Gating
-        // If animation is disabled (Spinning Reel), render simple Text.
-        // Bypasses GeometryReader entirely.
-        if !enableScrollAnimation {
-            return AnyView(
-                ZStack {
-                    Text(card.trackName)
-                        .font(.monumentExtended(size: titleCalculatedFontSize))
-                        .fontWeight(.bold)
-                        .foregroundStyle(premiumTextGradient)
-                        .shadow(color: isEpic ? .white.opacity(0.8) : .clear, radius: isEpic ? 8 : 0)
-                        .lineLimit(1)
-                    
-                    // Blinding Light Effect Overlay (Epic only)
-                    if isEpic {
-                        Text(card.trackName)
-                            .font(.monumentExtended(size: titleCalculatedFontSize))
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                            .blur(radius: titleBlurRadius)
-                            .opacity(titleLightOpacity)
-                            .blendMode(.plusLighter)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(height: titleCalculatedFontSize * 1.4)
-            )
+    private var titleTextContent: some View {
+        ZStack {
+            // 1. Base Text
+            Text(card.trackName)
+                .font(.monumentExtended(size: titleCalculatedFontSize))
+                .fontWeight(.bold)
+                .foregroundStyle(premiumTextGradient)
+                .shadow(color: isEpic ? .white.opacity(0.8) : .clear, radius: isEpic ? 8 : 0)
+                .lineLimit(1)
+            
+            // 2. NEW: Rare "Soft Gold Bloom"
+            // Less dramatic than Epic, static (no pulsing), softer blend mode
+            if isRare {
+                Text(card.trackName)
+                    .font(.monumentExtended(size: titleCalculatedFontSize))
+                    .fontWeight(.bold)
+                    // Reuse the gold gradient for the glow color
+                    .foregroundStyle(premiumTextGradient)
+                    .blur(radius: 5.0) // More spread for a more apparent glow
+                    .opacity(0.75)     // More visible while still being elegant
+                    .blendMode(.screen) // Adds luminosity without "burning" white
+                    .lineLimit(1)
+            }
+            
+            // 3. Epic "Blinding Light"
+            if isEpic {
+                Text(card.trackName)
+                    .font(.monumentExtended(size: titleCalculatedFontSize))
+                    .fontWeight(.bold)
+                    .foregroundColor(.white)
+                    .blur(radius: titleBlurRadius) // Animated
+                    .opacity(titleLightOpacity)    // Animated
+                    .blendMode(.plusLighter)       // Intense brightness
+                    .lineLimit(1)
+            }
         }
-        
-        return AnyView(
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    ZStack {
-                        Text(card.trackName)
-                            .font(.monumentExtended(size: titleCalculatedFontSize))
-                            .fontWeight(.bold)
-                            .foregroundStyle(premiumTextGradient)
-                            .shadow(color: isEpic ? .white.opacity(0.8) : .clear, radius: isEpic ? 8 : 0)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                        
-                        // Blinding Light Effect Overlay (Epic only)
-                        if isEpic {
-                            Text(card.trackName)
-                                .font(.monumentExtended(size: titleCalculatedFontSize))
-                                .fontWeight(.bold)
-                                .foregroundColor(.white)
-                                .blur(radius: titleBlurRadius)
-                                .opacity(titleLightOpacity)
-                                .blendMode(.plusLighter)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                    }
-                    .background(
-                        GeometryReader { textGeo in
-                            Color.clear.preference(key: TextWidthPreferenceKey.self, value: textGeo.size.width)
-                        }
-                    )
-                    .offset(x: needsScrolling ? titleScrollOffset : (titleTextWidth > 0 && titleTextWidth < availableTextWidth ? (availableTextWidth - titleTextWidth) / 2 : 0))
-                    .overlay(sheenOverlay)
-                }
-                .frame(width: availableTextWidth, alignment: .leading)
-                .clipped()
-                .frame(maxWidth: .infinity, alignment: .center)
+    }
+    
+    @ViewBuilder
+    private var titleView: some View {
+        if !enableScrollAnimation {
+            ZStack(alignment: .leading) {
+                titleTextContent
+                    .offset(x: currentTitleOffset) // Use helper
+                sheenOverlay
             }
             .frame(height: titleCalculatedFontSize * 1.4)
+        } else {
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    // LAYER 1: The Scrolling Text
+                    titleTextContent
+                        .fixedSize(horizontal: true, vertical: false)
+                        .background(
+                            GeometryReader { textGeo in
+                                Color.clear.preference(key: TextWidthPreferenceKey.self, value: textGeo.size.width)
+                            }
+                        )
+                        .offset(x: currentTitleOffset) // Use helper
+                    
+                    // LAYER 2: The Sheen Overlay
+                    sheenOverlay
+                }
+                .frame(width: availableTextWidth, alignment: .leading)
+                // FIX PART 1: Remove .clipped() from here
+                // .clipped() was previously causing the artifact here
+                .frame(maxWidth: .infinity, alignment: .center)
+            }
+            // FIX PART 2: Add breathing room inside the container
+            .padding(.vertical, 5)
+            // FIX PART 3: Make the frame taller to accommodate the glow
+            // We add 10px total (5 top + 5 bottom) to catch the blur bleed
+            .frame(height: titleCalculatedFontSize * 1.4 + 10)
+            // FIX PART 4: Clip at the LARGER size
+            .clipped()
+            // FIX PART 5: Use negative padding to restore the original layout height
+            // This pulls the Artist Name back up to its correct position
+            .padding(.vertical, -5)
             .onPreferenceChange(TextWidthPreferenceKey.self) { width in
-                // Logic optimization: Only trigger update if state actually changes
-                if width > availableTextWidth && !needsScrolling {
+                if width > availableTextWidth {
                     titleTextWidth = width
                     needsScrolling = true
-                    startTitleScroll(totalWidth: width)
-                } else if width <= availableTextWidth && needsScrolling {
-                    needsScrolling = false
-                    titleScrollOffset = 0
                 } else {
                     titleTextWidth = width
+                    needsScrolling = false
                 }
             }
-        )
+            // FIX: Using .task ensures the loop dies when View disappears or needsScrolling becomes false
+            .task(id: needsScrolling) {
+                if needsScrolling {
+                    await runScrollAnimation(totalWidth: titleTextWidth)
+                } else {
+                    titleScrollOffset = 0
+                }
+            }
+        }
     }
     
     private var sheenOverlay: some View {
         Group {
             let normalized = normalizeRarity(card.rarityTier)
-            if normalized == "uncommon" || normalized == "rare" {
-                LinearGradient(
-                    gradient: Gradient(colors: [.clear, .white.opacity(0.4), .clear]),
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-                .frame(width: availableTextWidth * 0.6)
-                .offset(x: titleShimmerOffset + (titleTextWidth > 0 && titleTextWidth < availableTextWidth ? (availableTextWidth - titleTextWidth) / 2 : 0))
-                .blendMode(.overlay)
-                .mask(
-                    Text(card.trackName)
-                        .font(.monumentExtended(size: titleCalculatedFontSize))
-                        .fontWeight(.bold)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .offset(x: titleTextWidth > 0 && titleTextWidth < availableTextWidth ? (availableTextWidth - titleTextWidth) / 2 : 0)
-                )
-                .onAppear {
-                    withAnimation(.linear(duration: 2.5).repeatForever(autoreverses: false)) {
-                        titleShimmerOffset = availableTextWidth * 1.6
+            // Include silver for metallic tiers (uncommon, rare, silver)
+            if normalized == "uncommon" || normalized == "rare" || normalized == "silver" {
+                // 1. Establish a stable "Canvas" for the effect that matches the viewport width
+                Color.clear
+                    .frame(width: availableTextWidth, height: titleCalculatedFontSize * 1.4)
+                    .overlay(
+                        // 2. The Moving Light Source
+                        LinearGradient(
+                            gradient: Gradient(colors: [.clear, .white.opacity(0.4), .clear]),
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: availableTextWidth * 0.6)
+                        .offset(x: titleShimmerOffset) // Animates across the viewport
+                        .blendMode(.overlay)
+                    )
+                    .mask(
+                        // FIX IS HERE:
+                        // 1. Take the text
+                        titleTextContent
+                            .fixedSize(horizontal: true, vertical: false)
+                            // 2. Apply the EXACT same offset as the main view
+                            .offset(x: currentTitleOffset)
+                            // 3. CRITICAL: Force the mask to align .leading within the viewport frame
+                            //    This ensures the mask's coordinate system matches the ZStack's coordinate system
+                            .frame(width: availableTextWidth, alignment: .leading)
+                    )
+                    .onAppear {
+                        withAnimation(.linear(duration: 2.5).repeatForever(autoreverses: false)) {
+                            titleShimmerOffset = availableTextWidth * 1.6
+                        }
                     }
-                }
             }
         }
     }
     
     private var artistView: some View {
-        let artistText = TextUtilities.getFirstArtistName(card.artistName)
-        // NOTE: TextProcessor assumes external logic, keeping it as is
-        let processed = TextProcessor.processText(
-            text: artistText,
-            initialFontSize: artistCalculatedFontSize,
-            minFontSize: max(6, artistCalculatedFontSize * 0.4),
-            maxWidth: availableTextWidth,
-            maxLines: 2,
-            preventEllipsis: false
-        )
-        
-        return VStack(spacing: 0) {
-            ForEach(Array(processed.lines.enumerated()), id: \.offset) { _, line in
+        // OPTIMIZATION 1: Use cached processed text instead of recalculating every frame
+        VStack(spacing: 0) {
+            ForEach(Array(processedArtistText.lines.enumerated()), id: \.offset) { _, line in
                 Text(line)
-                    .font(.custom("Satoshi-Regular", size: processed.fontSize))
+                    .font(.custom("Satoshi-Regular", size: processedArtistText.fontSize))
                     .fontWeight(.medium)
                     .foregroundColor(premiumArtistColor)
                     .shadow(color: isEpic ? .white.opacity(0.6) : .clear, radius: isEpic ? 5 : 0)
@@ -421,8 +494,28 @@ struct CardView: View {
                     
                     PremiumCraftBadge(craftNumber: craftNumber, fontSize: craftCalculatedFontSize, rarityTier: card.rarityTier)
                         .overlay(
-                            // Blinding Light Effect Overlay for Badge
-                            Group {
+                            ZStack {
+                                // Rare "Soft Gold Bloom" for Badge (behind text)
+                                if isRare {
+                                    RoundedRectangle(cornerRadius: craftCalculatedFontSize * 0.65)
+                                        .fill(
+                                            LinearGradient(
+                                                gradient: Gradient(colors: [
+                                                    Color(hex: "#FFD700") ?? .yellow,
+                                                    Color(hex: "#FFA500") ?? .orange
+                                                ]),
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            )
+                                        )
+                                        .frame(width: craftCalculatedFontSize * 3.2, height: craftCalculatedFontSize * 2.2)
+                                        .blur(radius: 8.0) // More significant spread for a more prominent glow
+                                        .opacity(0.9)      // Much more visible and impactful
+                                        .blendMode(.screen) // Adds luminosity without "burning" white
+                                        .scaleEffect(1.3) // Larger scale for more presence
+                                }
+                                
+                                // Epic "Blinding Light" Effect Overlay for Badge (behind text)
                                 if isEpic {
                                     RoundedRectangle(cornerRadius: craftCalculatedFontSize * 0.65)
                                         .fill(Color.white)
@@ -431,6 +524,17 @@ struct CardView: View {
                                         .opacity(titleLightOpacity)
                                         .blendMode(.plusLighter)
                                         .scaleEffect(1.2)
+                                }
+                                
+                                // Make craft text fully black (on top) - hide for Epic to show only glow
+                                if !isEpic {
+                                    Text("#\(craftNumber)")
+                                        .font(.monumentExtended(size: craftCalculatedFontSize))
+                                        .foregroundColor(.black)
+                                        .minimumScaleFactor(0.7)
+                                        .lineLimit(1)
+                                        .padding(.horizontal, craftCalculatedFontSize * 0.8)
+                                        .padding(.vertical, craftCalculatedFontSize * 0.3)
                                 }
                             }
                         )
@@ -506,37 +610,32 @@ struct CardView: View {
         }
     }
     
-    private func startTitleScroll(totalWidth: CGFloat) {
-        // Double check flag before starting timer logic
-        guard enableScrollAnimation else { return }
-        
+    // FIX: Converted to async/await to work with .task modifier safely
+    // This ensures the loop is automatically cancelled when the view disappears
+    // OPTIMIZATION 3: Modernized Task.sleep syntax for iOS 16+ (cleaner and more readable)
+    private func runScrollAnimation(totalWidth: CGFloat) async {
         let overflow = totalWidth - availableTextWidth + 4
         let duration = max(3.0, Double(overflow) / 30.0)
         
-        // Use a recursive animation loop to avoid retain cycles or complex timers
-        func animate() {
-            // Delay 1.5s
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                if !self.needsScrolling { return } // Exit if state changed
-                
-                withAnimation(.easeInOut(duration: duration)) {
-                    titleScrollOffset = -overflow
-                }
-                
-                DispatchQueue.main.asyncAfter(deadline: .now() + duration + 1.0) {
-                    if !self.needsScrolling { return }
-                    
-                    withAnimation(.easeInOut(duration: duration)) {
-                        titleScrollOffset = 0
-                    }
-                    
-                    DispatchQueue.main.asyncAfter(deadline: .now() + duration + 1.0) {
-                         if self.needsScrolling { animate() }
-                    }
-                }
+        // Initial Delay
+        try? await Task.sleep(for: .seconds(1.5))
+        
+        // Infinite Loop (automatically cancelled by .task when view disappears)
+        while !Task.isCancelled {
+            withAnimation(.easeInOut(duration: duration)) {
+                titleScrollOffset = -overflow
             }
+            
+            // Wait for scroll to finish + pause
+            try? await Task.sleep(for: .seconds(duration + 1.0))
+            
+            withAnimation(.easeInOut(duration: duration)) {
+                titleScrollOffset = 0
+            }
+            
+            // Wait for return + pause
+            try? await Task.sleep(for: .seconds(duration + 1.5))
         }
-        animate()
     }
     
     private var dragGesture: some Gesture {
