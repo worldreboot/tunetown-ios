@@ -102,7 +102,7 @@ class CrateDetailsViewModel: ObservableObject {
     @Published var reelDrops: [CrateDropUI] = [] // Multiplied drops for reel
     @Published var reelOffset: CGFloat = 0
     @Published var isSpinning: Bool = false
-    @Published var isDecelerating: Bool = false
+    @Published var isLanding: Bool = false // Replaces isDecelerating - deterministic time-based interpolation
     
     // Track if data has been loaded to prevent re-opening crate
     private var hasLoadedData = false
@@ -117,17 +117,19 @@ class CrateDetailsViewModel: ObservableObject {
     @Published var shouldHideForNavigation: Bool = false // Hide view when being dismissed for navigation
     @Published var shouldDismiss: Bool = false // Trigger view dismissal
     
+    // --- Deterministic Animation Properties ---
+    private var spinStartTime: TimeInterval = 0
+    private var landingStartOffset: CGFloat = 0
+    private var landingTargetOffset: CGFloat = 0
+    private var landingDuration: TimeInterval = 3.5 // Time to decelerate
+    private var screenWidth: CGFloat = UIScreen.main.bounds.width // Default, updated by View
+    
     // For animation
     private var cancellables = Set<AnyCancellable>()
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
-    private var targetOffset: CGFloat = 0
-    private var currentSpeed: CGFloat = 2500 // pixels per second (increased from 600 for realistic slot machine speed)
-    private var decelerationRate: CGFloat = 0.95 // Deceleration multiplier per frame
+    private var currentSpeed: CGFloat = 2500 // pixels per second (for spinning phase only)
     private var animationCompletedCards: Set<Int> = []
-    private var decelerationStartTime: Date? // Track when deceleration started for timeout
-    private let minDecelerationSpeed: CGFloat = 100 // Minimum speed to ensure we reach target
-    private let maxDecelerationDuration: TimeInterval = 3.0 // Max time to decelerate before forcing completion
     
     // MARK: - Weak Proxy Helper to Prevent Retain Cycles
     
@@ -150,6 +152,11 @@ class CrateDetailsViewModel: ObservableObject {
     // Ensure displayLink is cleaned up on deallocation
     deinit {
         displayLink?.invalidate()
+    }
+    
+    // MARK: - View Layout Helper
+    func updateScreenWidth(_ width: CGFloat) {
+        self.screenWidth = width
     }
     
     // FIXED: Centralized animation completion tracking to prevent race conditions
@@ -516,8 +523,7 @@ class CrateDetailsViewModel: ObservableObject {
         
         lastTimestamp = 0
         reelOffset = 0
-        isDecelerating = false
-        decelerationStartTime = nil
+        isLanding = false
         currentSpeed = 2500 // Reset speed
         
         // FIX: Use WeakTarget to prevent retain cycle
@@ -547,72 +553,52 @@ class CrateDetailsViewModel: ObservableObject {
         updatePhysics(deltaTime: deltaTime)
     }
     
+    // MARK: - THE FIX: Update Loop
     private func updatePhysics(deltaTime: CGFloat) {
-        // Sanity check for massive delta (app backgrounded)
-        let safeDelta = min(deltaTime, 0.1)
-        
-        if !isSpinning && !isDecelerating {
+        if !isLanding && !isSpinning {
             stopDisplayLink()
             return
         }
         
-        let cardWidth: CGFloat = 140
-        let spacing: CGFloat = 12
-        let itemWidth = cardWidth + spacing
-        let cycleDistance = CGFloat(drops.count) * itemWidth
-        
-        var deltaOffset: CGFloat = 0
-        
-        if isDecelerating {
-            let remainingDistance = targetOffset - reelOffset
+        // MODE 1: Constant Spin (Physics)
+        if isSpinning {
+            let move = currentSpeed * min(deltaTime, 0.1)
+            reelOffset -= move
             
-            // 1. Snap finish
-            if abs(remainingDistance) < 2.0 {
-                reelOffset = targetOffset
-                finishSpin()
-                return
+            // Infinite Scroll Reset
+            let cardWidth: CGFloat = 140
+            let spacing: CGFloat = 12
+            let cycleDistance = CGFloat(drops.count) * (cardWidth + spacing)
+            if cycleDistance > 0 && abs(reelOffset) > cycleDistance {
+                reelOffset += cycleDistance
             }
-            
-            // 2. Timeout protection
-            if let start = decelerationStartTime, Date().timeIntervalSince(start) > maxDecelerationDuration {
-                reelOffset = targetOffset
-                finishSpin()
-                return
-            }
-            
-            // 3. Deceleration Math (Exponential decay)
-            // Adjust decay based on framerate to keep physics consistent
-            let frameRateCorrection = safeDelta * 60.0
-            currentSpeed *= pow(decelerationRate, frameRateCorrection)
-            currentSpeed = max(currentSpeed, minDecelerationSpeed)
-            
-            let proposedMove = currentSpeed * safeDelta
-            
-            // Smart clamping so we don't overshoot
-            if remainingDistance > 0 {
-                deltaOffset = -min(proposedMove, abs(remainingDistance))
-            } else {
-                deltaOffset = max(-proposedMove, remainingDistance)
-            }
-            
-        } else {
-            // Constant speed
-            deltaOffset = currentSpeed * safeDelta
+            return
         }
         
-        reelOffset -= deltaOffset
-        
-        // Loop logic
-        if !isDecelerating {
-            if abs(reelOffset) > cycleDistance {
-                reelOffset += cycleDistance
+        // MODE 2: Landing (Deterministic Interpolation)
+        if isLanding {
+            let now = CACurrentMediaTime()
+            let elapsed = now - spinStartTime
+            let progress = elapsed / landingDuration
+            
+            if progress >= 1.0 {
+                // WE HAVE ARRIVED
+                reelOffset = landingTargetOffset // Snap to exact pixel
+                finishSpin()
+            } else {
+                // Interpolate
+                // EaseOutCubic function: 1 - (1 - t)^3
+                // Starts fast, slows down gently to 0
+                let t = 1.0 - pow(1.0 - progress, 3)
+                
+                let totalDistance = landingTargetOffset - landingStartOffset
+                reelOffset = landingStartOffset + (totalDistance * CGFloat(t))
             }
         }
     }
     
     private func finishSpin() {
-        isDecelerating = false
-        decelerationStartTime = nil
+        isLanding = false
         stopDisplayLink()
         
         // Haptic Feedback for success
@@ -624,77 +610,57 @@ class CrateDetailsViewModel: ObservableObject {
         }
     }
     
+    // MARK: - THE FIX: Deterministic Stop Logic
     func stopSpin() {
-        guard isSpinning, let winner = winnerDrop else {
-            // If no winner set, fallback to first drop (shouldn't happen, but safety check)
-            if winnerDrop == nil, let firstDrop = drops.first {
-                self.winnerDrop = firstDrop
-            }
-            return
-        }
+        guard isSpinning, let winner = winnerDrop else { return }
         
-        // CRITICAL FIX: Don't calculate winner from scroll position
-        // Instead, animate to the server's predetermined winnerDrop
-        
-        // Stop continuous spinning, start deceleration
+        // 1. Switch modes
         isSpinning = false
-        isDecelerating = true
-        decelerationStartTime = Date() // Track when deceleration started
+        isLanding = true
+        spinStartTime = CACurrentMediaTime() // Track exact start time of landing
         
-        // Trigger haptic feedback
+        // 2. Trigger Haptics
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.impactOccurred()
         
-        // Calculate target position to land on the winner card
+        // 3. Define Measurements
         let cardWidth: CGFloat = 140
         let spacing: CGFloat = 12
         let itemWidth = cardWidth + spacing
-        let screenWidth = UIScreen.main.bounds.width
         let centerOffset = (screenWidth / 2) - (cardWidth / 2)
+        let cycleDistance = CGFloat(drops.count) * itemWidth
         
-        // Find the winner card in the reelDrops array
-        // We need to find a position where a winner card is at the center
-        guard let winnerIndexInReel = reelDrops.firstIndex(where: { $0.id == winner.id }) else {
-            // Fallback: if winner not found in reel, just stop immediately
-            print("⚠️ Winner card not found in reel, stopping immediately")
-            stopDisplayLink()
-            withAnimation {
-                self.state = .result
-            }
+        guard cycleDistance > 0 else { finishSpin(); return }
+        
+        // 4. TELEPORTATION (Reset Coordinate Space)
+        // Normalize the current offset to be within Cycle 1.
+        // Visually invisible because Cycle 1 and Cycle 2 are identical.
+        let currentVisualOffset = self.reelOffset.truncatingRemainder(dividingBy: cycleDistance)
+        self.reelOffset = currentVisualOffset
+        self.landingStartOffset = currentVisualOffset
+        
+        // 5. Calculate Absolute Target
+        // We want to land on the winner in "Cycle 2" or "Cycle 3" to allow for spin time.
+        guard let winnerIndex = reelDrops.firstIndex(where: { $0.id == winner.id }) else {
+            finishSpin()
             return
         }
         
-        // Calculate the target offset to center the winner card
-        // Card at index i in HStack is at position: i * itemWidth
-        // After applying offset(x: reelOffset), card's screen position is: i * itemWidth + reelOffset
-        // We want winner card centered: winnerIndexInReel * itemWidth + targetOffset = centerOffset
-        // Therefore: targetOffset = centerOffset - winnerIndexInReel * itemWidth
+        // Calculate where the winner is in Cycle 1 relative to center
+        let baseTargetInCycle1 = centerOffset - (CGFloat(winnerIndex) * itemWidth)
         
-        let cycleDistance = CGFloat(drops.count) * itemWidth
-        let baseTargetOffset = centerOffset - CGFloat(winnerIndexInReel) * itemWidth
+        // Move the target into the future (Cycle 3) to give us runway.
+        // We subtract cycleDistance * 2 to ensure we spin past at least 2 full sets of cards.
+        // This ensures the animation feels "heavy" and realistic.
+        var finalTarget = baseTargetInCycle1 - (cycleDistance * 2)
         
-        // Find the closest target offset considering the current position and wrapping
-        // We want to land on a winner card that's reachable from current position
-        var bestTargetOffset = baseTargetOffset
-        var minDistance = abs(baseTargetOffset - self.reelOffset)
-        
-        // Check nearby cycles (winner appears multiple times in the reel)
-        for cycleOffset in [-2, -1, 0, 1, 2] {
-            let candidateOffset = baseTargetOffset - CGFloat(cycleOffset) * cycleDistance
-            let distance = abs(candidateOffset - self.reelOffset)
-            if distance < minDistance {
-                minDistance = distance
-                bestTargetOffset = candidateOffset
-            }
+        // Adjustment: If the distance is too short (we are already close), add another cycle
+        if abs(finalTarget - landingStartOffset) < (screenWidth * 2) {
+            finalTarget -= cycleDistance
         }
         
-        self.targetOffset = bestTargetOffset
-        
-        print("🎯 Stop spin - Current offset: \(self.reelOffset), Target offset: \(self.targetOffset), Distance: \(abs(bestTargetOffset - self.reelOffset))")
-        print("   Winner card at index: \(winnerIndexInReel), Center offset: \(centerOffset)")
-        
-        // Deceleration will be handled by the timer in startContinuousSpin
-        // The timer will continue running and decelerate until it reaches targetOffset
+        self.landingTargetOffset = finalTarget
+        print("🎯 LOCKED TARGET: \(self.landingTargetOffset)")
     }
     
     private func prepareReel() {
@@ -705,15 +671,16 @@ class CrateDetailsViewModel: ObservableObject {
         // This dramatically reduces rendering load since HStack renders all cards (not lazy)
         var combined: [CrateDropUI] = []
         for _ in 0..<4 {
-            // Recreate drops preserving uniqueId to prevent SwiftUI view recreation
+            // Generate NEW UUIDs for every clone to satisfy SwiftUI Identifiable requirements
+            // CRITICAL FIX: Reusing uniqueId causes SwiftUI to render wrong cards at wrong positions
             combined.append(contentsOf: drops.map { drop in
                 CrateDropUI(
-                    id: drop.id,
-                    uniqueId: drop.uniqueId, // Preserve uniqueId to prevent view recreation
+                    id: drop.id, // Keep Track ID same for matching
+                    uniqueId: UUID(), // CRITICAL FIX: New Unique ID for each clone
                     trackName: drop.trackName,
                     artistName: drop.artistName,
                     imageUrl: drop.imageUrl,
-                    rarityTier: drop.rarityTier, // Preserve rarity tier
+                    rarityTier: drop.rarityTier,
                     backgroundColor: drop.backgroundColor,
                     borderColor: drop.borderColor,
                     isWinner: drop.isWinner,
@@ -937,11 +904,13 @@ struct CrateDetailsView: View {
                 object: nil,
                 queue: .main
             ) { _ in
-                viewModel.shouldHideForNavigation = true
-                // Also dismiss this view when hiding notification is received
-                // This ensures we go back to HomeView
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    dismiss()
+                Task { @MainActor in
+                    viewModel.shouldHideForNavigation = true
+                    // Also dismiss this view when hiding notification is received
+                    // This ensures we go back to HomeView
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        dismiss()
+                    }
                 }
             }
         }
@@ -1149,14 +1118,20 @@ struct ReelView: View {
             // not the parent container
             ReelStrip(
                 drops: viewModel.reelDrops,
-                offset: viewModel.reelOffset
+                offset: viewModel.reelOffset,
+                onSizeChange: { width in
+                    viewModel.updateScreenWidth(width)
+                }
             )
             .frame(height: 300)
             
             Spacer()
             
             // Stop Button - Extracted to prevent recalculation
+            // Disable button during landing phase
             StopButton(action: { viewModel.stopSpin() })
+                .disabled(viewModel.isLanding)
+                .opacity(viewModel.isLanding ? 0.5 : 1.0)
         }
     }
 }
@@ -1167,6 +1142,7 @@ struct ReelView: View {
 struct ReelStrip: View {
     let drops: [CrateDropUI]
     let offset: CGFloat
+    var onSizeChange: ((CGFloat) -> Void)? = nil
     
     var body: some View {
         ZStack {
@@ -1178,12 +1154,18 @@ struct ReelStrip: View {
                     }
                 }
                 .offset(x: offset)
-                .frame(width: geometry.size.width, alignment: .leading)
+                // FIX: Use minWidth instead of fixed width to prevent layout clipping issues
+                // This allows the HStack to be its intrinsic size while ensuring it's at least screen width
+                .frame(minWidth: geometry.size.width, alignment: .leading)
                 // THE SECRET SAUCE:
                 // Offloads this entire view hierarchy to Metal (GPU).
                 // Without this, SwiftUI calculates layout for 60 complex cards every frame.
                 // With this, it calculates it once, creates a texture, and slides the texture.
                 .drawingGroup()
+                .onAppear {
+                    // Tell ViewModel our exact width
+                    onSizeChange?(geometry.size.width)
+                }
             }
             .clipped()
             
@@ -1330,6 +1312,10 @@ struct ResultView: View {
                 }
                 .padding(20)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            // Pause audio when app goes to background
+            stopAudio()
         }
     }
     
