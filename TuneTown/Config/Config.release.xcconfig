@@ -1,0 +1,25 @@
+// Release Configuration
+// These values are for production builds (TestFlight/App Store)
+// DO NOT commit production secrets to this file
+//
+// IMPORTANT: Set secrets via environment variables in CI/CD or Xcode Build Settings:
+//   SUPABASE_ANON_KEY, SUPERWALL_API_KEY, APPSFLYER_DEV_KEY
+
+// Supabase Configuration
+SUPABASE_URL = https://tpytbblqqibzpxdhkyat.supabase.co
+SUPABASE_ANON_KEY = $(SUPABASE_ANON_KEY)
+
+// Third-party API Keys
+SUPERWALL_API_KEY = $(SUPERWALL_API_KEY)
+APPSFLYER_DEV_KEY = $(APPSFLYER_DEV_KEY)
+APPSFLYER_APP_ID = 6745362633
+APPSFLYER_ONELINK_ID = ZHxo
+FACEBOOK_APP_ID = 1485301689206633
+
+// Info.plist keys (these will be available via Bundle.main.object(forInfoDictionaryKey:))
+SuperwallAPIKey = $(SUPERWALL_API_KEY)
+APPSFLYER_DEV_KEY = $(APPSFLYER_DEV_KEY)
+
+// Build Configuration
+CONFIGURATION = Release
+

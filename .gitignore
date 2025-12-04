@@ -137,3 +137,9 @@ TuneTown.xcworkspace/
 # Generated files
 *.generated.swift
 
+# Local configuration files (may contain secrets)
+TuneTown/Config/Config.local.xcconfig
+TuneTown/Config/Config.*.xcconfig
+!TuneTown/Config/Config.example.xcconfig
+!TuneTown/Config/Config.debug.xcconfig
+!TuneTown/Config/Config.release.xcconfig

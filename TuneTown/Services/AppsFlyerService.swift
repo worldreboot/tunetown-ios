@@ -7,12 +7,13 @@ class AppsFlyerService: NSObject {
     static let shared = AppsFlyerService()
     
     // AppsFlyer Configuration
-    private let devKey = "RRX94sE6M8cESRJAKuQ9x"
-    private let appID = "6745362633"
+    // Load from secure configuration (xcconfig) instead of hardcoded values
+    private let devKey = Config.appsFlyerDevKey
+    private let appID = Config.appsFlyerAppID
     
     // OneLink Configuration
     // Template ID from AppsFlyer Dashboard > Engagement > OneLink Management
-    private let oneLinkTemplateID: String? = "ZHxo"
+    private let oneLinkTemplateID: String? = Config.appsFlyerOneLinkID
     private let oneLinkSubdomain = "tune64.onelink.me" // From entitlements
     
     private var isInitialized = false
@@ -54,8 +55,12 @@ class AppsFlyerService: NSObject {
         
         isInitialized = true
         print("✅ [AppsFlyerService] AppsFlyer SDK initialized")
-        print("📱 [AppsFlyerService] Dev Key: \(devKey)")
+        // SECURITY: Don't log sensitive keys in production
+        #if DEBUG
         print("📱 [AppsFlyerService] App ID: \(appID)")
+        #else
+        print("📱 [AppsFlyerService] AppsFlyer SDK initialized for release build")
+        #endif
     }
     
     /// Start AppsFlyer SDK tracking
@@ -75,7 +80,11 @@ class AppsFlyerService: NSObject {
     /// - Parameter customerUserId: The Supabase user ID
     func setCustomerUserId(_ customerUserId: String) {
         AppsFlyerLib.shared().customerUserID = customerUserId
+        #if DEBUG
         print("✅ [AppsFlyerService] Customer User ID set: \(customerUserId)")
+        #else
+        print("✅ [AppsFlyerService] Customer User ID set")
+        #endif
     }
     
     /// Log an in-app event
@@ -229,7 +238,11 @@ class AppsFlyerService: NSObject {
             "link_type": "manual_url"
         ])
         
+        #if DEBUG
         print("🔗 [AppsFlyerService] Generated manual invite link for user: \(referrerUserId)")
+        #else
+        print("🔗 [AppsFlyerService] Generated manual invite link")
+        #endif
         
         return inviteLink
     }
@@ -271,7 +284,11 @@ class AppsFlyerService: NSObject {
             "referrer_user_id": referrerUserId,
             "share_method": shareMethod
         ])
+        #if DEBUG
         print("📤 [AppsFlyerService] Invite shared by user: \(referrerUserId) via \(shareMethod)")
+        #else
+        print("📤 [AppsFlyerService] Invite shared via \(shareMethod)")
+        #endif
     }
     
     /// Log that a user accepted an invite (called when invite link is clicked and user installs)
@@ -283,7 +300,11 @@ class AppsFlyerService: NSObject {
             "referrer_user_id": referrerUserId,
             "new_user_id": newUserId
         ])
+        #if DEBUG
         print("✅ [AppsFlyerService] Invite accepted - Referrer: \(referrerUserId), New User: \(newUserId)")
+        #else
+        print("✅ [AppsFlyerService] Invite accepted")
+        #endif
     }
     
     /// Extract referrer user ID from AppsFlyer deep link data
@@ -380,7 +401,11 @@ extension AppsFlyerService: AppsFlyerLibDelegate {
         
         // ✅ NOW: Check for invite referral from AppsFlyer attribution (only for non-organic)
         if let referrerId = extractReferrerId(from: conversionInfo) {
+            #if DEBUG
             print("🎯 [AppsFlyerService] AppsFlyer attribution detected invite referral - Referrer ID: \(referrerId)")
+            #else
+            print("🎯 [AppsFlyerService] AppsFlyer attribution detected invite referral")
+            #endif
             
             // Store referrer ID for later processing (when user signs up/logs in)
             // Note: AppsFlyer uses probabilistic modeling (IP + device fingerprinting) internally
@@ -392,8 +417,13 @@ extension AppsFlyerService: AppsFlyerLibDelegate {
                 "referrer_user_id": referrerId
             ])
             
+            #if DEBUG
             print("✅ [AppsFlyerService] Referrer ID stored from AppsFlyer attribution data")
             print("🎉 [AppsFlyerService] Invite install confirmed via AppsFlyer - Referrer: \(referrerId)")
+            #else
+            print("✅ [AppsFlyerService] Referrer ID stored from AppsFlyer attribution data")
+            print("🎉 [AppsFlyerService] Invite install confirmed via AppsFlyer")
+            #endif
         } else {
             print("📱 [AppsFlyerService] Non-organic install but no referral ID found")
         }
@@ -420,7 +450,11 @@ extension AppsFlyerService: AppsFlyerLibDelegate {
         
         // Check for referrer ID in deep link
         if let referrerId = extractReferrerId(from: attributionData) {
+            #if DEBUG
             print("🎯 [AppsFlyerService] Referrer ID from deep link: \(referrerId)")
+            #else
+            print("🎯 [AppsFlyerService] Referrer ID from deep link detected")
+            #endif
             
             // Store referrer ID for processing (either on sign-up or immediately if already logged in)
             UserDefaults.standard.set(referrerId, forKey: "pending_referrer_id")

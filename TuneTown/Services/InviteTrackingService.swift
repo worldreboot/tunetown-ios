@@ -41,7 +41,11 @@ class InviteTrackingService {
             return
         }
         
+        #if DEBUG
         print("🎯 [InviteTrackingService] Processing AppsFlyer referral securely - Referrer: \(referrerId), New User: \(currentUserId)")
+        #else
+        print("🎯 [InviteTrackingService] Processing AppsFlyer referral securely")
+        #endif
         
         Task {
             do {
@@ -169,7 +173,11 @@ class InviteTrackingService {
             .value
         
         let count = response.count
+        #if DEBUG
         print("📊 [InviteTrackingService] Found \(count) referrals for user: \(userId)")
+        #else
+        print("📊 [InviteTrackingService] Found \(count) referrals")
+        #endif
         return count
     }
     

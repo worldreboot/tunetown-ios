@@ -149,7 +149,11 @@ class SuperwallManager {
         // Use the Supabase user ID directly as Superwall's originalAppUserId
         // This ensures webhooks can map back to the correct user
         Superwall.shared.identify(userId: supabaseUserId)
+        #if DEBUG
         print("✅ Superwall identified user: \(supabaseUserId)")
+        #else
+        print("✅ Superwall identified user")
+        #endif
     }
 }
 

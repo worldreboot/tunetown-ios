@@ -38,19 +38,13 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSContactsUsageDescription</key>
-	<string>To help you find and invite friends to Tune64, and to unlock Pro features, Tune64 needs to access your contacts. This information will be securely uploaded to our servers to match with existing users and facilitate invitations. We will not share your contacts without your permission.</string>
+	<string>Tune64 needs access to your contacts to help you find and invite friends. Your contacts are used locally on your device to compose invitations - they are not uploaded to our servers.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>We need access to save images to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>We need access to your photo library to set your profile picture.</string>
 	<key>NSUserTrackingUsageDescription</key>
 	<string>We use your device's advertising identifier to help measure and improve app performance and user acquisition. This helps us provide you with better experiences.</string>
-	<key>SuperwallAPIKey</key>
-	<string>pk_cf75714180dbeb60bbb9ee14229ef6edd85e2dff3c039373</string>
-	<key>AppsFlyerOneLinkID</key>
-	<string>ZHxo</string>
-	<key>FacebookAppID</key>
-	<string>1485301689206633</string>
 	<key>FacebookDisplayName</key>
 	<string>Tune64</string>
 	<key>UIAppFonts</key>

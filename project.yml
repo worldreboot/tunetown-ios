@@ -16,6 +16,9 @@ targets:
         excludes:
           - "**/*.md"
           - "Fonts/**"
+    configFiles:
+      Debug: TuneTown/Config/Config.debug.xcconfig
+      Release: TuneTown/Config/Config.release.xcconfig
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.liglius.tunetown
       PRODUCT_NAME: TuneTown

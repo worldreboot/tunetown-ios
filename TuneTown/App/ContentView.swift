@@ -190,11 +190,13 @@ struct ContentView: View {
                 // Request tracking permission (needed for IDFA and AppsFlyer)
                 let idfa = await IDFAService.shared.requestIDFA()
                 
+                #if DEBUG
                 if let idfa = idfa {
                     print("📱 [ContentView] IDFA for AppsFlyer: \(idfa)")
                 } else {
                     print("⚠️ [ContentView] IDFA not available - user may have denied tracking or it's disabled")
                 }
+                #endif
                 
                 // Start AppsFlyer SDK (should be called after requesting ATT permission)
                 AppsFlyerService.shared.start()
@@ -210,10 +212,16 @@ struct ContentView: View {
                 // Process any pending invite referrals
                 // This checks if the user installed via an invite link
                 InviteTrackingService.shared.processInviteReferral(currentUserId: userId) { success, referrerId in
+                    #if DEBUG
                     if success, let referrerId = referrerId {
                         print("✅ [ContentView] Invite referral processed - Referrer: \(referrerId)")
-                        // You can show a welcome message or reward here
                     }
+                    #else
+                    if success {
+                        // Success - referral processed
+                    }
+                    #endif
+                    // You can show a welcome message or reward here
                 }
             }
         } catch {
