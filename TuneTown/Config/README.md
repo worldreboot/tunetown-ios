@@ -96,7 +96,7 @@ For GitHub Actions, GitLab CI, etc., use secret management:
 After setup, verify configuration:
 
 1. Build the app in Debug mode
-2. Check that `Config.swift` successfully loads all required values
+2. Check that `Config.swift` successfully loads all required values (Info.plist now contains placeholders that must be populated at build time)
 3. Ensure no hardcoded keys appear in the built binary (check with `strings` command)
 
 ## Troubleshooting
@@ -113,4 +113,3 @@ After setup, verify configuration:
 **Environment variables not working:**
 - Ensure variables are set in the same shell session as the build
 - For Xcode GUI builds, set variables in Scheme > Run > Arguments > Environment Variables
-

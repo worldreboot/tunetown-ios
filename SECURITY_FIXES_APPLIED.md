@@ -8,10 +8,10 @@ This document summarizes all security and privacy fixes applied to address the T
 **Status:** ✅ Fixed
 
 - **Before:** Hardcoded in `SupabaseManager.swift:10`
-- **After:** Moved to secure configuration via `Config.swift` which reads from:
+- **After:** Moved to secure configuration via `Config.swift` and Info.plist placeholders, which read from:
   - Environment variables (`SUPABASE_ANON_KEY`)
-  - Build settings (xcconfig files)
-  - Info.plist (fallback)
+  - Build settings (xcconfig files, optionally overridden by `Config.local.xcconfig`)
+  - Info.plist (populated at build time via build settings)
 
 **Files Changed:**
 - `TuneTown/App/SupabaseManager.swift` - Now uses `Config.supabaseAnonKey`
@@ -20,7 +20,7 @@ This document summarizes all security and privacy fixes applied to address the T
 - `TuneTown/Config/Config.release.xcconfig` - Release config template
 
 **Action Required:**
-- Set `SUPABASE_ANON_KEY` environment variable or in xcconfig before building
+- Set `SUPABASE_ANON_KEY` in `Config.local.xcconfig` (gitignored) or as an environment variable before building so Info.plist is populated
 - Rotate the exposed anon key in Supabase dashboard
 - Verify RLS policies are airtight on all tables/functions
 
@@ -193,4 +193,3 @@ The following keys were exposed in the repository and MUST be rotated:
 3. **AppsFlyer Dev Key** - Rotate in AppsFlyer dashboard
 
 **Do not ship to TestFlight until keys are rotated.**
-

@@ -45,8 +45,20 @@
 	<string>We need access to your photo library to set your profile picture.</string>
 	<key>NSUserTrackingUsageDescription</key>
 	<string>We use your device's advertising identifier to help measure and improve app performance and user acquisition. This helps us provide you with better experiences.</string>
+	<key>SUPABASE_ANON_KEY</key>
+	<string>$(SUPABASE_ANON_KEY)</string>
+	<key>SuperwallAPIKey</key>
+	<string>$(SUPERWALL_API_KEY)</string>
+	<key>APPSFLYER_DEV_KEY</key>
+	<string>$(APPSFLYER_DEV_KEY)</string>
+	<key>APPSFLYER_APP_ID</key>
+	<string>$(APPSFLYER_APP_ID)</string>
+	<key>APPSFLYER_ONELINK_ID</key>
+	<string>$(APPSFLYER_ONELINK_ID)</string>
 	<key>FacebookDisplayName</key>
 	<string>Tune64</string>
+	<key>FacebookAppID</key>
+	<string>$(FACEBOOK_APP_ID)</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>monument-extended.ttf</string>
