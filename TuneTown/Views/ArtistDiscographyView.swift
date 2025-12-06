@@ -16,11 +16,18 @@ struct ArtistDiscographyView: View {
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var groupedRows: [GridRowItem] = []
-    @State private var highlightedTrackId: String?
-    @State private var scrollToTrackId: String?
-    @State private var activeDropTrackId: String? // Track ID currently animating drop
-    @State private var pendingDropTrackId: String? // Track ID waiting to start drop animation
     @State private var tabBarHideTimer: Timer? // Timer to continuously ensure tab bar stays hidden
+    
+    // Consolidated animation state using enum
+    enum AnimationPhase: Equatable {
+        case idle
+        case finding(String) // Scrolling to location (holds trackId)
+        case dropping(String) // Animation playing (holds trackId)
+        case complete(String) // Show static card (holds trackId)
+    }
+    
+    @State private var animationPhase: AnimationPhase = .idle
+    @Namespace private var animationNamespace // For matchedGeometryEffect
     
     // Grid layout constants
     private let numColumns = 2
@@ -49,6 +56,12 @@ struct ArtistDiscographyView: View {
                 errorView(message: errorMessage)
             } else if let data = discographyData {
                 discographyContentView(data: data)
+            }
+            
+            // Global overlay for flying card animation (prevents clipping)
+            if case .dropping(let trackId) = animationPhase,
+               let track = discographyData?.trackList.first(where: { $0.id == trackId }) {
+                flyingCardOverlay(track: track, data: discographyData!)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -150,13 +163,15 @@ struct ArtistDiscographyView: View {
             
             // Load discography data
             await fetchDiscography()
-            // Wait a bit longer for LazyVStack to create initial views
-            // Then set scrollToTrackId to trigger scroll and animation
+            // Wait for LazyVGrid to create initial views
+            // Then trigger scroll and animation
             if let trackId = trackId {
-                // Give LazyVStack time to render initial views
+                // Give LazyVGrid time to render initial views
                 try? await Task.sleep(nanoseconds: 300_000_000) // 300ms
-                highlightedTrackId = trackId
-                scrollToTrackId = trackId
+                await MainActor.run {
+                    // Start the finding phase (will trigger scroll)
+                    animationPhase = .finding(trackId)
+                }
             }
         }
         .onAppear {
@@ -198,75 +213,82 @@ struct ArtistDiscographyView: View {
                         .padding(.bottom, 100)
                 }
             }
-            .onChange(of: scrollToTrackId) { newTrackId in
-                guard let trackId = newTrackId else { return }
-                
-                print("🎯 Scroll to track requested: \(trackId)")
-                
-                // Set pending state immediately
-                pendingDropTrackId = trackId
-                
-                // For LazyVStack, we need to wait for views to be created before scrolling
-                // Use a longer delay and retry mechanism
-                func attemptScroll(attempt: Int = 1) {
-                    let delay = Double(attempt) * 0.3
-                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                        print("🎯 Attempting scroll (attempt \(attempt)): track-\(trackId)")
-                        
-                        // Try to scroll to the track with animation
-                        withAnimation(.easeInOut(duration: 0.6)) {
-                            proxy.scrollTo("track-\(trackId)", anchor: .center)
-                        }
-                        
-                        // After scrolling animation completes (~600ms) + delay, trigger drop animation
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6 + 0.36) {
-                            // Start the drop animation
-                            print("🎯 Starting drop animation for track: \(trackId)")
-                            activeDropTrackId = trackId
-                            highlightedTrackId = trackId
+            .onChange(of: animationPhase) { phase in
+                // Event-driven scroll trigger
+                if case .finding(let trackId) = phase {
+                    print("🎯 Scroll to track requested: \(trackId)")
+                    
+                    // Verify track exists in data before scrolling
+                    guard data.trackList.contains(where: { $0.id == trackId }) else {
+                        print("⚠️ Track \(trackId) not found in data")
+                        return
+                    }
+                    
+                    // Attempt scroll with retry mechanism
+                    func attemptScroll(attempt: Int = 1) {
+                        let delay = Double(attempt) * 0.3
+                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                            // Only proceed if still in finding phase for this track
+                            guard case .finding(let currentTrackId) = animationPhase,
+                                  currentTrackId == trackId else {
+                                return
+                            }
                             
-                            // Clear pending after animation starts
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                                pendingDropTrackId = nil
+                            print("🎯 Attempting scroll (attempt \(attempt)): track-\(trackId)")
+                            
+                            // Scroll to the track with animation
+                            withAnimation(.easeInOut(duration: 0.6)) {
+                                proxy.scrollTo("track-\(trackId)", anchor: .center)
+                            }
+                            
+                            // Retry if first attempt might have failed (for LazyVGrid reliability)
+                            if attempt == 1 {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                                    // Only retry if still in finding phase
+                                    if case .finding(let currentTrackId) = animationPhase,
+                                       currentTrackId == trackId {
+                                        print("🎯 Retrying scroll for track: \(trackId)")
+                                        attemptScroll(attempt: 2)
+                                    }
+                                }
                             }
                         }
                     }
-                }
-                
-                // First attempt after a short delay
-                attemptScroll(attempt: 1)
-                
-                // Retry with longer delay if first attempt might have failed
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    if scrollToTrackId == trackId {
-                        print("🎯 Retrying scroll for track: \(trackId)")
-                        attemptScroll(attempt: 2)
-                    }
-                }
-                
-                // Clear scroll tracking after animation sequence completes
-                DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
-                    if scrollToTrackId == trackId {
-                        scrollToTrackId = nil
-                    }
+                    
+                    // First attempt after a short delay
+                    attemptScroll(attempt: 1)
                 }
             }
-            .onChange(of: scrollToTrackId) { _ in
-                // When scrollToTrackId changes, check if data is ready and trigger scroll
-                if let data = discographyData, let trackId = scrollToTrackId {
-                    // Check if track exists in the data
-                    let trackExists = data.trackList.contains { $0.id == trackId }
-                    if trackExists {
-                        print("🎯 Discography data ready, ensuring scroll for track: \(trackId)")
-                        // Trigger scroll again after data is ready
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                            if scrollToTrackId == trackId {
-                                pendingDropTrackId = trackId
-                            }
-                        }
-                    }
+        }
+    }
+    
+    // Global overlay for flying card animation
+    @ViewBuilder
+    private func flyingCardOverlay(track: TrackData, data: DiscographyData) -> some View {
+        let cardImageUrl = data.ownedDropImageUrls[track.id] ?? track.imageUrl
+        let cardId = track.cardId ?? 0
+        
+        // Only show if we have a valid card
+        if cardId > 0 {
+            FlyingCardView(
+                track: track,
+                artistName: data.artistDisplayName,
+                cardImageUrl: cardImageUrl,
+                craftNumber: data.ownedCraftNumbers[track.id],
+                cardWidth: cardWidth,
+                cardHeight: cardHeight,
+                animationNamespace: animationNamespace,
+                onDropComplete: {
+                    // When animation finishes:
+                    // 1. The Overlay is sitting exactly on top of the grid cell (via matchedGeometryEffect)
+                    // 2. We simply switch state to .complete
+                    // 3. The Overlay vanishes, the Grid Cell appears (opacity 0->1)
+                    // Because they are visually identical and aligned, the user sees no flicker
+                    animationPhase = .complete(track.id)
                 }
-            }
+            )
+            .allowsHitTesting(false)
+            .zIndex(1000) // Ensure it renders above everything
         }
     }
     
@@ -557,12 +579,29 @@ struct ArtistDiscographyView: View {
                         ForEach(section.tracks) { track in
                             trackCardView(
                                 for: track,
-                                data: data,
-                                isHighlighted: highlightedTrackId == track.id,
-                                isDropTarget: activeDropTrackId == track.id || pendingDropTrackId == track.id
+                                data: data
                             )
                             // Crucial: Apply the ID to the CELL, not the row
                             .id("track-\(track.id)")
+                            .onAppear {
+                                // Event-driven trigger: When target cell appears, start drop animation
+                                if case .finding(let targetTrackId) = animationPhase,
+                                   track.id == targetTrackId {
+                                    print("🎯 Target track appeared on screen: \(track.id)")
+                                    
+                                    // Wait briefly for scroll momentum to settle
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                        // Double-check we're still in finding phase for this track
+                                        if case .finding(let currentTrackId) = animationPhase,
+                                           currentTrackId == track.id {
+                                            print("🎯 Starting drop animation for track: \(track.id)")
+                                            withAnimation {
+                                                animationPhase = .dropping(track.id)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -573,69 +612,69 @@ struct ArtistDiscographyView: View {
     
     // Helper to create track card view
     @ViewBuilder
-    private func trackCardView(for track: TrackData, data: DiscographyData, isHighlighted: Bool, isDropTarget: Bool = false) -> some View {
+    private func trackCardView(for track: TrackData, data: DiscographyData) -> some View {
         let isOwned = data.ownedTrackIds.contains(track.id)
         let cardImageUrl = data.ownedDropImageUrls[track.id] ?? track.imageUrl
         let cardId = track.cardId ?? 0
         
-        // If this is the drop target, show animated drop wrapper
-        // Note: Allow animation even if not marked as owned yet (just collected)
-        if isDropTarget && cardId > 0 {
-                AnimatedDropTrackCard(
-                track: track,
-                artistName: data.artistDisplayName,
-                cardImageUrl: cardImageUrl,
-                craftNumber: data.ownedCraftNumbers[track.id],
-                cardWidth: cardWidth,
-                cardHeight: cardHeight,
-                isActive: activeDropTrackId == track.id,
-                isPending: pendingDropTrackId == track.id,
-                onDropComplete: {
-                    // Clear the drop animation state after completion
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        if activeDropTrackId == track.id {
-                            activeDropTrackId = nil
-                        }
-                    }
-                }
-            )
-            .id("track-\(track.id)")
-        } else {
-            Group {
-                if isOwned && cardId > 0 {
-                    // Use lazy loading wrapper to prevent premature CardDetailsView initialization
-                    ZStack {
-                        TrackCardView(
-                            track: track,
-                            artistName: data.artistDisplayName,
-                            cardImageUrl: cardImageUrl,
-                            craftNumber: data.ownedCraftNumbers[track.id],
-                            cardWidth: cardWidth,
-                            cardHeight: cardHeight,
-                            isOwned: true,
-                            isHighlighted: isHighlighted
-                        )
-                        
-                        NavigationLink(destination: LazyCardDetailsView(cardId: cardId)) {
-                            Color.clear
-                        }
-                        .opacity(0)
-                    }
-                    .id("track-\(track.id)")
-                } else {
-                    // Placeholder for unowned track - also needs ID for scrollTo to work
+        // Determine if this track is in an animation phase
+        let isInAnimation = {
+            switch animationPhase {
+            case .finding(let id), .dropping(let id), .complete(let id):
+                return id == track.id
+            case .idle:
+                return false
+            }
+        }()
+        
+        // Determine visibility: Hide anchor only during active drop phase
+        // Once overlay starts fading (transitioning to complete), anchor becomes visible underneath
+        let isTarget = {
+            if case .dropping(let id) = animationPhase {
+                return id == track.id
+            }
+            return false
+        }()
+        
+        Group {
+            if isOwned && cardId > 0 {
+                // Use lazy loading wrapper to prevent premature CardDetailsView initialization
+                ZStack {
                     TrackCardView(
                         track: track,
                         artistName: data.artistDisplayName,
                         cardImageUrl: cardImageUrl,
-                        craftNumber: nil,
+                        craftNumber: data.ownedCraftNumbers[track.id],
                         cardWidth: cardWidth,
                         cardHeight: cardHeight,
-                        isOwned: false,
-                        isHighlighted: isHighlighted
+                        isOwned: true,
+                        isHighlighted: isInAnimation
                     )
-                    .id("track-\(track.id)")
+                    // MARK: This is the Source of Truth for layout (the anchor)
+                    .matchedGeometryEffect(id: "card-\(track.id)", in: animationNamespace, isSource: true)
+                    
+                    NavigationLink(destination: LazyCardDetailsView(cardId: cardId)) {
+                        Color.clear
+                    }
+                    .opacity(0)
                 }
+                // Only hide during the active drop phase
+                .opacity(isTarget ? 0 : 1)
+            } else {
+                // Placeholder for unowned track - also needs ID for scrollTo to work
+                TrackCardView(
+                    track: track,
+                    artistName: data.artistDisplayName,
+                    cardImageUrl: cardImageUrl,
+                    craftNumber: nil,
+                    cardWidth: cardWidth,
+                    cardHeight: cardHeight,
+                    isOwned: false,
+                    isHighlighted: isInAnimation
+                )
+                // MARK: This is the Source of Truth for layout (the anchor)
+                .matchedGeometryEffect(id: "card-\(track.id)", in: animationNamespace, isSource: true)
+                .opacity(isTarget ? 0 : 1)
             }
         }
     }
@@ -1614,194 +1653,78 @@ private struct AlbumHeaderView: View {
     }
 }
 
-// MARK: - Animated Drop Track Card
-private struct AnimatedDropTrackCard: View {
+// MARK: - Flying Card View (Global Overlay)
+private struct FlyingCardView: View {
     let track: TrackData
     let artistName: String
     let cardImageUrl: String
     let craftNumber: Int?
     let cardWidth: CGFloat
     let cardHeight: CGFloat
-    let isActive: Bool
-    let isPending: Bool
+    let animationNamespace: Namespace.ID
     let onDropComplete: () -> Void
     
-    @State private var dropTranslateY: CGFloat = 0
-    @State private var dropOpacity: Double = 0
-    @State private var animationStarted: Bool = false
-    @State private var imageLoaded: Bool = false
+    // Initialize off-screen by default. The view is born this way.
+    // No need to set this in code later - SwiftUI renders the first frame with this value.
+    @State private var dropOffset: CGFloat = -UIScreen.main.bounds.height
+    
     @State private var imageLoadTask: Task<Void, Never>?
     
     var body: some View {
-        ZStack {
-            // Placeholder during drop animation (shown when pending or active, matching React Native)
-            if isPending || isActive {
-                RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(style: StrokeStyle(lineWidth: 3, dash: [8, 8]))
-                    .foregroundColor(.gray.opacity(0.5))
-                    .frame(width: cardWidth, height: cardHeight)
-                    .overlay(
-                        VStack(spacing: 8) {
-                            Image(systemName: "music.note")
-                                .font(.system(size: 40))
-                                .foregroundColor(.gray.opacity(0.5))
-                            
-                            Text(track.name)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(.gray.opacity(0.7))
-                                .multilineTextAlignment(.center)
-                                .lineLimit(3)
-                                .padding(.horizontal, 8)
-                        }
-                    )
-            }
-            
-            // Drop animation overlay (only during active animation)
-            // Always render CardView when active, even if image isn't loaded yet
-            // CardView will show placeholder while AsyncImage loads
-            if isActive {
-                CardView(
-                    card: UserCard(
-                        id: track.cardId ?? 0,
-                        imageUrl: cardImageUrl,
-                        trackName: track.name,
-                        artistName: artistName,
-                        rarityTier: track.rarityTier,
-                        craftNumber: craftNumber,
-                        paletteAlbumSpotifyId: nil,
-                        albumArtPalettes: track.albumArtPalettes,
-                        droppedAt: nil
-                    ),
-                    cardWidth: cardWidth,
-                    cardHeight: cardHeight,
-                    onPress: {},
-                    enableScrollAnimation: false,
-                    isInteractive: false
-                )
-                .offset(y: dropTranslateY)
-                .opacity(dropOpacity)
-                .allowsHitTesting(false)
-                // Force the view to render immediately, even if image is loading
-                .drawingGroup()
-            }
-            
-            // Base card (shown when animation is complete)
-            if !isActive && !isPending {
-                if track.cardId ?? 0 > 0 {
-                    NavigationLink(destination: LazyCardDetailsView(cardId: track.cardId ?? 0)) {
-                        TrackCardView(
-                            track: track,
-                            artistName: artistName,
-                            cardImageUrl: cardImageUrl,
-                            craftNumber: craftNumber,
-                            cardWidth: cardWidth,
-                            cardHeight: cardHeight,
-                            isOwned: true,
-                            isHighlighted: false
-                        )
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                } else {
-                    // Show as owned card even if cardId not set yet
-                    TrackCardView(
-                        track: track,
-                        artistName: artistName,
-                        cardImageUrl: cardImageUrl,
-                        craftNumber: craftNumber,
-                        cardWidth: cardWidth,
-                        cardHeight: cardHeight,
-                        isOwned: true,
-                        isHighlighted: false
-                    )
-                }
-            }
-        }
-        .frame(width: cardWidth, height: cardHeight)
-        .onChange(of: isActive) { active in
-            if active && !animationStarted {
-                // Preload image before starting animation
-                preloadImage()
-            } else if !active {
-                // Reset when animation is deactivated
-                animationStarted = false
-                dropTranslateY = 0
-                dropOpacity = 0
-                imageLoaded = false
-                imageLoadTask?.cancel()
-            }
-        }
+        CardView(
+            card: UserCard(
+                id: track.cardId ?? 0,
+                imageUrl: cardImageUrl,
+                trackName: track.name,
+                artistName: artistName,
+                rarityTier: track.rarityTier,
+                craftNumber: craftNumber,
+                paletteAlbumSpotifyId: nil,
+                albumArtPalettes: track.albumArtPalettes,
+                droppedAt: nil
+            ),
+            cardWidth: cardWidth,
+            cardHeight: cardHeight,
+            onPress: {},
+            enableScrollAnimation: false,
+            isInteractive: false
+        )
+        // MARK: This adopts the frame of the Grid Cell (the follower)
+        .matchedGeometryEffect(id: "card-\(track.id)", in: animationNamespace, isSource: false)
+        // Apply offset relative to the matched position
+        .offset(y: dropOffset)
         .onAppear {
-            // Preload image when view appears if active
-            if isActive && !animationStarted {
-                preloadImage()
-            }
+            // Trigger the animation immediately when the view enters the hierarchy.
+            // SwiftUI has already rendered the first frame with dropOffset = -ScreenHeight,
+            // so this state change will be animated smoothly.
+            startDropAnimation()
         }
         .onDisappear {
-            // Cancel image loading if view disappears
             imageLoadTask?.cancel()
         }
     }
     
-    private func preloadImage() {
-        guard let url = URL(string: cardImageUrl) else {
-            // If URL is invalid, start animation anyway after brief delay
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                if !animationStarted {
-                    animationStarted = true
-                    startDropAnimation()
-                }
-            }
-            return
-        }
-        
-        // Cancel any existing load task
-        imageLoadTask?.cancel()
-        
-        // Start animation immediately, but also preload image in background
-        // This ensures animation plays even if image takes time to load
-        // The CardView will show placeholder while image loads
-        animationStarted = true
-        startDropAnimation()
-        
-        // Preload the image in background (for better performance)
-        imageLoadTask = Task {
-            do {
-                let (data, _) = try await URLSession.shared.data(from: url)
-                // Verify it's actually image data and cache it
-                if let image = UIImage(data: data) {
-                    // Cache the image in memory for faster subsequent loads
-                    await MainActor.run {
-                        imageLoaded = true
-                    }
-                }
-            } catch {
-                // Image loading failed, but animation already started
-                // CardView will handle the error state
-            }
-        }
-    }
-    
     private func startDropAnimation() {
-        // Initial state: card above and fully visible
-        dropTranslateY = -cardHeight - 80
-        dropOpacity = 1.0
-        
-        // Spring animation down (matching React Native: speed: 14, bounciness: 14)
-        // These values approximate the React Native spring animation
-        withAnimation(.spring(response: 0.55, dampingFraction: 0.65)) {
-            dropTranslateY = 0
+        // Load image (non-blocking)
+        if let url = URL(string: cardImageUrl) {
+            imageLoadTask = Task {
+                try? await URLSession.shared.data(from: url)
+            }
         }
         
-        // After spring animation completes (~0.8-1.0s), fade out overlay
+        // Clean Animation Logic
+        // We simply change the state. SwiftUI handles the interpolation
+        // from the initial value (-ScreenHeight) to 0.
+        // No magic delays needed - .onAppear guarantees the view is mounted.
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.65)) {
+            dropOffset = 0
+        }
+        
+        // Completion Logic
+        // We still need a delay here to wait for the animation to finish
+        // before removing the view and transitioning to .complete state.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            withAnimation(.easeOut(duration: 0.2)) {
-                dropOpacity = 0
-            }
-            
-            // After fade out completes, call completion to transition to base card
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                onDropComplete()
-            }
+            onDropComplete()
         }
     }
 }
