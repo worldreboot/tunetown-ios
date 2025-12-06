@@ -168,6 +168,8 @@ struct RhythmGameView: View {
                             if finished && !isFinished {
                                 // Game just finished - submit score
                                 isFinished = finished
+                                // Stop tracking game state
+                                GameState.shared.setPlaying(false)
                                 Task {
                                     await submitScore()
                                 }
@@ -502,6 +504,8 @@ struct RhythmGameView: View {
         // Reset all game state
         isFinished = false
         gameStarted = false
+        // Stop tracking game state
+        GameState.shared.setPlaying(false)
         countdown = nil
         accuracy = 0.0
         perfectCount = 0
@@ -569,6 +573,8 @@ struct RhythmGameView: View {
                         countdown = nil
                         gameStarted = true
                         gameStartTime = Date()
+                        // Track game state for push notification suppression
+                        GameState.shared.setPlaying(true)
                         // Reset counts
                         perfectCount = 0
                         greatCount = 0

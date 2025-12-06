@@ -729,6 +729,9 @@ struct SettingsMenu: View {
             // Success - sign out and show success message
             try? await SupabaseManager.client.auth.signOut()
             
+            // Logout from OneSignal
+            PushNotificationService.shared.logoutUser()
+            
             await MainActor.run {
                 showDeleteAccountSuccess = true
             }

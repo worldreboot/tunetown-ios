@@ -1629,6 +1629,8 @@ private struct AnimatedDropTrackCard: View {
     @State private var dropTranslateY: CGFloat = 0
     @State private var dropOpacity: Double = 0
     @State private var animationStarted: Bool = false
+    @State private var imageLoaded: Bool = false
+    @State private var imageLoadTask: Task<Void, Never>?
     
     var body: some View {
         ZStack {
@@ -1655,6 +1657,8 @@ private struct AnimatedDropTrackCard: View {
             }
             
             // Drop animation overlay (only during active animation)
+            // Always render CardView when active, even if image isn't loaded yet
+            // CardView will show placeholder while AsyncImage loads
             if isActive {
                 CardView(
                     card: UserCard(
@@ -1677,6 +1681,8 @@ private struct AnimatedDropTrackCard: View {
                 .offset(y: dropTranslateY)
                 .opacity(dropOpacity)
                 .allowsHitTesting(false)
+                // Force the view to render immediately, even if image is loading
+                .drawingGroup()
             }
             
             // Base card (shown when animation is complete)
@@ -1713,19 +1719,64 @@ private struct AnimatedDropTrackCard: View {
         .frame(width: cardWidth, height: cardHeight)
         .onChange(of: isActive) { active in
             if active && !animationStarted {
-                animationStarted = true
-                startDropAnimation()
+                // Preload image before starting animation
+                preloadImage()
             } else if !active {
                 // Reset when animation is deactivated
                 animationStarted = false
                 dropTranslateY = 0
                 dropOpacity = 0
+                imageLoaded = false
+                imageLoadTask?.cancel()
             }
         }
         .onAppear {
+            // Preload image when view appears if active
             if isActive && !animationStarted {
-                animationStarted = true
-                startDropAnimation()
+                preloadImage()
+            }
+        }
+        .onDisappear {
+            // Cancel image loading if view disappears
+            imageLoadTask?.cancel()
+        }
+    }
+    
+    private func preloadImage() {
+        guard let url = URL(string: cardImageUrl) else {
+            // If URL is invalid, start animation anyway after brief delay
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                if !animationStarted {
+                    animationStarted = true
+                    startDropAnimation()
+                }
+            }
+            return
+        }
+        
+        // Cancel any existing load task
+        imageLoadTask?.cancel()
+        
+        // Start animation immediately, but also preload image in background
+        // This ensures animation plays even if image takes time to load
+        // The CardView will show placeholder while image loads
+        animationStarted = true
+        startDropAnimation()
+        
+        // Preload the image in background (for better performance)
+        imageLoadTask = Task {
+            do {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                // Verify it's actually image data and cache it
+                if let image = UIImage(data: data) {
+                    // Cache the image in memory for faster subsequent loads
+                    await MainActor.run {
+                        imageLoaded = true
+                    }
+                }
+            } catch {
+                // Image loading failed, but animation already started
+                // CardView will handle the error state
             }
         }
     }

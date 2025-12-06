@@ -163,6 +163,9 @@ struct ContentView: View {
             let userId = session.user.id.uuidString
             SuperwallManager.shared.identifyUser(supabaseUserId: userId)
             
+            // Link OneSignal device to Supabase user ID
+            PushNotificationService.shared.loginUser(userId: userId)
+            
             // Verify profile exists and create if missing (fallback for trigger failures)
             await ensureProfileExists(userId: userId)
             
@@ -218,6 +221,8 @@ struct ContentView: View {
             }
         } catch {
             isAuthenticated = false
+            // Logout from OneSignal when session check fails
+            PushNotificationService.shared.logoutUser()
         }
         isLoading = false
     }

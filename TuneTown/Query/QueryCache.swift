@@ -38,7 +38,6 @@ class QueryCacheEntry<T>: CacheEntryProtocol {
 }
 
 /// Thread-safe cache for query results
-@MainActor
 class QueryCache {
     static let shared = QueryCache()
     
@@ -96,7 +95,7 @@ class QueryCache {
     
     private func startCleanupTimer() {
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in
+            Task {
                 await self?.cleanupExpiredEntries()
             }
         }

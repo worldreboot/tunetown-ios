@@ -41,6 +41,8 @@ targets:
         product: SuperwallKit
       - package: appsflyer-framework
         product: AppsFlyerLib
+      - package: onesignal-ios-sdk
+        product: OneSignalFramework
 
 packages:
   supabase-swift:
@@ -52,4 +54,7 @@ packages:
   appsflyer-framework:
     url: https://github.com/AppsFlyerSDK/AppsFlyerFramework
     from: 6.14.0
+  onesignal-ios-sdk:
+    url: https://github.com/OneSignal/OneSignal-iOS-SDK
+    from: 5.0.0
 

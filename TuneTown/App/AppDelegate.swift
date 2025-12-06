@@ -1,11 +1,14 @@
 import UIKit
 import AppsFlyerLib
 
-/// AppDelegate for handling app lifecycle events required by AppsFlyer
+/// AppDelegate for handling app lifecycle events required by AppsFlyer and OneSignal
 class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil) -> Bool {
         // AppsFlyer initialization is handled in AppsFlyerService
-        // Additional app delegate setup can be added here if needed
+        
+        // Initialize OneSignal for push notifications
+        PushNotificationService.shared.initialize(launchOptions: launchOptions)
+        
         return true
     }
     
