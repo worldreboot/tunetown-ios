@@ -732,6 +732,11 @@ struct SettingsMenu: View {
             // Logout from OneSignal
             PushNotificationService.shared.logoutUser()
             
+            // Reset Superwall to clear cached user ID
+            // This is critical - without this, Superwall will still use the old (deleted) user ID
+            SuperwallManager.shared.reset()
+            print("✅ Superwall reset after account deletion")
+            
             await MainActor.run {
                 showDeleteAccountSuccess = true
             }

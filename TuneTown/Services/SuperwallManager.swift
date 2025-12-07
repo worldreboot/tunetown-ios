@@ -144,8 +144,16 @@ class SuperwallManager {
     
     /// Identify the current user with their Supabase user ID
     /// Call this after user logs in to ensure webhooks map correctly
-    /// - Parameter supabaseUserId: The UUID from Supabase auth.users.id
-    func identifyUser(supabaseUserId: String) {
+    /// - Parameters:
+    ///   - supabaseUserId: The UUID from Supabase auth.users.id
+    ///   - resetFirst: If true, reset Superwall before identifying (use this when switching accounts)
+    func identifyUser(supabaseUserId: String, resetFirst: Bool = false) {
+        // Reset first if requested (important when switching accounts or after account deletion)
+        if resetFirst {
+            Superwall.shared.reset()
+            print("🔄 Superwall reset before identifying new user")
+        }
+        
         // Use the Supabase user ID directly as Superwall's originalAppUserId
         // This ensures webhooks can map back to the correct user
         Superwall.shared.identify(userId: supabaseUserId)

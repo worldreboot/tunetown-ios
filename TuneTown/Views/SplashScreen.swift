@@ -357,8 +357,9 @@ struct SplashScreen: View {
                     }
                     
                     // Identify user with Superwall for webhook mapping
+                    // Reset first to clear any cached user ID (important after account deletion/switching)
                     if let user = try? await SupabaseManager.client.auth.session.user {
-                        SuperwallManager.shared.identifyUser(supabaseUserId: user.id.uuidString)
+                        SuperwallManager.shared.identifyUser(supabaseUserId: user.id.uuidString, resetFirst: true)
                     }
                     
                     await MainActor.run {

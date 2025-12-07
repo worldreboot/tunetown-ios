@@ -45,111 +45,156 @@ struct ContentView: View {
     var body: some View {
         Group {
             if isLoading {
-                ZStack {
-                    Color.black.ignoresSafeArea()
-                    ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                loadingView
+            } else if isAuthenticated && needsUsername {
+                usernameSetupView
+            } else if isAuthenticated {
+                authenticatedContentView
+            } else {
+                SplashScreen(isAuthenticated: $isAuthenticated)
+            }
+        }
+        .onChange(of: isAuthenticated) { newValue in
+            handleAuthenticationChange(newValue)
+        }
+    }
+    
+    // MARK: - Subviews
+    
+    private var loadingView: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            ProgressView()
+                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+        }
+        .onAppear {
+            Task {
+                await checkSession()
+            }
+        }
+    }
+    
+    private var usernameSetupView: some View {
+        UsernameSetupView(isPresented: $needsUsername, onSuccess: {
+            Task {
+                await checkUsernameStatus()
+            }
+        })
+    }
+    
+    private var authenticatedContentView: some View {
+        ZStack(alignment: .bottom) {
+            mainContent
+            if !shouldHideTabBar {
+                tabBarView
+            }
+            if isSettingsMenuVisible {
+                settingsMenuOverlay
+            }
+        }
+        .background(Color(red: 18/255, green: 18/255, blue: 18/255))
+    }
+    
+    private var mainContent: some View {
+        Group {
+            switch selectedTab {
+            case 0:
+                HomeView(onSettingsPress: showSettings)
+            case 1:
+                LibraryView()
+            case 2:
+                TradeView()
+            case 3:
+                InboxView()
+            case 4:
+                ProfileView(onSettingsPress: showSettings)
+            default:
+                HomeView(onSettingsPress: showSettings)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.hideTabBar, { shouldHide in
+            withAnimation(.easeInOut(duration: 0.25)) {
+                shouldHideTabBar = shouldHide
+            }
+        })
+    }
+    
+    private var tabBarView: some View {
+        VStack {
+            Spacer()
+            CustomTabBar(selectedTab: $selectedTab)
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+    
+    private var settingsMenuOverlay: some View {
+        ZStack(alignment: .trailing) {
+            Color.black.opacity(0.6)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    hideSettings()
                 }
-                .onAppear {
+            
+            SettingsMenu(
+                onClose: hideSettings,
+                onAccountDeleted: {
+                    hideSettings()
                     Task {
                         await checkSession()
                     }
                 }
-            } else if isAuthenticated && needsUsername {
-                // Show username setup screen if username is missing
-                UsernameSetupView(isPresented: $needsUsername, onSuccess: {
-                    Task {
-                        await checkUsernameStatus()
-                    }
-                })
-            } else if isAuthenticated {
-                ZStack(alignment: .bottom) {
-                    // Main Content
-                    Group {
-                        switch selectedTab {
-                        case 0:
-                            HomeView(onSettingsPress: {
-                                withAnimation(.easeOut(duration: 0.25)) {
-                                    isSettingsMenuVisible = true
-                                }
-                            })
-                        case 1:
-                            LibraryView()
-                        case 2:
-                            TradeView()
-                        case 3:
-                            InboxView()
-                        case 4:
-                            ProfileView(onSettingsPress: {
-                                withAnimation(.easeOut(duration: 0.25)) {
-                                    isSettingsMenuVisible = true
-                                }
-                            })
-                        default:
-                            HomeView(onSettingsPress: {
-                                withAnimation(.easeOut(duration: 0.25)) {
-                                    isSettingsMenuVisible = true
-                                }
-                            })
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .environment(\.hideTabBar, { shouldHide in
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            shouldHideTabBar = shouldHide
-                        }
-                    })
+            )
+            .frame(width: UIScreen.main.bounds.width * 0.9)
+            .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+            .cornerRadius(24, corners: [.topLeft, .bottomLeft])
+            .shadow(color: .black.opacity(0.15), radius: 10, x: -4, y: 0)
+            .transition(.move(edge: .trailing))
+        }
+    }
+    
+    // MARK: - Helper Methods
+    
+    private func showSettings() {
+        withAnimation(.easeOut(duration: 0.25)) {
+            isSettingsMenuVisible = true
+        }
+    }
+    
+    private func hideSettings() {
+        withAnimation(.easeIn(duration: 0.25)) {
+            isSettingsMenuVisible = false
+        }
+    }
+    
+    private func handleAuthenticationChange(_ newValue: Bool) {
+        if newValue {
+            Task {
+                do {
+                    let session = try await SupabaseManager.client.auth.session
+                    let userId = session.user.id.uuidString
                     
-                    // Custom Tab Bar
-                    if !shouldHideTabBar {
-                        VStack {
-                            Spacer()
-                            CustomTabBar(selectedTab: $selectedTab)
-                                .ignoresSafeArea(edges: .bottom)
-                        }
-                    }
+                    print("🔍 [ContentView] User authenticated, ensuring profile exists...")
+                    await ensureProfileExists(userId: userId)
                     
-                    // Settings Menu Overlay
-                    if isSettingsMenuVisible {
-                        ZStack(alignment: .trailing) {
-                            // Overlay background
-                            Color.black.opacity(0.6)
-                                .ignoresSafeArea()
-                                .onTapGesture {
-                                    withAnimation(.easeIn(duration: 0.25)) {
-                                        isSettingsMenuVisible = false
-                                    }
-                                }
-                            
-                            // Settings Menu Panel
-                            SettingsMenu(
-                                onClose: {
-                                    withAnimation(.easeIn(duration: 0.25)) {
-                                        isSettingsMenuVisible = false
-                                    }
-                                },
-                                onAccountDeleted: {
-                                    // Close settings menu
-                                    withAnimation(.easeIn(duration: 0.25)) {
-                                        isSettingsMenuVisible = false
-                                    }
-                                    // Re-check session to redirect to sign-in
-                                    Task {
-                                        await checkSession()
-                                    }
-                                }
-                            )
-                            .frame(width: UIScreen.main.bounds.width * 0.9)
-                            .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-                            .cornerRadius(24, corners: [.topLeft, .bottomLeft])
-                            .shadow(color: .black.opacity(0.15), radius: 10, x: -4, y: 0)
-                            .transition(.move(edge: .trailing))
-                        }
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    
+                    print("🔍 [ContentView] Checking username status...")
+                    await checkUsernameStatus()
+                    
+                    await MainActor.run {
+                        print("📝 [ContentView] needsUsername after check: \(needsUsername)")
+                    }
+                } catch {
+                    print("⚠️ [ContentView] Error in onChange auth handler: \(error)")
+                    await MainActor.run {
+                        needsUsername = true
                     }
                 }
-                .background(Color(red: 18/255, green: 18/255, blue: 18/255))
-            } else {
-                SplashScreen(isAuthenticated: $isAuthenticated)
+            }
+        } else {
+            Task { @MainActor in
+                needsUsername = false
             }
         }
     }
@@ -160,6 +205,8 @@ struct ContentView: View {
             isAuthenticated = true
             
             // Identify user with Superwall for webhook mapping
+            // Note: We don't reset here because checkSession is called on app launch for existing sessions
+            // Reset is handled on actual sign-in (SplashScreen) and account deletion (SettingsMenu)
             let userId = session.user.id.uuidString
             SuperwallManager.shared.identifyUser(supabaseUserId: userId)
             
@@ -241,28 +288,40 @@ struct ContentView: View {
     /// Checks if username is valid and sets needsUsername flag
     private func checkUsernameStatus() async {
         do {
-            guard let session = try? await SupabaseManager.client.auth.session else { return }
+            guard let session = try? await SupabaseManager.client.auth.session else {
+                print("⚠️ [ContentView] No session when checking username status")
+                return
+            }
             let userId = session.user.id.uuidString
             
+            print("🔍 [ContentView] Fetching profile for user: \(userId)")
             let profile = try await ProfileService.shared.fetchUserProfile(userId: userId)
+            
             await MainActor.run {
                 userProfile = profile
+                
                 // Check if username is valid (3-30 chars, letters, numbers, underscores only)
                 if let username = profile.username, !username.isEmpty {
+                    print("📝 [ContentView] Profile has username: '\(username)'")
                     let pattern = "^[a-zA-Z0-9_]{3,30}$"
                     let regex = try? NSRegularExpression(pattern: pattern)
                     let range = NSRange(location: 0, length: username.utf16.count)
                     let isValid = regex?.firstMatch(in: username, options: [], range: range) != nil
                     needsUsername = !isValid
+                    print("✅ [ContentView] Username validation: isValid=\(isValid), needsUsername=\(needsUsername)")
                 } else {
+                    print("⚠️ [ContentView] Profile has no username or username is empty")
                     needsUsername = true
                 }
+                
+                print("📝 [ContentView] Final needsUsername state: \(needsUsername)")
             }
         } catch {
             print("⚠️ [ContentView] Error checking username status: \(error)")
             // If we can't check, assume username is needed
             await MainActor.run {
                 needsUsername = true
+                print("📝 [ContentView] Set needsUsername=true due to error")
             }
         }
     }
