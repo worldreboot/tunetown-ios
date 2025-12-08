@@ -84,11 +84,11 @@ class InviteTrackingService {
                     install_timestamp: ISO8601DateFormatter().string(from: Date())
                 )
                 
-                let response: ClaimReferralResponse = try await SupabaseManager.client
-                    .functions
-                    .invoke("claim-appsflyer-referral", options: FunctionInvokeOptions(
-                        body: request
-                    ))
+                // Call through Cloudflare proxy instead of direct Supabase
+                let response: ClaimReferralResponse = try await EdgeFunctionClient.call(
+                    "claim-appsflyer-referral",
+                    body: request
+                )
                 
                 if response.success {
                     print("✅ [InviteTrackingService] Secure referral created via edge function")

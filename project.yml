@@ -23,7 +23,7 @@ targets:
       INFOPLIST_FILE: TuneTown/Info.plist
       CODE_SIGN_STYLE: Automatic
       CODE_SIGN_ENTITLEMENTS: TuneTown/TuneTown.entitlements
-      DEVELOPMENT_TEAM: "9QB979GJ6G"
+      # DEVELOPMENT_TEAM: "9QB979GJ6G"  # Commented out - Xcode will use your signed-in account
       SWIFT_DEBUG_DYLIB_ENABLED: NO
       ENABLE_DEBUG_DYLIB: NO
       ENABLE_PREVIEWS: NO
@@ -43,6 +43,16 @@ targets:
         product: AppsFlyerLib
       - package: onesignal-ios-sdk
         product: OneSignalFramework
+
+schemes:
+  TuneTown:
+    build:
+      targets:
+        TuneTown: all
+    run:
+      config: Debug
+    archive:
+      config: Release
 
 packages:
   supabase-swift:

@@ -419,6 +419,11 @@ struct SettingsMenu: View {
             if let userId = currentUserId {
                 loadInviteCount(userId: userId)
             }
+            
+            // Log auth token for stress testing (check Xcode console)
+            Task {
+                await EdgeFunctionClient.logAccessToken()
+            }
         }
         .sheet(isPresented: $showEditNameModal) {
             EditTextModal(
@@ -681,9 +686,9 @@ struct SettingsMenu: View {
             let session = try await SupabaseManager.client.auth.session
             let accessToken = session.accessToken
             
-            // Call delete-user edge function using URLSession
-            let supabaseURL = "https://tpytbblqqibzpxdhkyat.supabase.co"
-            guard let url = URL(string: "\(supabaseURL)/functions/v1/delete-user") else {
+            // Call delete-user edge function through Cloudflare proxy instead of direct Supabase
+            let functionURL = "https://api.lilmomies.app/functions/v1/delete-user"
+            guard let url = URL(string: functionURL) else {
                 await MainActor.run {
                     deleteAccountErrorMessage = "Invalid server URL. Please contact support."
                     showDeleteAccountError = true

@@ -218,23 +218,24 @@ class CrateService {
             }
         }
         
-        print("🔄 Invoking discography-cache Edge Function for artist: \(artistName), Deezer ID: \(artistDeezerId ?? "nil"), Spotify ID: \(artistSpotifyId ?? "nil")")
-        print("📦 Request body: \(requestBody)")
-        
-        // Supabase Functions invoke wrapper
-        // Note: functions.invoke returns Void, not a response object
-        do {
-            try await SupabaseManager.client.functions.invoke(
-                "discography-cache",
-                options: FunctionInvokeOptions(
-                    body: requestBody
-                )
-            )
-            print("✅ discography-cache Edge Function completed successfully")
-        } catch {
-            print("❌ discography-cache Edge Function failed: \(error)")
-            throw error
-        }
+        // COMMENTED OUT: discography-cache Edge Function call
+        // print("🔄 Invoking discography-cache Edge Function for artist: \(artistName), Deezer ID: \(artistDeezerId ?? "nil"), Spotify ID: \(artistSpotifyId ?? "nil")")
+        // print("📦 Request body: \(requestBody)")
+        //
+        // // Supabase Functions invoke wrapper
+        // // Note: functions.invoke returns Void, not a response object
+        // do {
+        //     try await SupabaseManager.client.functions.invoke(
+        //         "discography-cache",
+        //         options: FunctionInvokeOptions(
+        //             body: requestBody
+        //         )
+        //     )
+        //     print("✅ discography-cache Edge Function completed successfully")
+        // } catch {
+        //     print("❌ discography-cache Edge Function failed: \(error)")
+        //     throw error
+        // }
     }
 
     func isCrateReady(crateId: Int) async throws -> Bool {

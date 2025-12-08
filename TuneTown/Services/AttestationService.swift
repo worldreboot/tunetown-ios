@@ -78,9 +78,11 @@ class AttestationService {
             let challenge: String
         }
         
-        let challengeResponse: ChallengeResponse = try await SupabaseManager.client
-            .functions
-            .invoke("get-challenge", options: FunctionInvokeOptions(body: [String: String]()))
+        // Call through Cloudflare proxy instead of direct Supabase
+        let challengeResponse: ChallengeResponse = try await EdgeFunctionClient.call(
+            "get-challenge",
+            body: [String: String]() as [String: String]
+        )
         
         let challenge = challengeResponse.challenge
         print("🔐 [AttestationService] Received challenge from server")
@@ -115,8 +117,8 @@ class AttestationService {
             let session = try await SupabaseManager.client.auth.session
             let authToken = session.accessToken
             
-            // Build URL
-            let functionURL = "\(SupabaseManager.url.absoluteString)/functions/v1/register-device"
+            // Build URL - use Cloudflare proxy instead of direct Supabase
+            let functionURL = "https://api.lilmomies.app/functions/v1/register-device"
             guard let url = URL(string: functionURL) else {
                 throw NSError(domain: "AttestationService", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid function URL"])
             }

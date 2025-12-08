@@ -356,8 +356,8 @@ class RhythmGameService {
                 let session = try await SupabaseManager.client.auth.session
                 let authToken = session.accessToken
                 
-                // Build URL
-                let functionURL = "\(SupabaseManager.url.absoluteString)/functions/v1/rhythm-game-submit-run"
+                // Build URL - use Cloudflare proxy instead of direct Supabase
+                let functionURL = "https://api.lilmomies.app/functions/v1/rhythm-game-submit-run"
                 guard let url = URL(string: functionURL) else {
                     throw NSError(domain: "RhythmGameService", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid function URL"])
                 }
@@ -500,14 +500,14 @@ class RhythmGameService {
                     ])
                 }
             } else {
-                // No attestation - use normal Supabase client flow
-            // functions.invoke with type annotation should decode directly
-            let response: SubmitRunResponse = try await SupabaseManager.client
-                .functions
-                .invoke("rhythm-game-submit-run", options: FunctionInvokeOptions(body: body))
+                // No attestation - call through Cloudflare proxy instead of direct Supabase
+                let response: SubmitRunResponse = try await EdgeFunctionClient.call(
+                    "rhythm-game-submit-run",
+                    body: body
+                )
             
-            print("✅ [RhythmGameService] Score submitted successfully - coinsAwarded: \(response.coinsAwarded), score: \(response.score)")
-            return response
+                print("✅ [RhythmGameService] Score submitted successfully - coinsAwarded: \(response.coinsAwarded), score: \(response.score)")
+                return response
             }
         } catch let decodingError as DecodingError {
             // Handle decoding errors - log details
