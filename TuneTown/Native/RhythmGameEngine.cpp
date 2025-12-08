@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <utility>
 
@@ -15,6 +16,21 @@ constexpr float kMissFlashDuration = 0.4f;
 constexpr float kNoteFadeDuration = 0.3f;
 constexpr float kPi = 3.1415926535f;
 constexpr float kMinSelectionCoverage = 0.05f;
+
+// Pre-calculated Sin/Cos table for circles (Performance Optimization)
+constexpr int kCircleSegments = 24;
+std::array<std::pair<float, float>, kCircleSegments + 1> kUnitCircleTable;
+bool kTableInitialized = false;
+
+void initMathTables() {
+    if (kTableInitialized) return;
+    const float step = (2.0f * kPi) / static_cast<float>(kCircleSegments);
+    for (int i = 0; i <= kCircleSegments; ++i) {
+        float angle = step * static_cast<float>(i);
+        kUnitCircleTable[i] = {std::cos(angle), std::sin(angle)};
+    }
+    kTableInitialized = true;
+}
 
 Color mixColor(const Color& from, const Color& to, float t) {
     const float clamped = std::max(0.0f, std::min(1.0f, t));
@@ -82,10 +98,19 @@ GLuint buildProgram(const char* vertexSrc, const char* fragmentSrc) {
 
 RhythmGameEngine::RhythmGameEngine(int width, int height) : width_(width), height_(height) {
     fprintf(stderr, "[%s] Constructor called with width=%d, height=%d\n", kTag, width, height);
+    
+    // Initialize pre-calculated math tables for performance
+    initMathTables();
+    
     initializeChart();
     fprintf(stderr, "[%s] Chart initialized with %zu notes\n", kTag, chart_.notes.size());
     noteStates_ = std::vector<NoteState>(chart_.notes.size());
-    pendingEvents_.clear();
+    
+    // Performance: Reserve memory to avoid reallocations during gameplay
+    pendingEvents_.reserve(128);
+    tempVertices_.reserve(4096);
+    backgroundVertices_.reserve(6);
+    
     // Don't initialize GL resources here - wait until OpenGL context is ready
     // initializeGlResources() will be called explicitly after context setup
     program_ = 0; // Mark as uninitialized
@@ -281,9 +306,16 @@ void RhythmGameEngine::render() {
         glUniform1f(aspectRatioHandle_, aspectRatio);
     }
     drawBackground();
-    drawLanes();
-    drawHitCircles();
-    drawNotes();
+    
+    // Batch all dynamic geometry into one draw call
+    tempVertices_.clear();
+    
+    drawLanes();      // Adds to tempVertices_
+    drawHitCircles(); // Adds to tempVertices_
+    drawNotes();      // Adds to tempVertices_
+    
+    // Draw everything except background in one go
+    drawVertices(tempVertices_, GL_TRIANGLES);
 }
 
 void RhythmGameEngine::drawBackground() const {
@@ -291,7 +323,7 @@ void RhythmGameEngine::drawBackground() const {
 }
 
 void RhythmGameEngine::drawLanes() {
-    tempVertices_.clear();
+    // Note: tempVertices_ is cleared once per frame in render(), not here
     const float top = 1.0f;
     // Extend lanes down to include hit circles with padding
     const float bottom = hitCircleCenterY_ - circleRadius_ - 0.1f;
@@ -313,7 +345,8 @@ void RhythmGameEngine::drawLanes() {
         }
         addSolidQuad(tempVertices_, bounds.first, top, bounds.second, bottom, color);
     }
-    drawVertices(tempVertices_, GL_TRIANGLES);
+    
+    // Note: drawVertices is called once per frame in render() for all tempVertices_
 }
 
 void RhythmGameEngine::drawLanePads() {
@@ -352,10 +385,24 @@ void RhythmGameEngine::drawHitLine() {
 }
 
 void RhythmGameEngine::drawNotes() {
-    tempVertices_.clear();
+    // Note: tempVertices_ is cleared once per frame in render(), not here
+    const float viewTop = spawnY_ + 0.2f;
+    const float viewBottom = hitCircleCenterY_ - 1.2f;
+
     for (size_t i = 0; i < chart_.notes.size(); ++i) {
         const auto& note = chart_.notes[i];
         const auto& state = noteStates_[i];
+
+        // Skip notes that are hit - they disappear immediately when tapped
+        if (state.hit) {
+            continue;
+        }
+
+        // Culling: Skip if missed animation is done
+        if (state.missed && 
+            (currentAudioTimeSeconds_ - state.missTimeSeconds > kNoteFadeDuration)) {
+            continue;
+        }
 
         const bool isHold = (note.type == NoteType::Hold);
         const float centerY = timeToY(note.timeSeconds);
@@ -366,10 +413,13 @@ void RhythmGameEngine::drawNotes() {
 
         const float maxY = std::max(centerY, tailY);
         const float minY = std::min(centerY, tailY);
-        const float viewTop = spawnY_ + 0.2f;
-        const float viewBottom = hitCircleCenterY_ - 1.2f;
-        if (maxY < viewBottom || minY > viewTop) {
-            continue;
+        
+        // Culling: Frustum check
+        if (maxY < viewBottom) continue; // Passed screen
+        if (minY > viewTop) {
+            // Because notes are sorted by time, if we see one way above screen, we can stop drawing
+            // Optimization: Break early
+            break;
         }
 
         float alpha = 1.0f;
@@ -381,15 +431,8 @@ void RhythmGameEngine::drawNotes() {
             fillColor = {1.0f, 0.8f, 0.4f, 1.0f}; // Orange for holds
         }
 
-        if (state.hit) {
-            const float elapsed = static_cast<float>(currentAudioTimeSeconds_ - state.fadeStartSeconds);
-            if (elapsed > kNoteFadeDuration) {
-                continue;
-            }
-            const float t = 1.0f - (elapsed / kNoteFadeDuration);
-            alpha = std::max(0.0f, t);
-            fillColor = mixColor(fillColor, laneHighlightColor_, 0.7f);
-        } else if (state.missed) {
+        // Handle missed notes fade-out (hit notes disappear immediately, so no fade needed)
+        if (state.missed) {
             const float elapsed = static_cast<float>(currentAudioTimeSeconds_ - state.missTimeSeconds);
             if (elapsed > kNoteFadeDuration) {
                 continue;
@@ -425,8 +468,7 @@ void RhythmGameEngine::drawNotes() {
             addArrow(tempVertices_, centerX, centerY, circleRadius_ * 0.7f, note.swipeDirection, outlineColor);
         }
     }
-
-    drawVertices(tempVertices_, GL_TRIANGLES);
+    // Note: drawVertices is called once per frame in render() for all tempVertices_
 }
 
 void RhythmGameEngine::drawHitCircles() {
@@ -448,7 +490,7 @@ void RhythmGameEngine::drawHitCircles() {
         addCircle(tempVertices_, centerX, hitCircleCenterY_, circleRadius_ * 1.15f, noteOutlineColor_);
         addCircle(tempVertices_, centerX, hitCircleCenterY_, circleRadius_, base);
     }
-    drawVertices(tempVertices_, GL_TRIANGLES);
+    // Note: drawVertices is called once per frame in render() for all tempVertices_
 }
 
 void RhythmGameEngine::addGradientQuad(std::vector<Vertex>& buffer,
@@ -484,19 +526,42 @@ void RhythmGameEngine::addCircle(std::vector<Vertex>& buffer,
     if (radius <= 0.0f) {
         return;
     }
-    segments = std::max(segments, 12);
-    const float step = (2.0f * kPi) / static_cast<float>(segments);
+    
+    // Optimization: Use pre-calculated table for standard segments, fallback to calculation for custom
     const Vertex center{centerX, centerY, color.r, color.g, color.b, color.a};
-    for (int i = 0; i < segments; ++i) {
-        const float angle0 = step * static_cast<float>(i);
-        const float angle1 = step * static_cast<float>(i + 1);
-        const Vertex v0{centerX + radius * std::cos(angle0), centerY + radius * std::sin(angle0),
-                        color.r, color.g, color.b, color.a};
-        const Vertex v1{centerX + radius * std::cos(angle1), centerY + radius * std::sin(angle1),
-                        color.r, color.g, color.b, color.a};
-        buffer.push_back(center);
-        buffer.push_back(v0);
-        buffer.push_back(v1);
+    
+    if (segments == 32 || segments == kCircleSegments) {
+        // Use pre-calculated table (faster)
+        for (int i = 0; i < kCircleSegments; ++i) {
+            const Vertex v0{
+                centerX + radius * kUnitCircleTable[i].first,
+                centerY + radius * kUnitCircleTable[i].second,
+                color.r, color.g, color.b, color.a
+            };
+            const Vertex v1{
+                centerX + radius * kUnitCircleTable[i + 1].first,
+                centerY + radius * kUnitCircleTable[i + 1].second,
+                color.r, color.g, color.b, color.a
+            };
+            buffer.push_back(center);
+            buffer.push_back(v0);
+            buffer.push_back(v1);
+        }
+    } else {
+        // Fallback: Calculate for custom segment count
+        segments = std::max(segments, 12);
+        const float step = (2.0f * kPi) / static_cast<float>(segments);
+        for (int i = 0; i < segments; ++i) {
+            const float angle0 = step * static_cast<float>(i);
+            const float angle1 = step * static_cast<float>(i + 1);
+            const Vertex v0{centerX + radius * std::cos(angle0), centerY + radius * std::sin(angle0),
+                            color.r, color.g, color.b, color.a};
+            const Vertex v1{centerX + radius * std::cos(angle1), centerY + radius * std::sin(angle1),
+                            color.r, color.g, color.b, color.a};
+            buffer.push_back(center);
+            buffer.push_back(v0);
+            buffer.push_back(v1);
+        }
     }
 }
 
@@ -547,13 +612,23 @@ void RhythmGameEngine::highlightLane(int lane, bool hit) {
 }
 
 void RhythmGameEngine::processMisses() {
-    for (size_t i = 0; i < chart_.notes.size(); ++i) {
-        auto& state = noteStates_[i];
-        if (state.hit || state.missed) {
-            continue;
-        }
-        const auto& note = chart_.notes[i];
-        if (note.type == NoteType::Hold) {
+    // Optimization: Use laneNextCursor_ to avoid checking every note every frame
+    for (int lane = 0; lane < kLaneCount; ++lane) {
+        auto& cursor = laneNextCursor_[lane];
+        const auto& indices = laneNoteIndices_[lane];
+        
+        // Only check notes starting from the cursor
+        for (size_t i = cursor; i < indices.size(); ++i) {
+            size_t noteIdx = indices[i];
+            const auto& note = chart_.notes[noteIdx];
+            auto& state = noteStates_[noteIdx];
+            
+            if (state.hit || state.missed) continue;
+            
+            // If we find a note in the future, we can stop checking this lane
+            if (note.timeSeconds > currentAudioTimeSeconds_ + missWindow_) break;
+            
+            if (note.type == NoteType::Hold) {
             if (!state.isHolding) {
                 if (currentAudioTimeSeconds_ - note.timeSeconds > missWindow_) {
                     state.missed = true;
@@ -573,14 +648,16 @@ void RhythmGameEngine::processMisses() {
                 const int pointerId = state.holdingPointerId;
                 const bool pointerActive = (pointerId >= 0) && (activeTouches_.find(pointerId) != activeTouches_.end());
                 if (pointerActive && currentAudioTimeSeconds_ >= releaseTarget) {
-                    handleHoldRelease(static_cast<int>(i), pointerId, currentAudioTimeSeconds_);
+                    handleHoldRelease(static_cast<int>(noteIdx), pointerId, currentAudioTimeSeconds_);
                     auto touchIt = activeTouches_.find(pointerId);
                     if (touchIt != activeTouches_.end()) {
                         touchIt->second.holdActive = false;
                         touchIt->second.holdNoteIndex = -1;
                         touchIt->second.processed = false;
                     }
-                } else if (currentAudioTimeSeconds_ - releaseTarget > missWindow_) {
+                } else if (currentAudioTimeSeconds_ > releaseTarget + missWindow_) {
+                    // Gameplay Fix: Only miss if held WAY too long (lenient release)
+                    // Allow holding past the end (standard rhythm game behavior)
                     state.isHolding = false;
                     state.holdingPointerId = -1;
                     state.missed = true;
@@ -606,6 +683,7 @@ void RhythmGameEngine::processMisses() {
             continue;
         }
 
+        // Tap/Swipe miss
         if (currentAudioTimeSeconds_ - note.timeSeconds > missWindow_) {
             state.missed = true;
             state.missTimeSeconds = currentAudioTimeSeconds_;
@@ -617,6 +695,7 @@ void RhythmGameEngine::processMisses() {
             enqueueJudgement(JudgementType::Miss, note.lane, note.timeSeconds, currentAudioTimeSeconds_,
                              currentAudioTimeSeconds_ - note.timeSeconds, 0.0f);
             advanceLaneCursor(note.lane);
+        }
         }
     }
 }
@@ -770,14 +849,26 @@ void RhythmGameEngine::onInput(int action, int pointerId, float x, float y, doub
 }
 
 int RhythmGameEngine::handleTap(int lane, double timeSeconds, float x, float y, int pointerId) {
+    if (lane < 0 || lane >= kLaneCount) return -1;
+
+    // Optimization: Only check notes in the relevant lane starting from cursor
+    const auto& indices = laneNoteIndices_[lane];
+    size_t startCursor = laneNextCursor_[lane];
+    
     size_t bestIndex = chart_.notes.size();
     float bestCoverage = 0.0f;
     float bestDistance = 10.0f;
-    for (size_t i = 0; i < chart_.notes.size(); ++i) {
-        const auto& note = chart_.notes[i];
-        auto& state = noteStates_[i];
+
+    for (size_t i = startCursor; i < indices.size(); ++i) {
+        size_t noteIdx = indices[i];
+        const auto& note = chart_.notes[noteIdx];
+        auto& state = noteStates_[noteIdx];
+
+        // Break early if note is too far in future
+        if (note.timeSeconds > timeSeconds + missWindow_) break;
+
         // Only check for Tap or Hold notes on touch down
-        if (note.lane != lane || state.hit || state.missed || state.isHolding || note.type == NoteType::Swipe) {
+        if (state.hit || state.missed || state.isHolding || note.type == NoteType::Swipe) {
             continue;
         }
         const float centerY = timeToY(note.timeSeconds);
@@ -789,7 +880,7 @@ int RhythmGameEngine::handleTap(int lane, double timeSeconds, float x, float y, 
         if (coverage > bestCoverage || (std::abs(coverage - bestCoverage) < 1e-3f && distance < bestDistance)) {
             bestCoverage = coverage;
             bestDistance = distance;
-            bestIndex = i;
+            bestIndex = noteIdx;
         }
     }
 
@@ -869,9 +960,15 @@ int RhythmGameEngine::handleTap(int lane, double timeSeconds, float x, float y, 
 }
 
 void RhythmGameEngine::handleSwipe(int lane, double timeSeconds, float startX, float startY, float endX, float endY) {
+    if (lane < 0 || lane >= kLaneCount) return;
+    
     const float dx = endX - startX;
     const float dy = endY - startY;
 
+    // Optimization: Only check notes in the relevant lane starting from cursor
+    const auto& indices = laneNoteIndices_[lane];
+    size_t startCursor = laneNextCursor_[lane];
+    
     size_t bestIndex = chart_.notes.size();
     float bestCoverage = 0.0f;
     float bestDistance = 10.0f;
@@ -880,11 +977,16 @@ void RhythmGameEngine::handleSwipe(int lane, double timeSeconds, float startX, f
     // This allows diagonal swipes to register for both adjacent directions
     const float kSwipeToleranceRatio = 1.732f;
 
-    for (size_t i = 0; i < chart_.notes.size(); ++i) {
-        const auto& note = chart_.notes[i];
-        auto& state = noteStates_[i];
+    for (size_t i = startCursor; i < indices.size(); ++i) {
+        size_t noteIdx = indices[i];
+        const auto& note = chart_.notes[noteIdx];
+        auto& state = noteStates_[noteIdx];
+        
+        // Break early if note is too far in future
+        if (note.timeSeconds > timeSeconds + missWindow_) break;
+        
         // Only check for Swipe notes
-        if (note.lane != lane || state.hit || state.missed || note.type != NoteType::Swipe) {
+        if (state.hit || state.missed || note.type != NoteType::Swipe) {
             continue;
         }
         const float centerY = timeToY(note.timeSeconds);
@@ -921,7 +1023,7 @@ void RhythmGameEngine::handleSwipe(int lane, double timeSeconds, float startX, f
         if (coverage > bestCoverage || (std::abs(coverage - bestCoverage) < 1e-3f && distance < bestDistance)) {
             bestCoverage = coverage;
             bestDistance = distance;
-            bestIndex = i;
+            bestIndex = noteIdx;
         }
     }
 
@@ -1000,65 +1102,43 @@ void RhythmGameEngine::handleHoldRelease(int noteIndex, int pointerId, double ti
                                      ? state.holdReleaseTargetSeconds
                                      : (note.timeSeconds + note.durationSeconds);
     const double signedDelta = timeSeconds - releaseTarget;
-    const double absDelta = std::fabs(signedDelta);
-    float releaseCoverage = 0.0f;
-    if (missWindow_ > 0.0) {
-        releaseCoverage = std::max(0.0f, 1.0f - static_cast<float>(absDelta / missWindow_));
+    
+    // Gameplay Fix: Lenient Release
+    // If released AFTER target, or within missWindow before target => Perfect
+    // If released WAY too early => Miss
+    bool validRelease = false;
+    if (timeSeconds >= releaseTarget) {
+        validRelease = true; // Held long enough (or past end) - Perfect
+    } else if (releaseTarget - timeSeconds < missWindow_) {
+        validRelease = true; // Released slightly early but within window - Perfect
     }
-    releaseCoverage = std::min(1.0f, releaseCoverage);
-
-    const float finalCoverage = std::min(state.holdStartCoverage, releaseCoverage);
-    if (releaseCoverage < minimumTapCoverage_ || finalCoverage < minimumTapCoverage_) {
-        state.hit = false;
-        state.missed = true;
-        state.missTimeSeconds = timeSeconds;
-        highlightLane(note.lane, false);
-        combo_ = 0;
-        totalAccuracy_ += std::max(0.0f, finalCoverage);
-        noteCount_++;
-        enqueueJudgement(JudgementType::Miss, note.lane, releaseTarget, timeSeconds, signedDelta, finalCoverage);
-        advanceLaneCursor(note.lane);
-        return;
-    }
-
-    JudgementType resultType = JudgementType::Miss;
-    bool isSuccessfulHit = false;
-    if (finalCoverage >= perfectCoverageMin_) {
-        resultType = JudgementType::Perfect;
-        isSuccessfulHit = true;
-        score_ += 300;
-    } else if (finalCoverage >= greatCoverageMin_) {
-        resultType = JudgementType::Great;
-        isSuccessfulHit = true;
-        score_ += 200;
-    } else if (finalCoverage >= goodCoverageMin_) {
-        resultType = JudgementType::Good;
-        isSuccessfulHit = true;
-        score_ += 100;
-    } else if (finalCoverage >= okayCoverageMin_) {
-        resultType = JudgementType::Okay;
-        isSuccessfulHit = true;
-        score_ += 50;
-    }
-
-    if (isSuccessfulHit) {
+    
+    if (validRelease) {
+        // Successful release - use best coverage (start or perfect)
+        const float finalCoverage = std::max(state.holdStartCoverage, perfectCoverageMin_);
         state.hit = true;
         state.missed = false;
         state.fadeStartSeconds = timeSeconds;
         highlightLane(note.lane, true);
         combo_ += 1;
         maxCombo_ = std::max(maxCombo_, combo_);
-    } else {
-        state.hit = false;
-        state.missed = true;
-        state.missTimeSeconds = timeSeconds;
-        highlightLane(note.lane, false);
-        combo_ = 0;
+        score_ += 300;
+        totalAccuracy_ += finalCoverage;
+        noteCount_++;
+        enqueueJudgement(JudgementType::Perfect, note.lane, releaseTarget, timeSeconds, signedDelta, finalCoverage);
+        advanceLaneCursor(note.lane);
+        return;
     }
 
-    totalAccuracy_ += finalCoverage;
+    // Released too early - Miss
+    state.hit = false;
+    state.missed = true;
+    state.missTimeSeconds = timeSeconds;
+    highlightLane(note.lane, false);
+    combo_ = 0;
+    totalAccuracy_ += 0.0f;
     noteCount_++;
-    enqueueJudgement(resultType, note.lane, releaseTarget, timeSeconds, signedDelta, finalCoverage);
+    enqueueJudgement(JudgementType::Miss, note.lane, releaseTarget, timeSeconds, signedDelta, 0.0f);
     advanceLaneCursor(note.lane);
 }
 
@@ -1078,15 +1158,24 @@ void RhythmGameEngine::enqueueJudgement(JudgementType type,
 }
 
 int RhythmGameEngine::pollEvents(JudgementEvent* out, int maxEvents) {
-    if (!out || maxEvents <= 0) {
+    if (!out || maxEvents <= 0 || pendingEvents_.empty()) {
         return 0;
     }
+    
     const int available = static_cast<int>(pendingEvents_.size());
     const int toCopy = std::min(maxEvents, available);
-    for (int i = 0; i < toCopy; ++i) {
-        out[i] = pendingEvents_[i];
+    
+    // Memcpy is faster than loop for POD types
+    std::memcpy(out, pendingEvents_.data(), toCopy * sizeof(JudgementEvent));
+    
+    // If we consumed everything, just clear (fast)
+    if (toCopy == available) {
+        pendingEvents_.clear();
+    } else {
+        // If we only consumed part, we still have to shift,
+        // but this case happens rarely if maxEvents is large enough
+        pendingEvents_.erase(pendingEvents_.begin(), pendingEvents_.begin() + toCopy);
     }
-    pendingEvents_.erase(pendingEvents_.begin(), pendingEvents_.begin() + toCopy);
     return toCopy;
 }
 

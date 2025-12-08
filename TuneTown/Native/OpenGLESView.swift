@@ -3,9 +3,23 @@ import OpenGLES
 import GLKit
 import UIKit
 
+// MARK: - Weak Proxy for CADisplayLink (prevents retain cycle)
+private class DisplayLinkProxy {
+    weak var parent: OpenGLESViewController?
+    
+    init(_ parent: OpenGLESViewController) {
+        self.parent = parent
+    }
+    
+    @objc func onTick() {
+        parent?.update()
+    }
+}
+
 class OpenGLESViewController: UIViewController {
     private var context: EAGLContext?
     private var displayLink: CADisplayLink?
+    private var displayLinkProxy: DisplayLinkProxy?
     private var engine: RhythmGameEngineBridge?
     private var audioTime: Double = 0.0
     private var lastFrameTime: CFTimeInterval = 0.0
@@ -54,6 +68,26 @@ class OpenGLESViewController: UIViewController {
         stopDisplayLink()
     }
     
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        
+        // Handle resizing in the correct lifecycle method
+        // This is called when the view's bounds change (rotation, layout updates, etc.)
+        guard let view = self.view else { return }
+        
+        // Use view.contentScaleFactor instead of UIScreen.main.scale
+        // This properly handles iPad multitasking and external displays
+        let scale = view.contentScaleFactor
+        let width = Int(view.bounds.width * scale)
+        let height = Int(view.bounds.height * scale)
+        
+        if width > 0 && height > 0 && (lastEngineSize.width != width || lastEngineSize.height != height) {
+            print("🎮 [OpenGLESViewController] Resizing engine to \(width)x\(height)")
+            engine?.resize(withWidth: Int32(width), height: Int32(height))
+            lastEngineSize = (width, height)
+        }
+    }
+    
     func updateAudioTime(_ time: Double) {
         audioTime = time
     }
@@ -84,32 +118,50 @@ class OpenGLESViewController: UIViewController {
     }
     
     private func startDisplayLink() {
-        displayLink = CADisplayLink(target: self, selector: #selector(update))
+        stopDisplayLink() // Safety check - ensure previous link is invalidated
+        
+        // Use WeakProxy to prevent retain cycle
+        let proxy = DisplayLinkProxy(self)
+        displayLinkProxy = proxy // Retain the proxy
+        
+        displayLink = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.onTick))
         displayLink?.add(to: .main, forMode: .common)
+        
+        // Support 120Hz on ProMotion devices (iPad Pro, iPhone Pro)
+        displayLink?.preferredFramesPerSecond = 120
+        
         lastFrameTime = CACurrentMediaTime()
     }
     
     private func stopDisplayLink() {
         displayLink?.invalidate()
         displayLink = nil
+        displayLinkProxy = nil // Release the proxy
     }
     
-    @objc private func update() {
+    @objc func update() {
         guard let view = self.view as? GLKView,
-              let context = context,
-              EAGLContext.setCurrent(context) else {
+              let context = context else {
             if frameCount == 0 {
                 print("⚠️ [OpenGLESViewController] update() called but context not ready (frame #\(frameCount))")
             }
             return
         }
         
+        // Optimization: Only set context if it's not already current
+        // This avoids unnecessary context switching overhead (60-120 times per second)
+        if EAGLContext.current() != context {
+            guard EAGLContext.setCurrent(context) else {
+                if frameCount == 0 {
+                    print("⚠️ [OpenGLESViewController] Failed to set context (frame #\(frameCount))")
+                }
+                return
+            }
+        }
+        
         if frameCount == 0 {
             print("🎮 [OpenGLESViewController] First frame - context is ready, engine: \(engine != nil ? "set" : "nil")")
         }
-        
-        // Ensure OpenGL context is current before any GL operations
-        EAGLContext.setCurrent(context)
         
         let currentTime = CACurrentMediaTime()
         let deltaTime = currentTime - lastFrameTime
@@ -201,12 +253,17 @@ class OpenGLESViewController: UIViewController {
             let location = touch.location(in: view)
             
             // Get or assign a stable pointer ID for this touch
-            // Use a map to track touches and assign sequential IDs to avoid Int32 overflow
+            // Use a map to track touches and assign sequential IDs
             let pointerId: Int32
             if action == 0 { // ACTION_DOWN - assign new ID
-                pointerId = nextPointerId
+                // Find an available ID by checking if it's in use
+                var candidateId = nextPointerId
+                while touchPointerIdMap.values.contains(candidateId) && candidateId < Int32.max {
+                    candidateId = (candidateId + 1) % Int32.max
+                }
+                pointerId = candidateId
                 touchPointerIdMap[touch] = pointerId
-                nextPointerId = (nextPointerId + 1) % Int32.max // Wrap around to avoid overflow
+                nextPointerId = (candidateId + 1) % Int32.max
             } else {
                 // For ACTION_UP or ACTION_MOVE, use existing ID or fallback
                 pointerId = touchPointerIdMap[touch] ?? 0
@@ -217,11 +274,16 @@ class OpenGLESViewController: UIViewController {
                 touchPointerIdMap.removeValue(forKey: touch)
             }
             
+            // Note: The C++ engine expects UIKit coordinates (0,0 = top-left)
+            // and handles the conversion to OpenGL coordinates internally
+            // See RhythmGameEngine.cpp line 723-724 for the conversion
+            // Use view.contentScaleFactor instead of UIScreen.main.scale for proper multi-screen support
+            let scale = view.contentScaleFactor
             engine.onInput(
                 withAction: Int32(action),
                 pointerId: pointerId,
-                x: Float(location.x * UIScreen.main.scale),
-                y: Float(location.y * UIScreen.main.scale),
+                x: Float(location.x * scale),
+                y: Float(location.y * scale),
                 timeSeconds: time
             )
         }
@@ -256,32 +318,33 @@ struct OpenGLESView: UIViewControllerRepresentable {
         viewController.audioTimeProvider = audioTimeProvider
         print("🎮 [OpenGLESView] Engine bridge set")
         
-        // Set up callbacks
-        // Note: We update @Published properties here, which can trigger SwiftUI updates
-        // This is intentional for UI updates, but may cause updateUIViewController to be called
+        // MARK: - Callbacks
+        // CADisplayLink runs on Main Thread, so we can update @Published properties directly.
+        // No need for DispatchQueue.main.async - it would introduce 1-frame latency for no benefit.
+        
         viewController.onEventsReceived = { events in
+            // Call the external callback immediately (for score submission, etc.)
             onEventsReceived?(events)
-            // Update engine's events - this triggers SwiftUI update
-            DispatchQueue.main.async {
-                engine.events = events
-            }
+            
+            // Direct update - we're already on main thread via CADisplayLink
+            // Events array can be large and change frequently, but this is necessary for UI updates
+            engine.events = events
         }
+        
         viewController.onAccuracyUpdate = { accuracy in
             onAccuracyUpdate?(accuracy)
-            // Only update if value actually changed to reduce unnecessary updates
-            DispatchQueue.main.async {
-                if abs(engine.averageAccuracy - accuracy) > 0.1 {
-                    engine.averageAccuracy = accuracy
-                }
+            // Threshold check prevents trivial UI redraws
+            // Direct update - we're already on main thread
+            if abs(engine.averageAccuracy - accuracy) > 0.01 {
+                engine.averageAccuracy = accuracy
             }
         }
+        
         viewController.onFinished = { finished in
             onFinished?(finished)
-            // Only update if value actually changed
-            DispatchQueue.main.async {
-                if engine.isFinished != finished {
-                    engine.isFinished = finished
-                }
+            // Direct update - we're already on main thread
+            if engine.isFinished != finished {
+                engine.isFinished = finished
             }
         }
         
@@ -289,12 +352,8 @@ struct OpenGLESView: UIViewControllerRepresentable {
     }
     
     func updateUIViewController(_ uiViewController: OpenGLESViewController, context: Context) {
-        // This gets called frequently by SwiftUI - don't log every time
-        // Only log on first few calls or when something actually changes
-        
         // Ensure view is loaded and OpenGL is set up
         if uiViewController.view.superview == nil {
-            print("🎮 [OpenGLESView] View not yet in hierarchy, ensuring setup...")
             _ = uiViewController.view // Force view to load
         }
         
@@ -307,19 +366,9 @@ struct OpenGLESView: UIViewControllerRepresentable {
         // Update audio time provider
         uiViewController.audioTimeProvider = audioTimeProvider
         
-        // Update view size if needed - only if size actually changed
-        if let glkView = uiViewController.view as? GLKView {
-            let width = Int(glkView.bounds.width * UIScreen.main.scale)
-            let height = Int(glkView.bounds.height * UIScreen.main.scale)
-            if width > 0 && height > 0 {
-                // Only resize if size actually changed
-                if uiViewController.lastEngineSize.width != width || uiViewController.lastEngineSize.height != height {
-                    print("🎮 [OpenGLESView] Resizing engine to \(width)x\(height)")
-                    engine.resize(width: width, height: height)
-                    uiViewController.lastEngineSize = (width, height)
-                }
-            }
-        }
+        // Note: Resize logic has been moved to viewDidLayoutSubviews in OpenGLESViewController
+        // This ensures resizing happens at the correct lifecycle point (rotation, layout changes)
+        // and is not dependent on SwiftUI's updateUIViewController timing
     }
 }
 
