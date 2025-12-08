@@ -244,3 +244,4 @@ Users (authenticated):
 
 **All tables are secure.** Outside users cannot modify entitlements or subscription-related fields. Only the webhook edge function (using service_role) can modify these tables, and all modifications are properly authenticated and authorized.
 
+

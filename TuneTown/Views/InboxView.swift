@@ -71,6 +71,8 @@ struct InboxView: View {
                                     Text("Incoming")
                                         .font(.system(size: 16, weight: viewMode == .incoming ? .semibold : .medium))
                                         .foregroundColor(.white)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .layoutPriority(1)
                                     
                                     if incomingOffers.count > 0 {
                                         Text("\(incomingOffers.count)")
@@ -82,6 +84,7 @@ struct InboxView: View {
                                             .background(Color(red: 127/255, green: 108/255, blue: 255/255))
                                             .cornerRadius(10)
                                             .frame(minWidth: 20, minHeight: 20)
+                                            .fixedSize(horizontal: true, vertical: false)
                                     }
                                 }
                                 .frame(maxWidth: .infinity)
@@ -114,6 +117,8 @@ struct InboxView: View {
                                     Text("Outgoing")
                                         .font(.system(size: 16, weight: viewMode == .outgoing ? .semibold : .medium))
                                         .foregroundColor(.white)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .layoutPriority(1)
                                     
                                     if outgoingOffers.count > 0 {
                                         Text("\(outgoingOffers.count)")
@@ -125,6 +130,7 @@ struct InboxView: View {
                                             .background(Color(red: 127/255, green: 108/255, blue: 255/255))
                                             .cornerRadius(10)
                                             .frame(minWidth: 20, minHeight: 20)
+                                            .fixedSize(horizontal: true, vertical: false)
                                     }
                                 }
                                 .frame(maxWidth: .infinity)
@@ -180,8 +186,7 @@ struct InboxView: View {
                                         offer: offer,
                                         viewMode: viewMode,
                                         onAccept: {
-                                            offerToConfirm = offer
-                                            isConfirmModalVisible = true
+                                            handleAcceptOffer(offer: offer)
                                         },
                                         onDecline: {
                                             offerToDecline = offer.id
@@ -207,21 +212,27 @@ struct InboxView: View {
                 }
             }
         }
-        .sheet(isPresented: $isConfirmModalVisible) {
-            if let offer = offerToConfirm {
-                ConfirmTradeModal(
-                    offer: offer,
-                    isPresented: $isConfirmModalVisible,
-                    isAccepting: $isAccepting,
-                    onConfirm: {
-                        handleConfirmAccept()
-                    },
-                    onCancel: {
-                        isConfirmModalVisible = false
-                        offerToConfirm = nil
+        .sheet(item: $offerToConfirm) { offer in
+            ConfirmTradeModal(
+                offer: offer,
+                isPresented: Binding(
+                    get: { offerToConfirm != nil },
+                    set: { 
+                        if !$0 { 
+                            offerToConfirm = nil
+                            isConfirmModalVisible = false
+                        }
                     }
-                )
-            }
+                ),
+                isAccepting: $isAccepting,
+                onConfirm: {
+                    handleConfirmAccept()
+                },
+                onCancel: {
+                    offerToConfirm = nil
+                    isConfirmModalVisible = false
+                }
+            )
         }
         .onAppear {
             Task {
@@ -320,11 +331,14 @@ struct InboxView: View {
                         user_drop_id,
                         user_drops (
                             id,
+                            user_id,
                             track_name,
                             artist_name,
                             image_url,
                             rarity_tier,
                             craft_number,
+                            background_color,
+                            border_color,
                             album_art_palettes!user_drops_palette_album_spotify_id_fkey (
                                 background_color,
                                 border_color
@@ -365,11 +379,14 @@ struct InboxView: View {
                         user_drop_id,
                         user_drops (
                             id,
+                            user_id,
                             track_name,
                             artist_name,
                             image_url,
                             rarity_tier,
                             craft_number,
+                            background_color,
+                            border_color,
                             album_art_palettes!user_drops_palette_album_spotify_id_fkey (
                                 background_color,
                                 border_color
@@ -408,6 +425,12 @@ struct InboxView: View {
     
     private func transformOffers(_ responses: [TradeOfferResponse], isIncoming: Bool) -> [TradeOffer] {
         return responses.compactMap { response in
+            // Skip invalid offers (they should already be filtered by status, but double-check)
+            if response.status == "invalid" {
+                return nil
+            }
+            
+            // Transform items
             let offeredItems = (response.tradeOfferDropItems ?? [])
                 .filter { $0.itemRole == "proposer" && $0.userDrops != nil }
                 .map { item -> TradeOfferItem in
@@ -451,7 +474,7 @@ struct InboxView: View {
         isRefreshing = false
     }
     
-    private func handleAcceptOffer(offerId: String) {
+    private func handleAcceptOffer(offer: TradeOffer) {
         guard isPro else {
             // Trigger Superwall paywall for free users
             SuperwallManager.shared.forcePresentPaywall(placement: "trade_trigger") {
@@ -461,10 +484,8 @@ struct InboxView: View {
                     // If user upgraded, proceed with accepting the offer
                     await MainActor.run {
                         if self.isPro {
-                            if let offer = incomingOffers.first(where: { $0.id == offerId }) {
-                                self.offerToConfirm = offer
-                                self.isConfirmModalVisible = true
-                            }
+                            // Use the offer that was passed in - the sheet(item:) modifier will automatically show
+                            self.offerToConfirm = offer
                         }
                     }
                 }
@@ -472,10 +493,12 @@ struct InboxView: View {
             return
         }
         
-        if let offer = incomingOffers.first(where: { $0.id == offerId }) {
-            offerToConfirm = offer
-            isConfirmModalVisible = true
-        }
+        print("✅ [InboxView] Showing confirm modal for offer: \(offer.id)")
+        print("   - Offered items count: \(offer.offeredItems.count)")
+        print("   - Requested items count: \(offer.requestedItems.count)")
+        
+        // Set the offer - the sheet(item:) modifier will automatically show when offerToConfirm is set
+        offerToConfirm = offer
     }
     
     private func handleConfirmAccept() {
@@ -683,10 +706,13 @@ struct OfferCardView: View {
                 ], spacing: 8) {
                     ForEach(offer.offeredItems.prefix(4)) { item in
                         if let drop = item.drop {
-                            SimpleDropCardView(
-                                drop: drop,
+                            CardView(
+                                card: dropToUserCard(drop),
                                 cardWidth: cardWidth,
-                                cardHeight: cardWidth * 1.5
+                                cardHeight: cardWidth * 1.5,
+                                onPress: {},
+                                enableScrollAnimation: true,
+                                staticBackgroundColor: getDropBackgroundColor(drop)
                             )
                         }
                     }
@@ -695,22 +721,29 @@ struct OfferCardView: View {
                 // Currency Offered
                 if let currency = offer.currencyOffered, currency > 0 {
                     HStack(spacing: 6) {
-                        Image(systemName: "bitcoinsign.circle.fill")
-                            .font(.system(size: 22))
-                            .foregroundColor(Color(red: 255/255, green: 215/255, blue: 0/255))
+                        AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                            image
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                        } placeholder: {
+                            Image(systemName: "dollarsign.circle.fill")
+                                .resizable()
+                                .foregroundColor(Color(red: 76/255, green: 175/255, blue: 80/255))
+                        }
+                        .frame(width: 22, height: 22)
                         
                         Text("+\(InboxView.formatNumber(currency))")
                             .font(.monumentExtended(size: 14))
-                            .foregroundColor(Color(red: 255/255, green: 215/255, blue: 0/255))
+                            .foregroundColor(Color(red: 76/255, green: 175/255, blue: 80/255))
                             .tracking(0.5)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color(red: 255/255, green: 215/255, blue: 0/255).opacity(0.1))
+                    .background(Color(red: 76/255, green: 175/255, blue: 80/255).opacity(0.15))
                     .cornerRadius(12)
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(Color(red: 255/255, green: 215/255, blue: 0/255).opacity(0.3), lineWidth: 1)
+                            .stroke(Color(red: 76/255, green: 175/255, blue: 80/255).opacity(0.3), lineWidth: 1)
                     )
                     .frame(maxWidth: .infinity)
                 }
@@ -744,10 +777,13 @@ struct OfferCardView: View {
                     ], spacing: 8) {
                         ForEach(offer.requestedItems.prefix(4)) { item in
                             if let drop = item.drop {
-                                SimpleDropCardView(
-                                    drop: drop,
+                                CardView(
+                                    card: dropToUserCard(drop),
                                     cardWidth: cardWidth,
-                                    cardHeight: cardWidth * 1.5
+                                    cardHeight: cardWidth * 1.5,
+                                    onPress: {},
+                                    enableScrollAnimation: true,
+                                    staticBackgroundColor: getDropBackgroundColor(drop)
                                 )
                             }
                         }
@@ -825,81 +861,35 @@ struct OfferCardView: View {
     }
 }
 
-// MARK: - Simple Drop Card View
-struct SimpleDropCardView: View {
-    let drop: DropDetails
-    let cardWidth: CGFloat
-    let cardHeight: CGFloat
+// MARK: - Helper to convert DropDetails to UserCard
+private func dropToUserCard(_ drop: DropDetails) -> UserCard {
+    // The DropDetails model should already have populated albumArtPalettes from direct columns
+    // (background_color and border_color) per its init logic, but we ensure it exists
+    let palettes = drop.albumArtPalettes
     
-    private var backgroundColor: Color {
-        if let bgColor = drop.albumArtPalettes?.backgroundColor,
-           let color = Color(hex: bgColor) {
-            return color
-        }
-        return Color(red: 26/255, green: 26/255, blue: 26/255)
-    }
-    
-    private var borderColor: Color {
-        if let borderColor = drop.albumArtPalettes?.borderColor,
-           let color = Color(hex: borderColor) {
-            return color
-        }
-        return Color(red: 51/255, green: 51/255, blue: 51/255)
-    }
-    
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16)
-                .fill(backgroundColor)
-                .frame(width: cardWidth, height: cardHeight)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(borderColor, lineWidth: 2)
-                )
-            
-            VStack(spacing: 0) {
-                // Album Art
-                AsyncImage(url: URL(string: drop.imageUrl ?? "")) { phase in
-                    switch phase {
-                    case .empty:
-                        ProgressView()
-                            .frame(width: cardWidth - 16, height: cardWidth - 16)
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    case .failure:
-                        Image(systemName: "music.note")
-                            .font(.system(size: 40))
-                            .foregroundColor(.white.opacity(0.5))
-                    @unknown default:
-                        EmptyView()
-                    }
-                }
-                .frame(width: cardWidth - 16, height: cardWidth - 16)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.top, 8)
-                
-                Spacer()
-                
-                // Track and Artist Info
-                VStack(spacing: 4) {
-                    Text(drop.trackName ?? "Unknown Track")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                        .frame(maxWidth: cardWidth - 16)
-                    
-                    Text(drop.artistName ?? "Unknown Artist")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(0.7))
-                        .lineLimit(1)
-                        .frame(maxWidth: cardWidth - 16)
-                }
-                .padding(.bottom, 8)
-            }
-        }
-    }
+    return UserCard(
+        id: drop.id,
+        imageUrl: drop.imageUrl ?? "",
+        trackName: drop.trackName ?? "Unknown Track",
+        artistName: drop.artistName ?? "Unknown Artist",
+        rarityTier: drop.rarityTier ?? "common",
+        craftNumber: drop.craftNumber ?? drop.id,
+        paletteAlbumSpotifyId: nil,
+        albumArtPalettes: palettes,
+        droppedAt: nil
+    )
+}
+
+// MARK: - Helper to get background color from drop
+private func getDropBackgroundColor(_ drop: DropDetails) -> String? {
+    // DropDetails prioritizes direct columns, so albumArtPalettes should have the color
+    return drop.albumArtPalettes?.backgroundColor
+}
+
+// MARK: - Helper to get border color from drop  
+private func getDropBorderColor(_ drop: DropDetails) -> String? {
+    // DropDetails prioritizes direct columns, so albumArtPalettes should have the color
+    return drop.albumArtPalettes?.borderColor
 }
 
 // MARK: - Confirm Trade Modal
@@ -960,26 +950,53 @@ struct ConfirmTradeModal: View {
                                     .tracking(0.5)
                             }
                             
-                            LazyVGrid(columns: [
-                                GridItem(.flexible(), spacing: 12),
-                                GridItem(.flexible(), spacing: 12)
-                            ], spacing: 16) {
-                                ForEach(offer.offeredItems) { item in
-                                    if let drop = item.drop {
-                                        SimpleDropCardView(
-                                            drop: drop,
-                                            cardWidth: cardWidth,
-                                            cardHeight: cardWidth * 1.5
-                                        )
+                            if offer.offeredItems.isEmpty {
+                                Text("No items to receive")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(.gray)
+                                    .padding(.vertical, 20)
+                            } else {
+                                LazyVGrid(columns: [
+                                    GridItem(.flexible(), spacing: 12),
+                                    GridItem(.flexible(), spacing: 12)
+                                ], spacing: 16) {
+                                    ForEach(offer.offeredItems) { item in
+                                        if let drop = item.drop {
+                                            CardView(
+                                                card: dropToUserCard(drop),
+                                                cardWidth: cardWidth,
+                                                cardHeight: cardWidth * 1.5,
+                                                onPress: {},
+                                                enableScrollAnimation: true,
+                                                staticBackgroundColor: getDropBackgroundColor(drop)
+                                            )
+                                        } else {
+                                            // Fallback for items without drop data
+                                            RoundedRectangle(cornerRadius: 16)
+                                                .fill(Color.white.opacity(0.1))
+                                                .frame(width: cardWidth, height: cardWidth * 1.5)
+                                                .overlay(
+                                                    Text("Item \(item.id)")
+                                                        .font(.system(size: 12))
+                                                        .foregroundColor(.gray)
+                                                )
+                                        }
                                     }
                                 }
                             }
                             
                             if let currency = offer.currencyOffered, currency > 0 {
                                 HStack(spacing: 10) {
-                                    Image(systemName: "bitcoinsign.circle.fill")
-                                        .font(.system(size: 24))
-                                        .foregroundColor(Color(red: 76/255, green: 175/255, blue: 80/255))
+                                    AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                                        image
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fit)
+                                    } placeholder: {
+                                        Image(systemName: "dollarsign.circle.fill")
+                                            .resizable()
+                                            .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                                    }
+                                    .frame(width: 24, height: 24)
                                     
                                     Text("+\(InboxView.formatNumber(currency)) coins")
                                         .font(.monumentExtended(size: 16))
@@ -1017,17 +1034,37 @@ struct ConfirmTradeModal: View {
                                     .tracking(0.5)
                             }
                             
-                            LazyVGrid(columns: [
-                                GridItem(.flexible(), spacing: 12),
-                                GridItem(.flexible(), spacing: 12)
-                            ], spacing: 16) {
-                                ForEach(offer.requestedItems) { item in
-                                    if let drop = item.drop {
-                                        SimpleDropCardView(
-                                            drop: drop,
-                                            cardWidth: cardWidth,
-                                            cardHeight: cardWidth * 1.5
-                                        )
+                            if offer.requestedItems.isEmpty {
+                                Text("No items to give")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(.gray)
+                                    .padding(.vertical, 20)
+                            } else {
+                                LazyVGrid(columns: [
+                                    GridItem(.flexible(), spacing: 12),
+                                    GridItem(.flexible(), spacing: 12)
+                                ], spacing: 16) {
+                                    ForEach(offer.requestedItems) { item in
+                                        if let drop = item.drop {
+                                            CardView(
+                                                card: dropToUserCard(drop),
+                                                cardWidth: cardWidth,
+                                                cardHeight: cardWidth * 1.5,
+                                                onPress: {},
+                                                enableScrollAnimation: true,
+                                                staticBackgroundColor: getDropBackgroundColor(drop)
+                                            )
+                                        } else {
+                                            // Fallback for items without drop data
+                                            RoundedRectangle(cornerRadius: 16)
+                                                .fill(Color.white.opacity(0.1))
+                                                .frame(width: cardWidth, height: cardWidth * 1.5)
+                                                .overlay(
+                                                    Text("Item \(item.id)")
+                                                        .font(.system(size: 12))
+                                                        .foregroundColor(.gray)
+                                                )
+                                        }
                                     }
                                 }
                             }

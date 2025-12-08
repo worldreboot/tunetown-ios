@@ -1043,6 +1043,9 @@ struct ColorPickerModal: View {
     let onDismiss: () -> Void
     let onBack: (() -> Void)?
     
+    @State private var showNativeColorPicker = false
+    @State private var currentUIColor = UIColor.black
+    
     private let defaultColors: [String] = [
         "#FFFFFF", "#000000", "#FF6B6B", "#4ECDC4", "#45B7D1", "#96CEB4",
         "#FFEAA7", "#DDA0DD", "#98D8C8", "#F7DC6F", "#BB8FCE", "#85C1E9",
@@ -1059,33 +1062,71 @@ struct ColorPickerModal: View {
                 Color(red: 16/255, green: 18/255, blue: 26/255)
                     .ignoresSafeArea()
                 
-                ScrollView(showsIndicators: false) {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
-                        ForEach(displayColors, id: \.self) { color in
+                VStack(spacing: 0) {
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 30) {
+                            // Color preview
+                            Circle()
+                                .fill(Color(hex: selectedColor) ?? .black)
+                                .frame(width: 80, height: 80)
+                                .shadow(color: Color(hex: selectedColor)?.opacity(0.5) ?? .black.opacity(0.5), radius: 15)
+                                .padding(.top, 20)
+                            
+                            // Native color picker button
                             Button(action: {
-                                selectedColor = color
-                                onDismiss()
+                                showNativeColorPicker = true
                             }) {
-                                Circle()
-                                    .fill(Color(hex: color) ?? .gray)
-                                    .frame(width: 60, height: 60)
-                                    .overlay(
-                                        Circle()
-                                            .stroke(selectedColor == color ? Color(red: 127/255, green: 108/255, blue: 255/255) : Color.clear, lineWidth: 3)
-                                    )
-                                    .overlay(
-                                        Group {
-                                            if selectedColor == color {
-                                                Image(systemName: "checkmark")
-                                                    .foregroundColor(color == "#FFFFFF" ? .black : .white)
-                                            }
-                                        }
-                                    )
+                                HStack {
+                                    Image(systemName: "paintpalette")
+                                        .font(.system(size: 20))
+                                    Text("Open Color Picker")
+                                        .font(.system(size: 18, weight: .semibold))
+                                }
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 16)
+                                .background(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                .cornerRadius(12)
                             }
+                            .padding(.horizontal, 20)
+                            
+                            // Quick color swatches
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Quick Colors")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 20)
+                                
+                                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
+                                    ForEach(displayColors, id: \.self) { color in
+                                        Button(action: {
+                                            selectedColor = color
+                                            onDismiss()
+                                        }) {
+                                            Circle()
+                                                .fill(Color(hex: color) ?? .gray)
+                                                .frame(width: 60, height: 60)
+                                                .overlay(
+                                                    Circle()
+                                                        .stroke(selectedColor == color ? Color(red: 127/255, green: 108/255, blue: 255/255) : Color.clear, lineWidth: 3)
+                                                )
+                                                .overlay(
+                                                    Group {
+                                                        if selectedColor == color {
+                                                            Image(systemName: "checkmark")
+                                                                .foregroundColor(color == "#FFFFFF" ? .black : .white)
+                                                        }
+                                                    }
+                                                )
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 20)
+                            }
+                            .padding(.top, 20)
+                            .padding(.bottom, 20)
                         }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 20)
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -1108,8 +1149,37 @@ struct ColorPickerModal: View {
                         .foregroundColor(.white)
                 }
             }
+            .sheet(isPresented: $showNativeColorPicker) {
+                ColorPickerViewController(selectedColor: $currentUIColor, onColorChange: { color in
+                    let hex = colorToHex(color)
+                    selectedColor = hex
+                })
+            }
+            .onAppear {
+                if let color = Color(hex: selectedColor) {
+                    currentUIColor = UIColor(color)
+                }
+            }
+            .onChange(of: selectedColor) { newColor in
+                if let color = Color(hex: newColor) {
+                    currentUIColor = UIColor(color)
+                }
+            }
         }
         .presentationDetents([.medium, .large])
+    }
+    
+    private func colorToHex(_ color: UIColor) -> String {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        
+        color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        
+        let rgb: Int = (Int)(red * 255) << 16 | (Int)(green * 255) << 8 | (Int)(blue * 255) << 0
+        
+        return String(format: "#%06x", rgb)
     }
 }
 
@@ -1127,119 +1197,128 @@ struct ProfileBackgroundColorPickerModal: View {
                 Color(red: 16/255, green: 18/255, blue: 26/255)
                     .ignoresSafeArea()
                 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 30) {
-                        // Color preview
-                        Circle()
-                            .fill(Color(hex: selectedColor) ?? .black)
-                            .frame(width: 120, height: 120)
-                            .shadow(color: Color(hex: selectedColor)?.opacity(0.5) ?? .black.opacity(0.5), radius: 20)
-                            .overlay(
-                                Text(selectedColor.uppercased())
-                                    .font(.system(size: 18, weight: .semibold, design: .monospaced))
-                                    .foregroundColor(.white)
-                                    .padding(.top, 140)
-                            )
-                        
-                        // Color picker button
-                        Button(action: {
-                            showColorPicker = true
-                        }) {
-                            HStack {
-                                Image(systemName: "paintpalette")
-                                    .font(.system(size: 20))
-                                Text("Open Color Picker")
-                                    .font(.system(size: 18, weight: .semibold))
-                            }
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .background(Color(red: 127/255, green: 108/255, blue: 255/255))
-                            .cornerRadius(12)
-                        }
-                        .padding(.horizontal, 20)
-                    
-                        // Hex input
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Hex Code")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundColor(.white)
+                VStack(spacing: 0) {
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 30) {
+                            // Color preview
+                            Circle()
+                                .fill(Color(hex: selectedColor) ?? .black)
+                                .frame(width: 120, height: 120)
+                                .shadow(color: Color(hex: selectedColor)?.opacity(0.5) ?? .black.opacity(0.5), radius: 20)
+                                .overlay(
+                                    Text(selectedColor.uppercased())
+                                        .font(.system(size: 18, weight: .semibold, design: .monospaced))
+                                        .foregroundColor(.white)
+                                        .padding(.top, 140)
+                                )
                             
-                            TextField("#000000", text: Binding(
-                                get: { hexInput.isEmpty ? selectedColor.uppercased() : hexInput.uppercased() },
-                                set: { newValue in
-                                    hexInput = newValue
-                                    // Validate and update color
-                                    let cleaned = newValue.replacingOccurrences(of: "#", with: "").uppercased()
-                                    let hexChars = CharacterSet(charactersIn: "0123456789ABCDEF")
-                                    if cleaned.count == 6 && cleaned.unicodeScalars.allSatisfy({ hexChars.contains($0) }) {
-                                        let hex = "#\(cleaned.lowercased())"
-                                        selectedColor = hex
-                                        if let color = Color(hex: hex) {
-                                            currentUIColor = UIColor(color)
-                                        }
-                                    }
+                            // Color picker button
+                            Button(action: {
+                                showColorPicker = true
+                            }) {
+                                HStack {
+                                    Image(systemName: "paintpalette")
+                                        .font(.system(size: 20))
+                                    Text("Open Color Picker")
+                                        .font(.system(size: 18, weight: .semibold))
                                 }
-                            ))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 15)
-                            .padding(.vertical, 12)
-                            .background(Color.white.opacity(0.1))
-                            .cornerRadius(8)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(Color.white.opacity(0.3), lineWidth: 1)
-                            )
-                            .autocapitalization(.allCharacters)
-                            .disableAutocorrection(true)
-                            .font(.system(.body, design: .monospaced))
-                            .keyboardType(.asciiCapable)
-                            .onAppear {
-                                hexInput = selectedColor.replacingOccurrences(of: "#", with: "").uppercased()
-                            }
-                        }
-                        .padding(.horizontal, 20)
-                    
-                        // Quick color swatches
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Quick Colors")
-                                .font(.system(size: 16, weight: .medium))
                                 .foregroundColor(.white)
-                                .padding(.horizontal, 20)
-                            
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
-                                ForEach(quickColors, id: \.self) { color in
-                                    Button(action: {
-                                        selectedColor = color
-                                        hexInput = color.replacingOccurrences(of: "#", with: "").uppercased()
-                                        if let uiColor = Color(hex: color) {
-                                            currentUIColor = UIColor(uiColor)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 16)
+                                .background(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                .cornerRadius(12)
+                            }
+                            .padding(.horizontal, 20)
+                        
+                            // Hex input
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Hex Code")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(.white)
+                                
+                                TextField("#000000", text: Binding(
+                                    get: { hexInput.isEmpty ? selectedColor.uppercased() : hexInput.uppercased() },
+                                    set: { newValue in
+                                        hexInput = newValue
+                                        // Validate and update color
+                                        let cleaned = newValue.replacingOccurrences(of: "#", with: "").uppercased()
+                                        let hexChars = CharacterSet(charactersIn: "0123456789ABCDEF")
+                                        if cleaned.count == 6 && cleaned.unicodeScalars.allSatisfy({ hexChars.contains($0) }) {
+                                            let hex = "#\(cleaned.lowercased())"
+                                            selectedColor = hex
+                                            if let color = Color(hex: hex) {
+                                                currentUIColor = UIColor(color)
+                                            }
                                         }
-                                    }) {
-                                        Circle()
-                                            .fill(Color(hex: color) ?? .gray)
-                                            .frame(width: 50, height: 50)
-                                            .overlay(
-                                                Circle()
-                                                    .stroke(selectedColor.lowercased() == color.lowercased() ? Color(red: 127/255, green: 108/255, blue: 255/255) : Color.clear, lineWidth: 3)
-                                            )
-                                            .overlay(
-                                                Group {
-                                                    if selectedColor.lowercased() == color.lowercased() {
-                                                        Image(systemName: "checkmark")
-                                                            .foregroundColor(.white)
-                                                            .font(.system(size: 14, weight: .bold))
-                                                    }
-                                                }
-                                            )
                                     }
+                                ))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 15)
+                                .padding(.vertical, 12)
+                                .background(Color.white.opacity(0.1))
+                                .cornerRadius(8)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(Color.white.opacity(0.3), lineWidth: 1)
+                                )
+                                .autocapitalization(.allCharacters)
+                                .disableAutocorrection(true)
+                                .font(.system(.body, design: .monospaced))
+                                .keyboardType(.asciiCapable)
+                                .onAppear {
+                                    hexInput = selectedColor.replacingOccurrences(of: "#", with: "").uppercased()
                                 }
                             }
                             .padding(.horizontal, 20)
-                        }
-                        .padding(.top, 20)
                         
-                        // Done button
+                            // Quick color swatches
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Quick Colors")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 20)
+                                
+                                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
+                                    ForEach(quickColors, id: \.self) { color in
+                                        Button(action: {
+                                            selectedColor = color
+                                            hexInput = color.replacingOccurrences(of: "#", with: "").uppercased()
+                                            if let uiColor = Color(hex: color) {
+                                                currentUIColor = UIColor(uiColor)
+                                            }
+                                        }) {
+                                            Circle()
+                                                .fill(Color(hex: color) ?? .gray)
+                                                .frame(width: 50, height: 50)
+                                                .overlay(
+                                                    Circle()
+                                                        .stroke(selectedColor.lowercased() == color.lowercased() ? Color(red: 127/255, green: 108/255, blue: 255/255) : Color.clear, lineWidth: 3)
+                                                )
+                                                .overlay(
+                                                    Group {
+                                                        if selectedColor.lowercased() == color.lowercased() {
+                                                            Image(systemName: "checkmark")
+                                                                .foregroundColor(.white)
+                                                                .font(.system(size: 14, weight: .bold))
+                                                        }
+                                                    }
+                                                )
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 20)
+                            }
+                            .padding(.top, 20)
+                            .padding(.bottom, 20)
+                        }
+                        .padding(.top, 40)
+                    }
+                    
+                    // Done button - sticky at bottom
+                    VStack(spacing: 0) {
+                        Divider()
+                            .background(Color.white.opacity(0.1))
+                        
                         Button(action: onDismiss) {
                             Text("Done")
                                 .font(.system(size: 18, weight: .semibold))
@@ -1250,10 +1329,10 @@ struct ProfileBackgroundColorPickerModal: View {
                                 .cornerRadius(25)
                         }
                         .padding(.horizontal, 20)
-                        .padding(.top, 20)
-                        .padding(.bottom, 40)
+                        .padding(.top, 16)
+                        .padding(.bottom, 20)
+                        .background(Color(red: 16/255, green: 18/255, blue: 26/255))
                     }
-                    .padding(.top, 40)
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -1319,16 +1398,25 @@ struct ColorPickerViewController: UIViewControllerRepresentable {
     @Binding var selectedColor: UIColor
     let onColorChange: (UIColor) -> Void
     
-    func makeUIViewController(context: Context) -> UIColorPickerViewController {
+    func makeUIViewController(context: Context) -> UINavigationController {
         let picker = UIColorPickerViewController()
         picker.selectedColor = selectedColor
         picker.delegate = context.coordinator
         picker.supportsAlpha = false
-        return picker
+        
+        // Add a Done button to the navigation bar
+        let doneButton = UIBarButtonItem(barButtonSystemItem: .done, target: context.coordinator, action: #selector(Coordinator.doneButtonTapped))
+        picker.navigationItem.rightBarButtonItem = doneButton
+        
+        let navigationController = UINavigationController(rootViewController: picker)
+        context.coordinator.navigationController = navigationController
+        return navigationController
     }
     
-    func updateUIViewController(_ uiViewController: UIColorPickerViewController, context: Context) {
-        uiViewController.selectedColor = selectedColor
+    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {
+        if let picker = uiViewController.viewControllers.first as? UIColorPickerViewController {
+            picker.selectedColor = selectedColor
+        }
     }
     
     func makeCoordinator() -> Coordinator {
@@ -1337,14 +1425,27 @@ struct ColorPickerViewController: UIViewControllerRepresentable {
     
     class Coordinator: NSObject, UIColorPickerViewControllerDelegate {
         var parent: ColorPickerViewController
+        weak var navigationController: UINavigationController?
         
         init(_ parent: ColorPickerViewController) {
             self.parent = parent
         }
         
+        @objc func doneButtonTapped() {
+            // Update the color before dismissing
+            if let picker = navigationController?.viewControllers.first as? UIColorPickerViewController {
+                parent.selectedColor = picker.selectedColor
+                parent.onColorChange(picker.selectedColor)
+            }
+            // Dismiss the color picker
+            navigationController?.dismiss(animated: true)
+        }
+        
         func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
             parent.selectedColor = viewController.selectedColor
             parent.onColorChange(viewController.selectedColor)
+            // Dismiss the color picker
+            viewController.dismiss(animated: true)
         }
         
         func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {

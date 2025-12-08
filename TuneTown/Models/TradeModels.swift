@@ -53,6 +53,7 @@ struct ListingItem: Codable, Hashable, Identifiable {
 
 struct DropDetails: Codable, Hashable, Identifiable {
     let id: Int
+    let userId: String?
     let trackName: String?
     let artistName: String?
     let imageUrl: String?
@@ -67,6 +68,7 @@ struct DropDetails: Codable, Hashable, Identifiable {
     
     enum CodingKeys: String, CodingKey {
         case id
+        case userId = "user_id"
         case trackName = "track_name"
         case artistName = "artist_name"
         case imageUrl = "image_url"
@@ -82,6 +84,7 @@ struct DropDetails: Codable, Hashable, Identifiable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         
         id = try container.decode(Int.self, forKey: .id)
+        userId = try container.decodeIfPresent(String.self, forKey: .userId)
         trackName = try container.decodeIfPresent(String.self, forKey: .trackName)
         artistName = try container.decodeIfPresent(String.self, forKey: .artistName)
         imageUrl = try container.decodeIfPresent(String.self, forKey: .imageUrl)

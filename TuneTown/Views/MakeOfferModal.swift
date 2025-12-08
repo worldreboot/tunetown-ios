@@ -336,7 +336,8 @@ struct MakeOfferModal: View {
                     ),
                     cardWidth: selectedCardWidth,
                     cardHeight: selectedCardHeight,
-                    onPress: {}
+                    onPress: {},
+                    isInteractive: false
                 )
                 .opacity(isSelected ? 1.0 : 0.4)
                 

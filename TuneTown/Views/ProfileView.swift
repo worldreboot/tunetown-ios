@@ -11,6 +11,8 @@ struct ProfileView: View {
     var targetUserId: String? = nil
     var onSettingsPress: (() -> Void)? = nil
     
+    @Environment(\.dismiss) private var dismiss
+    
     @State private var activeTab: ProfileTab = .space
     @State private var profile: ProfileData?
     @State private var loading = true
@@ -77,10 +79,10 @@ struct ProfileView: View {
     
     var body: some View {
         let _ = print("⚪ [DEBUG] ProfileView body computed, showTileModal: \(showTileModal), selectedTileType: '\(selectedTileType)'")
-        return NavigationView {
-            ZStack {
-                (Color(hex: profileBackgroundColor) ?? Color.black)
-                    .ignoresSafeArea()
+        // Only wrap in NavigationView if this is the main profile view (not pushed via NavigationLink)
+        let contentView = ZStack {
+            (Color(hex: profileBackgroundColor) ?? Color.black)
+                .ignoresSafeArea()
             
             if loading {
                 ProgressView()
@@ -96,7 +98,10 @@ struct ProfileView: View {
                                 isBlocked: isBlocked,
                                 showDropdown: $showDropdown,
                                 onBack: {
-                                    // Navigate back if viewing other user
+                                    // Navigate back if viewing other user's profile
+                                    if let targetId = targetUserId, let currentId = currentUserId, targetId != currentId {
+                                        dismiss()
+                                    }
                                 },
                                 onSettings: {
                                     onSettingsPress?()
@@ -793,6 +798,17 @@ struct ProfileView: View {
             }
         }
         .navigationBarHidden(true) // Hide the default navigation bar since we have custom header
+        .navigationBarBackButtonHidden(true) // Hide the default back button when pushed via NavigationLink
+        
+        // Conditionally wrap in NavigationView only if this is the main profile view (not pushed)
+        Group {
+            if targetUserId == nil {
+                NavigationView {
+                    contentView
+                }
+            } else {
+                contentView
+            }
         }
     }
     
@@ -900,24 +916,37 @@ struct ProfileView: View {
                 }
             }
             
-            // Fetch images from Deezer API
-            var artists: [ArtistOption] = []
-            for (spotifyId, artistName) in uniqueArtistsMap {
-                var imageUrl: String?
-                if let url = URL(string: "https://api.deezer.com/search/artist?q=\(artistName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")&limit=1") {
-                    do {
-                        let (data, _) = try await URLSession.shared.data(from: url)
-                        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                           let dataArray = json["data"] as? [[String: Any]],
-                           let firstArtist = dataArray.first {
-                            imageUrl = firstArtist["picture_medium"] as? String ??
-                                      firstArtist["picture_big"] as? String ??
-                                      firstArtist["picture_small"] as? String
-                        }
-                    } catch {
-                        print("Error fetching artist image: \(error)")
+            // Fetch artist images from backend artists table
+            let artistIds = Array(uniqueArtistsMap.keys)
+            var artistImageMap: [String: String?] = [:]
+            
+            if !artistIds.isEmpty {
+                struct ArtistImageResponse: Codable {
+                    let spotifyArtistId: String
+                    let imageUrl: String?
+                    
+                    enum CodingKeys: String, CodingKey {
+                        case spotifyArtistId = "spotify_artist_id"
+                        case imageUrl = "image_url"
                     }
                 }
+                
+                let artistsResponse: [ArtistImageResponse] = try await SupabaseManager.client
+                    .from("artists")
+                    .select("spotify_artist_id, image_url")
+                    .in("spotify_artist_id", values: artistIds)
+                    .execute()
+                    .value
+                
+                for artist in artistsResponse {
+                    artistImageMap[artist.spotifyArtistId] = artist.imageUrl
+                }
+            }
+            
+            // Build ArtistOption array with images from backend
+            var artists: [ArtistOption] = []
+            for (spotifyId, artistName) in uniqueArtistsMap {
+                let imageUrl = artistImageMap[spotifyId] ?? nil
                 
                 artists.append(ArtistOption(
                     artistName: artistName,
@@ -1088,15 +1117,29 @@ struct ProfileView: View {
                 .value
             
             var albums: [AlbumOption] = []
-            var seenAlbumIds: Set<String> = []
+            var seenAlbumKeys: Set<String> = []
             
             for item in response {
-                guard let albumId = item.paletteAlbumSpotifyId,
-                      let albumName = item.albumName,
-                      !albumId.isEmpty,
-                      !albumName.isEmpty,
-                      !seenAlbumIds.contains(albumId) else { continue }
-                seenAlbumIds.insert(albumId)
+                guard let albumName = item.albumName,
+                      !albumName.isEmpty else { continue }
+                
+                // Use palette_album_spotify_id if available, otherwise use composite key (album_name + artist_name)
+                let albumId: String
+                let albumKey: String
+                
+                if let paletteId = item.paletteAlbumSpotifyId, !paletteId.isEmpty {
+                    albumId = paletteId
+                    albumKey = paletteId
+                } else {
+                    // Use composite key when palette_album_spotify_id is null
+                    let artistName = item.artistName ?? ""
+                    albumId = "\(albumName)|\(artistName)" // Composite key
+                    albumKey = albumId
+                }
+                
+                // Skip if we've already seen this album
+                guard !seenAlbumKeys.contains(albumKey) else { continue }
+                seenAlbumKeys.insert(albumKey)
                 
                 albums.append(AlbumOption(
                     albumName: albumName,
@@ -1108,9 +1151,13 @@ struct ProfileView: View {
             
             await MainActor.run {
                 userAlbums = albums
+                print("✅ [DEBUG] Fetched \(albums.count) albums for user")
             }
         } catch {
-            print("Error fetching user albums: \(error)")
+            print("❌ [ERROR] Error fetching user albums: \(error)")
+            await MainActor.run {
+                userAlbums = []
+            }
         }
     }
     

@@ -710,34 +710,42 @@ struct ArtistTileView: View {
     let textColor: String
     
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            if let imageUrl = tile.artistImageUrl, let url = URL(string: imageUrl) {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .empty:
-                        ProgressView()
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    case .failure:
-                        Color(red: 42/255, green: 42/255, blue: 42/255)
-                    @unknown default:
-                        Color(red: 42/255, green: 42/255, blue: 42/255)
+        GeometryReader { geometry in
+            ZStack(alignment: .bottomLeading) {
+                if let imageUrl = tile.artistImageUrl, let url = URL(string: imageUrl) {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .empty:
+                            ProgressView()
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: geometry.size.width, height: geometry.size.height)
+                                .clipped()
+                        case .failure:
+                            Color(red: 42/255, green: 42/255, blue: 42/255)
+                        @unknown default:
+                            Color(red: 42/255, green: 42/255, blue: 42/255)
+                        }
                     }
+                } else {
+                    Color(red: 42/255, green: 42/255, blue: 42/255)
                 }
-            } else {
-                Color(red: 42/255, green: 42/255, blue: 42/255)
-            }
-            
-            if let artistName = tile.artistName {
-                Text(artistName)
-                    .font(.monumentExtended(size: 12))
-                    .foregroundColor(Color(hex: textColor) ?? .white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
+                
+                if let artistName = tile.artistName {
+                    Text(artistName)
+                        .font(.monumentExtended(size: 12))
+                        .foregroundColor(Color(hex: textColor) ?? .white)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: geometry.size.width - 24, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 12)
+                }
             }
         }
+        .clipped()
     }
 }
 

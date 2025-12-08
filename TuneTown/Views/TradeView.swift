@@ -110,10 +110,8 @@ struct TradeView: View {
                                     onPress: {
                                         // Navigate to trade details
                                     },
-                                    onTradePress: isPro ? {
+                                    onTradePress: {
                                         handleMakeOfferPress(listing)
-                                    } : {
-                                        showProRequiredAlert()
                                     },
                                     onUserPress: {
                                         // Navigate to user profile
@@ -552,7 +550,8 @@ struct TradeView: View {
             
             // Filter by trade_status
             if forOffers {
-                inventoryQuery = inventoryQuery.in("trade_status", value: ["available", "listed"])
+                // Allow items that are available, listed, or already in offers (can be reused)
+                inventoryQuery = inventoryQuery.in("trade_status", value: ["available", "listed", "in_offer"])
             } else {
                 inventoryQuery = inventoryQuery.eq("trade_status", value: "available")
             }
@@ -617,7 +616,8 @@ struct TradeView: View {
             
             // Filter by trade_status
             if forOffers {
-                dropsQuery = dropsQuery.in("trade_status", value: ["available", "listed"])
+                // Allow items that are available, listed, or already in offers (can be reused)
+                dropsQuery = dropsQuery.in("trade_status", value: ["available", "listed", "in_offer"])
             } else {
                 dropsQuery = dropsQuery.eq("trade_status", value: "available")
             }
