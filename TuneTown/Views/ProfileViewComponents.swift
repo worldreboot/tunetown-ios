@@ -2,6 +2,7 @@ import SwiftUI
 import Contacts
 import Supabase
 import MessageUI
+import Combine
 
 // MARK: - Profile Header
 
@@ -921,6 +922,11 @@ struct FriendsContent: View {
     @State private var isLoadingContacts = false
     @State private var showContactsSheet = false
     
+    // Shimmer effect for invite banner
+    @State private var inviteBannerShimmerOffset: CGFloat = -400
+    @State private var inviteBannerWidth: CGFloat = 0
+    @State private var shimmerAnimationTask: Task<Void, Never>?
+    
     enum FriendsSection {
         case friends, outgoing, incoming
     }
@@ -966,45 +972,79 @@ struct FriendsContent: View {
                 if searchText.isEmpty {
                     VStack(spacing: 12) {
                         // Pro Unlock Banner
-                        HStack(spacing: 12) {
-                            Image(systemName: "crown.fill")
-                                .font(.system(size: 24))
-                                .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
-                            
-                            Text("Invite 8 friends to Tune64 to unlock free lifetime pro!")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(.white)
-                                .fixedSize(horizontal: false, vertical: true)
-                            
-                            Spacer()
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
-                        .background(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2),
-                                    Color(red: 40/255, green: 199/255, blue: 250/255).opacity(0.2)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(
-                                    LinearGradient(
-                                        colors: [
-                                            Color(red: 127/255, green: 108/255, blue: 255/255),
-                                            Color(red: 40/255, green: 199/255, blue: 250/255)
-                                        ],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: 1.5
+                        GeometryReader { geometry in
+                            HStack(spacing: 12) {
+                                Image(systemName: "crown.fill")
+                                    .font(.system(size: 24))
+                                    .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                                
+                                Text("Invite 8 friends to Tune64 to unlock free lifetime pro!")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                
+                                Spacer()
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .background(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2),
+                                        Color(red: 40/255, green: 199/255, blue: 250/255).opacity(0.2)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
                                 )
-                        )
-                        .cornerRadius(12)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(
+                                        LinearGradient(
+                                            colors: [
+                                                Color(red: 127/255, green: 108/255, blue: 255/255),
+                                                Color(red: 40/255, green: 199/255, blue: 250/255)
+                                            ],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: 1.5
+                                    )
+                            )
+                            .overlay(
+                                // Shiny sheen effect
+                                LinearGradient(
+                                    gradient: Gradient(stops: [
+                                        .init(color: .clear, location: 0.0),
+                                        .init(color: .white.opacity(0.3), location: 0.3),
+                                        .init(color: .white.opacity(0.6), location: 0.5),
+                                        .init(color: .white.opacity(0.3), location: 0.7),
+                                        .init(color: .clear, location: 1.0)
+                                    ]),
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: geometry.size.width * 0.6)
+                                .offset(x: self.inviteBannerShimmerOffset)
+                                .blendMode(.overlay)
+                            )
+                            .cornerRadius(12)
+                            .onAppear {
+                                self.inviteBannerWidth = geometry.size.width
+                                self.startShimmerAnimation(width: geometry.size.width)
+                            }
+                            .onDisappear {
+                                self.stopShimmerAnimation()
+                            }
+                            .onChange(of: geometry.size.width) { newWidth in
+                                if newWidth > 0 && self.inviteBannerWidth != newWidth {
+                                    self.inviteBannerWidth = newWidth
+                                    self.stopShimmerAnimation()
+                                    self.startShimmerAnimation(width: newWidth)
+                                }
+                            }
+                        }
+                        .frame(height: 60)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 4)
                         
@@ -2699,6 +2739,48 @@ struct FriendsContent: View {
                 print("Error removing friend: \(error)")
             }
         }
+    }
+    
+    private func startShimmerAnimation(width: CGFloat) {
+        // Stop any existing animation
+        self.stopShimmerAnimation()
+        
+        let startPosition = -width * 0.6 - 200
+        let endPosition = width + width * 0.6 + 200
+        
+        // Start with sheen fully off-screen to the left
+        self.inviteBannerShimmerOffset = startPosition
+        
+        // Create a new task for the animation loop
+        self.shimmerAnimationTask = Task { @MainActor in
+            // Small delay before starting animation for smooth entry
+            try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+            
+            // Continuously loop the animation
+            while !Task.isCancelled {
+                // Animate from start to end with smooth easing
+                withAnimation(.easeInOut(duration: 5.0)) {
+                    self.inviteBannerShimmerOffset = endPosition
+                }
+                
+                // Wait for animation to complete
+                try? await Task.sleep(nanoseconds: 5_000_000_000) // 5 seconds
+                
+                // Check if cancelled before resetting
+                guard !Task.isCancelled else { break }
+                
+                // Reset instantly while off-screen (not visible, so no jump)
+                self.inviteBannerShimmerOffset = startPosition
+                
+                // Small pause before next cycle for seamless loop
+                try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+            }
+        }
+    }
+    
+    private func stopShimmerAnimation() {
+        self.shimmerAnimationTask?.cancel()
+        self.shimmerAnimationTask = nil
     }
 }
 

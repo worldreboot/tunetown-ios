@@ -131,6 +131,12 @@ class CrateDetailsViewModel: ObservableObject {
     private var currentSpeed: CGFloat = 2500 // pixels per second (for spinning phase only)
     private var animationCompletedCards: Set<Int> = []
     
+    // MARK: - Haptic Properties
+    private let hapticGenerator = UIImpactFeedbackGenerator(style: .light)
+    private var lastHapticIndex: Int = 0
+    // Card width (140) + Spacing (12) = 152
+    private let itemStride: CGFloat = 152.0
+    
     // MARK: - Weak Proxy Helper to Prevent Retain Cycles
     
     private class WeakTarget: NSObject {
@@ -508,6 +514,9 @@ class CrateDetailsViewModel: ObservableObject {
         
         isSpinning = true
         
+        // Prepare hardware for lower latency
+        hapticGenerator.prepare()
+        
         withAnimation {
             state = .spinning
         }
@@ -566,13 +575,12 @@ class CrateDetailsViewModel: ObservableObject {
             reelOffset -= move
             
             // Infinite Scroll Reset
-            let cardWidth: CGFloat = 140
-            let spacing: CGFloat = 12
-            let cycleDistance = CGFloat(drops.count) * (cardWidth + spacing)
+            let cycleDistance = CGFloat(drops.count) * itemStride
             if cycleDistance > 0 && abs(reelOffset) > cycleDistance {
                 reelOffset += cycleDistance
+                // Reset haptic index to prevent discontinuity
+                lastHapticIndex = Int(abs(reelOffset) / itemStride)
             }
-            return
         }
         
         // MODE 2: Landing (Deterministic Interpolation)
@@ -585,6 +593,7 @@ class CrateDetailsViewModel: ObservableObject {
                 // WE HAVE ARRIVED
                 reelOffset = landingTargetOffset // Snap to exact pixel
                 finishSpin()
+                return // Exit early
             } else {
                 // Interpolate
                 // EaseOutCubic function: 1 - (1 - t)^3
@@ -593,6 +602,28 @@ class CrateDetailsViewModel: ObservableObject {
                 
                 let totalDistance = landingTargetOffset - landingStartOffset
                 reelOffset = landingStartOffset + (totalDistance * CGFloat(t))
+            }
+        }
+        
+        // --- NEW HAPTIC LOGIC ---
+        // Calculate which card is currently passing the "center"
+        // Since reelOffset is negative (moving left), we take absolute.
+        // We add screenWidth/2 to calculate based on the center line,
+        // but detecting the *change* in index relative to offset is sufficient and faster.
+        
+        let currentIndex = Int(abs(reelOffset) / itemStride)
+        
+        if currentIndex != lastHapticIndex {
+            lastHapticIndex = currentIndex
+            
+            // Trigger Haptic
+            // use .light for spinning (fast) and .medium for landing (slow/clunky)
+            if isLanding {
+                // Increase intensity slightly as it slows down for a tactile "tick" feel
+                hapticGenerator.impactOccurred(intensity: 0.7)
+            } else {
+                // Lighter touch when spinning fast to avoid buzzing
+                hapticGenerator.impactOccurred(intensity: 0.4)
             }
         }
     }
@@ -619,9 +650,9 @@ class CrateDetailsViewModel: ObservableObject {
         isLanding = true
         spinStartTime = CACurrentMediaTime() // Track exact start time of landing
         
-        // 2. Trigger Haptics
-        let generator = UIImpactFeedbackGenerator(style: .medium)
-        generator.impactOccurred()
+        // 2. Trigger Haptics - Strong impact when the stop button is pressed
+        let stopGenerator = UIImpactFeedbackGenerator(style: .heavy)
+        stopGenerator.impactOccurred()
         
         // 3. Define Measurements
         let cardWidth: CGFloat = 140
@@ -638,6 +669,10 @@ class CrateDetailsViewModel: ObservableObject {
         let currentVisualOffset = self.reelOffset.truncatingRemainder(dividingBy: cycleDistance)
         self.reelOffset = currentVisualOffset
         self.landingStartOffset = currentVisualOffset
+        
+        // CRITICAL: Reset the haptic index based on the new teleported offset
+        // This prevents a "missed" tick or a double tick when the coordinates jump
+        self.lastHapticIndex = Int(abs(self.reelOffset) / itemStride)
         
         // 5. Calculate Absolute Target
         // We want to land on the winner in "Cycle 2" or "Cycle 3" to allow for spin time.

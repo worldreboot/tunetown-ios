@@ -54,6 +54,12 @@ class HomeViewModel: ObservableObject {
         }
     }
     @Published var isHundredCoinsTooltipDismissed = false
+    @Published var isAppIconTooltipDismissed = false {
+        didSet {
+            // Persist app icon tooltip dismissal state
+            UserDefaults.standard.set(isAppIconTooltipDismissed, forKey: "isAppIconTooltipDismissed")
+        }
+    }
     
     // Modals
     @Published var selectedDrop: Drop? = nil
@@ -91,6 +97,8 @@ class HomeViewModel: ObservableObject {
         setupSearchDebounce()
         // Load persisted crates tooltip dismissal state
         isCratesTooltipDismissed = UserDefaults.standard.bool(forKey: "isCratesTooltipDismissed")
+        // Load persisted app icon tooltip dismissal state
+        isAppIconTooltipDismissed = UserDefaults.standard.bool(forKey: "isAppIconTooltipDismissed")
     }
     
     func setUserId(_ userId: String?) {

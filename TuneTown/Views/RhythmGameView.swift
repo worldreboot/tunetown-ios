@@ -23,6 +23,9 @@ struct RhythmGameView: View {
     @State private var previousBalance: Double = 0.0
     @State private var newBalance: Double = 0.0
     
+    // Tutorial popup
+    @State private var showTutorial = false
+    
     // Audio playback
     @State private var audioPlayer: AVPlayer?
     @State private var audioTimeObserver: Any?
@@ -301,6 +304,24 @@ struct RhythmGameView: View {
                 stopAudio()
             }
             .overlay(
+                // Tutorial popup
+                Group {
+                    if showTutorial {
+                        RhythmGameTutorialView(onDismiss: {
+                            showTutorial = false
+                            UserDefaults.standard.set(true, forKey: "rhythmGameTutorialDismissed")
+                            // Start countdown after tutorial is dismissed
+                            if chartData != nil {
+                                print("🎮 [RhythmGameView] Tutorial dismissed, starting countdown...")
+                                startCountdown()
+                            }
+                        })
+                        .transition(.scale.combined(with: .opacity))
+                        .zIndex(1001)
+                    }
+                }
+            )
+            .overlay(
                 // Coin reward popup
                 Group {
                     if showCoinReward {
@@ -358,6 +379,13 @@ struct RhythmGameView: View {
                 chartData = chart
                 setupChart(chart: chart)
                 isLoading = false
+                
+                // Show tutorial if not dismissed before (after chart loads)
+                let tutorialDismissed = UserDefaults.standard.bool(forKey: "rhythmGameTutorialDismissed")
+                if !tutorialDismissed {
+                    showTutorial = true
+                }
+                
                 print("🎮 [RhythmGameView] ✅ Chart setup complete, isLoading set to false, game should be running")
             }
         } catch {
@@ -448,9 +476,14 @@ struct RhythmGameView: View {
             await loadPreviewUrl(trackId: chart.trackId)
         }
         
-        // Start countdown instead of starting immediately
-        print("🎮 [RhythmGameView] Starting countdown...")
-        startCountdown()
+        // Start countdown only if tutorial is not showing
+        let tutorialDismissed = UserDefaults.standard.bool(forKey: "rhythmGameTutorialDismissed")
+        if tutorialDismissed {
+            print("🎮 [RhythmGameView] Starting countdown...")
+            startCountdown()
+        } else {
+            print("🎮 [RhythmGameView] Waiting for tutorial to be dismissed before starting countdown...")
+        }
     }
     
     private func setupAudio(url: URL) {

@@ -4,40 +4,8 @@ struct BoostIndicator: View {
     let multiplier: Double
     var onTap: (() -> Void)? = nil
     
-    @State private var shakeOffset: CGFloat = 0
-    @State private var animationTimer: Timer?
-    
     private var isActive: Bool {
         multiplier > 0.5
-    }
-    
-    // Calculate animation parameters based on multiplier
-    private var shakeIntensity: CGFloat {
-        // Higher multiplier = more intense shake
-        // 0.5x = 0, 2x = 2, 3x = 3, 6x = 5
-        if multiplier <= 0.5 {
-            return 0
-        } else if multiplier <= 2.0 {
-            return 2.0
-        } else if multiplier <= 3.0 {
-            return 3.0
-        } else {
-            return 5.0
-        }
-    }
-    
-    private var shakeDuration: Double {
-        // Higher multiplier = faster shake
-        // 0.5x = no animation, 2x = 0.8s, 3x = 0.6s, 6x = 0.4s
-        if multiplier <= 0.5 {
-            return 1.0
-        } else if multiplier <= 2.0 {
-            return 0.8
-        } else if multiplier <= 3.0 {
-            return 0.6
-        } else {
-            return 0.4
-        }
     }
     
     var body: some View {
@@ -57,8 +25,6 @@ struct BoostIndicator: View {
             }
             .padding(.vertical, 6)
             .padding(.horizontal, 12)
-            .offset(x: shakeOffset)
-            .animation(.easeInOut(duration: shakeDuration), value: shakeOffset)
             .background(
                 RoundedRectangle(cornerRadius: 12)
                     .fill(
@@ -100,43 +66,6 @@ struct BoostIndicator: View {
             )
         }
         .buttonStyle(PlainButtonStyle())
-        .onAppear {
-            startShakeAnimation()
-        }
-        .onDisappear {
-            stopShakeAnimation()
-        }
-        .onChange(of: multiplier) { _ in
-            stopShakeAnimation()
-            if isActive {
-                startShakeAnimation()
-            } else {
-                shakeOffset = 0
-            }
-        }
-    }
-    
-    private func startShakeAnimation() {
-        guard isActive && shakeIntensity > 0 else {
-            shakeOffset = 0
-            return
-        }
-        
-        // Start with positive offset
-        shakeOffset = shakeIntensity
-        
-        // Create timer to alternate the shake
-        animationTimer = Timer.scheduledTimer(withTimeInterval: shakeDuration, repeats: true) { _ in
-            withAnimation(.easeInOut(duration: shakeDuration)) {
-                shakeOffset = shakeOffset == shakeIntensity ? -shakeIntensity : shakeIntensity
-            }
-        }
-    }
-    
-    private func stopShakeAnimation() {
-        animationTimer?.invalidate()
-        animationTimer = nil
-        shakeOffset = 0
     }
 }
 

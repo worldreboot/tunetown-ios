@@ -31,6 +31,21 @@ struct HomeView: View {
                         // App Icons & Tooltips
                         VStack(spacing: 0) {
                             ZStack(alignment: .top) {
+                                // App Icon Tooltip (Above)
+                                if !viewModel.isAppIconTooltipDismissed {
+                                    TooltipView(
+                                        text: "Tap me to earn coins by playing songs",
+                                        color: Color(red: 1.0, green: 0.84, blue: 0.0),
+                                        isDismissed: $viewModel.isAppIconTooltipDismissed,
+                                        arrowDirection: .down,
+                                        fontSize: 11,
+                                        verticalPadding: 8,
+                                        horizontalPadding: 12,
+                                        cornerRadius: 8
+                                    )
+                                    .offset(y: hoverAnimationY - 60)
+                                }
+                                
                                 // App Icon
                                 Button(action: {
                                     print("🎮 [HomeView] Rhythm game button tapped, setting showRhythmGameSelection = true")
