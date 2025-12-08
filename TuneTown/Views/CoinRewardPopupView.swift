@@ -3,6 +3,45 @@ import SwiftUI
 // MARK: - Coin Reward Popup
 
 struct CoinRewardPopupView: View {
+    // Modern Minimalist color coding: White text with colored stroke based on magnitude
+    private func coinStrokeColor(for amount: Double) -> Color {
+        if amount >= 100000 {
+            // Vault tier (100,000+): Amethyst/Purple stroke
+            return Color(red: 0xD5/255.0, green: 0x00/255.0, blue: 0xF9/255.0) // #D500F9
+        } else if amount >= 10000 {
+            // Bank tier (10,000+): Emerald/Mint stroke
+            return Color(red: 0x00/255.0, green: 0xE6/255.0, blue: 0x76/255.0) // #00E676
+        } else if amount >= 1000 {
+            // Stack tier (1,000+): Gold/Yellow stroke
+            return Color(red: 0xFF/255.0, green: 0xC1/255.0, blue: 0x07/255.0) // #FFC107
+        } else {
+            // Pocket Change tier (0-999): Black outline/shadow
+            return Color.black
+        }
+    }
+    
+    // Helper function to create text with stroke effect
+    @ViewBuilder
+    private func strokedText(_ text: String, fontSize: CGFloat, amount: Double) -> some View {
+        let strokeWidth: CGFloat = max(1, fontSize * 0.08) // Proportional stroke width
+        ZStack {
+            // Stroke layer (multiple offsets to create outline)
+            ForEach([-1, 0, 1], id: \.self) { x in
+                ForEach([-1, 0, 1], id: \.self) { y in
+                    if x != 0 || y != 0 {
+                        Text(text)
+                            .font(.system(size: fontSize, weight: .bold))
+                            .foregroundColor(coinStrokeColor(for: amount))
+                            .offset(x: CGFloat(x) * strokeWidth, y: CGFloat(y) * strokeWidth)
+                    }
+                }
+            }
+            // White text on top
+            Text(text)
+                .font(.system(size: fontSize, weight: .bold))
+                .foregroundColor(.white)
+        }
+    }
     let coinsAwarded: Double
     let previousBalance: Double
     let newBalance: Double
@@ -38,7 +77,7 @@ struct CoinRewardPopupView: View {
                 } placeholder: {
                     Image(systemName: "dollarsign.circle.fill")
                         .resizable()
-                        .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                        .foregroundColor(coinStrokeColor(for: coinsAwarded))
                 }
                 .frame(width: 60, height: 60)
                 .scaleEffect(1.0 + animationProgress * 0.2)
@@ -59,13 +98,11 @@ struct CoinRewardPopupView: View {
                     } placeholder: {
                         Image(systemName: "dollarsign.circle.fill")
                             .resizable()
-                            .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                            .foregroundColor(coinStrokeColor(for: coinsAwarded))
                     }
                     .frame(width: 48, height: 48)
                     
-                    Text("+\(String(format: "%.2f", coinsAwarded))")
-                        .font(.system(size: 48, weight: .bold))
-                        .foregroundColor(Color(red: 0.5, green: 1.0, blue: 0.5))
+                    strokedText("+\(String(format: "%.2f", coinsAwarded))", fontSize: 48, amount: coinsAwarded)
                 }
                 
                 // Balance animation
@@ -75,9 +112,7 @@ struct CoinRewardPopupView: View {
                         .foregroundColor(.gray)
                     
                     HStack(spacing: 4) {
-                        Text("\(String(format: "%.2f", displayedBalance))")
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundColor(.white)
+                        strokedText("\(String(format: "%.2f", displayedBalance))", fontSize: 24, amount: displayedBalance)
                             .contentTransition(.numericText())
                         
                         AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
@@ -87,7 +122,7 @@ struct CoinRewardPopupView: View {
                         } placeholder: {
                             Image(systemName: "dollarsign.circle.fill")
                                 .resizable()
-                                .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+                                .foregroundColor(coinStrokeColor(for: displayedBalance))
                         }
                         .frame(width: 20, height: 20)
                     }

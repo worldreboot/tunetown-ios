@@ -272,13 +272,11 @@ struct NetWorthLeaderboardRow: View {
                 } placeholder: {
                     Image(systemName: "dollarsign.circle.fill")
                         .resizable()
-                        .foregroundColor(coinColor(for: entry.netWorth))
+                        .foregroundColor(coinStrokeColor(for: entry.netWorth))
                 }
                 .frame(width: 16, height: 16)
                 
-                Text(formatValue(entry.netWorth))
-                    .font(.monumentExtended(size: 18))
-                    .foregroundColor(coinColor(for: entry.netWorth))
+                strokedText(formatValue(entry.netWorth), fontSize: 18, amount: entry.netWorth)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .fixedSize(horizontal: true, vertical: false)
@@ -310,30 +308,43 @@ struct NetWorthLeaderboardRow: View {
         }
     }
     
-    // OSRS GP color coding based on net worth amount
-    private func coinColor(for amount: Double) -> Color {
-        switch amount {
-        case 0..<25:
-            // Bronze/Copper for very small amounts
-            return Color(red: 184/255, green: 115/255, blue: 51/255) // #B87333
-        case 25..<100:
-            // Silver
-            return Color(red: 192/255, green: 192/255, blue: 192/255) // #C0C0C0
-        case 100..<1000:
-            // Gold
-            return Color(red: 1.0, green: 0.84, blue: 0.0) // #FFD700
-        case 1000..<10000:
-            // Green
-            return Color(red: 0.0, green: 0.8, blue: 0.0) // #00CC00
-        case 10000..<100000:
-            // Cyan/Blue
-            return Color(red: 0.0, green: 0.8, blue: 1.0) // #00CCFF
-        case 100000..<1000000:
-            // Purple
-            return Color(red: 0.6, green: 0.0, blue: 0.8) // #9900CC
-        default:
-            // Red for 1M+
-            return Color(red: 1.0, green: 0.0, blue: 0.0) // #FF0000
+    // Modern Minimalist color coding: White text with colored stroke based on magnitude
+    private func coinStrokeColor(for amount: Double) -> Color {
+        if amount >= 100000 {
+            // Vault tier (100,000+): Amethyst/Purple stroke
+            return Color(red: 0xD5/255.0, green: 0x00/255.0, blue: 0xF9/255.0) // #D500F9
+        } else if amount >= 10000 {
+            // Bank tier (10,000+): Emerald/Mint stroke
+            return Color(red: 0x00/255.0, green: 0xE6/255.0, blue: 0x76/255.0) // #00E676
+        } else if amount >= 1000 {
+            // Stack tier (1,000+): Gold/Yellow stroke
+            return Color(red: 0xFF/255.0, green: 0xC1/255.0, blue: 0x07/255.0) // #FFC107
+        } else {
+            // Pocket Change tier (0-999): Black outline/shadow
+            return Color.black
+        }
+    }
+    
+    // Helper function to create text with stroke effect
+    @ViewBuilder
+    private func strokedText(_ text: String, fontSize: CGFloat, amount: Double) -> some View {
+        let strokeWidth: CGFloat = max(1, fontSize * 0.08) // Proportional stroke width
+        ZStack {
+            // Stroke layer (multiple offsets to create outline)
+            ForEach([-1, 0, 1], id: \.self) { x in
+                ForEach([-1, 0, 1], id: \.self) { y in
+                    if x != 0 || y != 0 {
+                        Text(text)
+                            .font(.monumentExtended(size: fontSize))
+                            .foregroundColor(coinStrokeColor(for: amount))
+                            .offset(x: CGFloat(x) * strokeWidth, y: CGFloat(y) * strokeWidth)
+                    }
+                }
+            }
+            // White text on top
+            Text(text)
+                .font(.monumentExtended(size: fontSize))
+                .foregroundColor(.white)
         }
     }
 }
