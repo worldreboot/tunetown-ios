@@ -705,9 +705,14 @@ struct ArtistDiscographyView: View {
             let artistIdentifierToUse = artistId ?? artistSpotifyId
             
             if let normalizedArtistId = artistIdentifierToUse {
-                let isNumericDeezerId = normalizedArtistId.allSatisfy { $0.isNumber }
+                // Check if it's a Deezer ID (either "deezer_12345" format or just numeric)
+                let isDeezerFormat = normalizedArtistId.hasPrefix("deezer_")
+                let numericPart = isDeezerFormat ? String(normalizedArtistId.dropFirst(7)) : normalizedArtistId
+                let isNumericDeezerId = numericPart.allSatisfy { $0.isNumber }
                 
                 if isNumericDeezerId {
+                    // Extract the numeric Deezer ID
+                    deezerArtistId = numericPart
                     deezerArtistId = normalizedArtistId
                     
                     // Try to get Spotify ID from mapping table
@@ -719,7 +724,7 @@ struct ArtistDiscographyView: View {
                         }
                     }
                     
-                    if let deezerIdInt = Int(normalizedArtistId) {
+                    if let deezerIdInt = Int(numericPart) {
                         let mappingRows: [MappingRow] = (try? await SupabaseManager.client
                             .from("deezer_spotify_artist_mapping")
                             .select("spotify_artist_id")

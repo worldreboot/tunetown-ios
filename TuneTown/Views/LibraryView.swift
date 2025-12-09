@@ -10,7 +10,8 @@ struct LibraryView: View {
     @State private var activeTab: LibraryTab = .all
     @State private var userCards: [UserCard] = []
     @State private var artists: [ArtistCollectionSummary] = []
-    @State private var artistLevels: [String: Int] = [:]
+    @State private var artistLevels: [String: Int] = [:] // Still used for level badge display
+    @State private var artistProgressRanks: [String: String] = [:] // progress_rank_key for border color
     @State private var isLoading = true
     @State private var isRefreshing = false
     @State private var searchQuery = ""
@@ -304,9 +305,16 @@ struct LibraryView: View {
                                 ArtistCardView(
                                     artist: artist,
                                     level: artistLevels[artist.artistId],
+                                    progressRankKey: artistProgressRanks[artist.artistId],
                                     cardWidth: cardWidth,
                                     onPress: {}
                                 )
+                                .onAppear {
+                                    // Debug logging
+                                    if artist.artistName?.lowercased().contains("yeule") == true {
+                                        print("[LibraryView] Yeule card appeared - artistId: \(artist.artistId), progressRankKey: \(artistProgressRanks[artist.artistId] ?? "nil")")
+                                    }
+                                }
                             }
                             .buttonStyle(PlainButtonStyle())
                             .padding(wrapperMargin)
@@ -447,37 +455,196 @@ struct LibraryView: View {
             
             let sortedArtists = response.sorted { $0.collectedTrackCount > $1.collectedTrackCount }
             
-            // Fetch artist levels
+            // Fetch artist progress data (both XP for level badge and progress_rank_key for border)
             let artistIds = sortedArtists.compactMap { $0.artistId }.filter { !$0.isEmpty }
             var levels: [String: Int] = [:]
+            var progressRanks: [String: String] = [:]
             
             if !artistIds.isEmpty {
-                struct XPResponse: Codable {
+                struct ProgressResponse: Codable {
                     let artistSpotifyId: String
                     let artistXp: Int64
+                    let progressRankKey: String?
                     
                     enum CodingKeys: String, CodingKey {
                         case artistSpotifyId = "artist_spotify_id"
                         case artistXp = "artist_xp"
+                        case progressRankKey = "progress_rank_key"
                     }
                 }
                 
-                let xpData: [XPResponse] = try await SupabaseManager.client
-                    .from("user_artist_progress")
-                    .select("artist_spotify_id, artist_xp")
-                    .eq("user_id", value: user.id)
-                    .in("artist_spotify_id", values: artistIds)
-                    .execute()
-                    .value
+                // Build a set of all possible IDs to query (original IDs + resolved Spotify IDs)
+                var idsToQuery: Set<String> = Set(artistIds)
                 
-                xpData.forEach { xp in
-                    levels[xp.artistSpotifyId] = getLevelFromXP(Int(xp.artistXp))
+                // Resolve Deezer IDs to Spotify IDs
+                let deezerIds = artistIds.filter { $0.hasPrefix("deezer_") || ($0.allSatisfy { $0.isNumber }) }
+                if !deezerIds.isEmpty {
+                    struct MappingResponse: Codable {
+                        let deezerArtistId: Int64
+                        let spotifyArtistId: String
+                        
+                        enum CodingKeys: String, CodingKey {
+                            case deezerArtistId = "deezer_artist_id"
+                            case spotifyArtistId = "spotify_artist_id"
+                        }
+                    }
+                    
+                    // Extract numeric Deezer IDs
+                    let numericDeezerIds = deezerIds.compactMap { id -> Int64? in
+                        if id.hasPrefix("deezer_") {
+                            return Int64(String(id.dropFirst(7)))
+                        } else if id.allSatisfy({ $0.isNumber }), let numId = Int64(id) {
+                            return numId
+                        }
+                        return nil
+                    }
+                    
+                    if !numericDeezerIds.isEmpty {
+                        // Convert Int64 to Int for PostgrestFilterValue compatibility
+                        let numericDeezerIdsAsInt = numericDeezerIds.compactMap { Int(exactly: $0) }
+                        if !numericDeezerIdsAsInt.isEmpty {
+                            let mappings: [MappingResponse] = try await SupabaseManager.client
+                                .from("deezer_spotify_artist_mapping")
+                                .select("deezer_artist_id, spotify_artist_id")
+                                .in("deezer_artist_id", values: numericDeezerIdsAsInt)
+                                .execute()
+                                .value
+                            
+                            // Add resolved Spotify IDs to the query set
+                            mappings.forEach { mapping in
+                                idsToQuery.insert(mapping.spotifyArtistId)
+                            }
+                            
+                            // Create bidirectional maps: original ID <-> resolved ID
+                            var idMapping: [String: String] = [:] // original -> resolved
+                            var reverseIdMapping: [String: String] = [:] // resolved -> original
+                            deezerIds.forEach { deezerId in
+                                let numericId: Int64? = {
+                                    if deezerId.hasPrefix("deezer_") {
+                                        return Int64(String(deezerId.dropFirst(7)))
+                                    } else if let numId = Int64(deezerId) {
+                                        return numId
+                                    }
+                                    return nil
+                                }()
+                                
+                                if let numId = numericId, let mapping = mappings.first(where: { $0.deezerArtistId == numId }) {
+                                    idMapping[deezerId] = mapping.spotifyArtistId
+                                    reverseIdMapping[mapping.spotifyArtistId] = deezerId
+                                }
+                            }
+                            
+                            // Query progress with all IDs (original + resolved)
+                            let progressData: [ProgressResponse] = try await SupabaseManager.client
+                                .from("user_artist_progress")
+                                .select("artist_spotify_id, artist_xp, progress_rank_key")
+                                .eq("user_id", value: user.id)
+                                .in("artist_spotify_id", values: Array(idsToQuery))
+                                .execute()
+                                .value
+                            
+                            // Map results back to original artist IDs
+                            progressData.forEach { data in
+                                // Find which original artist ID(s) this progress entry corresponds to
+                                var matchingArtistIds: Set<String> = []
+                                
+                                // Direct match: progress stored with original ID (most common case)
+                                if artistIds.contains(data.artistSpotifyId) {
+                                    matchingArtistIds.insert(data.artistSpotifyId)
+                                }
+                                
+                                // Reverse lookup: progress stored with resolved Spotify ID, find original
+                                if let originalId = reverseIdMapping[data.artistSpotifyId], artistIds.contains(originalId) {
+                                    matchingArtistIds.insert(originalId)
+                                }
+                                
+                                // Forward lookup: progress stored with Deezer ID, we have resolved Spotify ID
+                                // (this handles edge cases where progress ID format differs)
+                                for originalId in artistIds {
+                                    if let resolvedId = idMapping[originalId], resolvedId == data.artistSpotifyId {
+                                        matchingArtistIds.insert(originalId)
+                                    }
+                                }
+                                
+                                // Store progress for all matching original IDs
+                                matchingArtistIds.forEach { originalId in
+                                    levels[originalId] = getLevelFromXP(Int(data.artistXp))
+                                    if let rankKey = data.progressRankKey {
+                                        progressRanks[originalId] = rankKey
+                                        print("[LibraryView] Mapped progress rank '\(rankKey)' to artist ID '\(originalId)'")
+                                    }
+                                }
+                            }
+                            
+                            // Debug: Print what we found vs what we expected
+                            print("[LibraryView] Found \(progressData.count) progress entries for \(idsToQuery.count) queried IDs")
+                            print("[LibraryView] Progress ranks mapped: \(progressRanks)")
+                            print("[LibraryView] Artist IDs from collection: \(artistIds.prefix(5))")
+                        } else {
+                            // Could not convert Int64 to Int, query with original IDs only
+                            let progressData: [ProgressResponse] = try await SupabaseManager.client
+                                .from("user_artist_progress")
+                                .select("artist_spotify_id, artist_xp, progress_rank_key")
+                                .eq("user_id", value: user.id)
+                                .in("artist_spotify_id", values: artistIds)
+                                .execute()
+                                .value
+                            
+                            progressData.forEach { data in
+                                // Match by direct ID
+                                if artistIds.contains(data.artistSpotifyId) {
+                                    levels[data.artistSpotifyId] = getLevelFromXP(Int(data.artistXp))
+                                    if let rankKey = data.progressRankKey {
+                                        progressRanks[data.artistSpotifyId] = rankKey
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        // No Deezer IDs to resolve, query directly
+                        let progressData: [ProgressResponse] = try await SupabaseManager.client
+                            .from("user_artist_progress")
+                            .select("artist_spotify_id, artist_xp, progress_rank_key")
+                            .eq("user_id", value: user.id)
+                            .in("artist_spotify_id", values: artistIds)
+                            .execute()
+                            .value
+                        
+                        progressData.forEach { data in
+                            if artistIds.contains(data.artistSpotifyId) {
+                                levels[data.artistSpotifyId] = getLevelFromXP(Int(data.artistXp))
+                                if let rankKey = data.progressRankKey {
+                                    progressRanks[data.artistSpotifyId] = rankKey
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // No Deezer IDs, query directly
+                    let progressData: [ProgressResponse] = try await SupabaseManager.client
+                        .from("user_artist_progress")
+                        .select("artist_spotify_id, artist_xp, progress_rank_key")
+                        .eq("user_id", value: user.id)
+                        .in("artist_spotify_id", values: artistIds)
+                        .execute()
+                        .value
+                    
+                    progressData.forEach { data in
+                        levels[data.artistSpotifyId] = getLevelFromXP(Int(data.artistXp))
+                        if let rankKey = data.progressRankKey {
+                            progressRanks[data.artistSpotifyId] = rankKey
+                        }
+                    }
                 }
             }
             
             await MainActor.run {
+                print("[LibraryView] Updating state with \(progressRanks.count) progress ranks")
+                print("[LibraryView] Progress ranks dictionary: \(progressRanks)")
                 self.artists = sortedArtists
                 self.artistLevels = levels
+                self.artistProgressRanks = progressRanks
+                print("[LibraryView] State updated. artistProgressRanks now has \(self.artistProgressRanks.count) entries")
             }
         } catch {
             print("Error fetching artists: \(error)")
@@ -581,27 +748,42 @@ private struct UserCardResponse: Codable {
 struct ArtistCardView: View {
     let artist: ArtistCollectionSummary
     let level: Int?
+    let progressRankKey: String? // Use progress rank for border color (matching leaderboard)
     let cardWidth: CGFloat
     let onPress: () -> Void
     
-    // Get border color based on level (matching badge rarity tiers)
+    // Get border color based on progress rank (matching ArtistLeaderboardsView)
     private var borderColor: Color {
-        guard let level = level else {
+        guard let rankKey = progressRankKey else {
+            print("[ArtistCardView] No progressRankKey for artist '\(artist.artistName ?? "unknown")' (ID: \(artist.artistId))")
             return Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2)
         }
         
+        print("[ArtistCardView] Processing rank '\(rankKey)' for artist '\(artist.artistName ?? "unknown")' (ID: \(artist.artistId))")
+        
+        // Map rarity tier to border style (matching ArtistLeaderboardsView.getRarityBorderColor)
+        // common → bronze (craft3), uncommon → silver (craft2), rare → gold (craft1), epic → epic
+        let normalizedKey = rankKey.lowercased()
         let badgeStyle: PremiumBadgeVisual
-        if level >= 10 {
-            badgeStyle = PremiumBadgeStyles.epic // Epic style for high levels
-        } else if level >= 7 {
+        
+        switch normalizedKey {
+        case "epic", "legendary":
+            badgeStyle = PremiumBadgeStyles.epic
+        case "rare":
             badgeStyle = PremiumBadgeStyles.craft1 // Gold
-        } else if level >= 4 {
+            print("[ArtistCardView] Mapped 'rare' to craft1 (gold) - border color: \(badgeStyle.borderColor)")
+        case "uncommon":
             badgeStyle = PremiumBadgeStyles.craft2 // Silver
-        } else {
+        case "common":
             badgeStyle = PremiumBadgeStyles.craft3 // Bronze
+        default:
+            badgeStyle = PremiumBadgeStyles.craft3 // Default to bronze
+            print("[ArtistCardView] Unknown rank '\(rankKey)' defaulting to bronze")
         }
         
-        return Color(hex: badgeStyle.borderColor) ?? Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2)
+        let borderColor = Color(hex: badgeStyle.borderColor) ?? Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2)
+        print("[ArtistCardView] Final border color for '\(artist.artistName ?? "unknown")': \(badgeStyle.borderColor)")
+        return borderColor
     }
     
     var body: some View {
@@ -646,7 +828,7 @@ struct ArtistCardView: View {
                                 Spacer()
                                 HStack {
                                     Spacer()
-                                    ArtistLevelBadge(level: level, fontSize: 14)
+                                    ArtistLevelBadge(level: level ?? 1, fontSize: 14, progressRankKey: progressRankKey)
                                     Spacer()
                                 }
                             }

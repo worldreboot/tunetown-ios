@@ -3,17 +3,41 @@ import SwiftUI
 struct ArtistLevelBadge: View {
     let level: Int
     let fontSize: CGFloat
+    let progressRankKey: String? // Optional progress rank key (rare/uncommon/common/epic)
+    
+    init(level: Int, fontSize: CGFloat, progressRankKey: String? = nil) {
+        self.level = level
+        self.fontSize = fontSize
+        self.progressRankKey = progressRankKey
+    }
     
     @State private var glowProgress: Double = 0
     @State private var shimmerOffset: CGFloat = -100
     @State private var pillWidth: CGFloat = 0
     
-    // Map level to badge style
-    // High levels (10+) = epic (white)
-    // Medium-high (7-9) = gold
-    // Medium (4-6) = silver
-    // Low (1-3) = bronze
+    // Map progress rank key or level to badge style
+    // If progressRankKey is provided, use it (rare=gold, uncommon=silver, common=bronze, epic=epic)
+    // Otherwise fall back to level-based mapping (10+=epic, 7-9=gold, 4-6=silver, 1-3=bronze)
     private var badgeStyle: PremiumBadgeVisual {
+        if let rankKey = progressRankKey {
+            // Use progress rank key (collection completion based)
+            let normalizedKey = rankKey.lowercased()
+            switch normalizedKey {
+            case "epic", "legendary":
+                return PremiumBadgeStyles.epic
+            case "rare":
+                return PremiumBadgeStyles.craft1 // Gold
+            case "uncommon":
+                return PremiumBadgeStyles.craft2 // Silver
+            case "common":
+                return PremiumBadgeStyles.craft3 // Bronze
+            default:
+                // Fall through to level-based mapping
+                break
+            }
+        }
+        
+        // Fall back to level-based mapping (XP based)
         if level >= 10 {
             return PremiumBadgeStyles.epic // Epic style for high levels
         } else if level >= 7 {
@@ -26,7 +50,25 @@ struct ArtistLevelBadge: View {
     }
     
     private var displayText: String {
-        // Map level to rarity tier name
+        if let rankKey = progressRankKey {
+            // Use progress rank key (collection completion based)
+            let normalizedKey = rankKey.lowercased()
+            switch normalizedKey {
+            case "epic", "legendary":
+                return "Epic"
+            case "rare":
+                return "Gold"
+            case "uncommon":
+                return "Silver"
+            case "common":
+                return "Bronze"
+            default:
+                // Fall through to level-based mapping
+                break
+            }
+        }
+        
+        // Fall back to level-based mapping (XP based)
         if level >= 10 {
             return "Epic"
         } else if level >= 7 {
@@ -39,13 +81,23 @@ struct ArtistLevelBadge: View {
     }
     
     private var shouldShowSheen: Bool {
-        // Show sheen for silver (level 4-6) and gold (level 7-9) tiers
-        level >= 4 && level <= 9
+        // Show sheen for silver and gold tiers
+        if let rankKey = progressRankKey {
+            let normalizedKey = rankKey.lowercased()
+            return normalizedKey == "rare" || normalizedKey == "uncommon"
+        }
+        // Fall back to level-based: silver (level 4-6) and gold (level 7-9)
+        return level >= 4 && level <= 9
     }
     
     private var shouldShowGlow: Bool {
         // Show glow for silver, gold, and epic tiers only (not bronze)
-        level >= 4
+        if let rankKey = progressRankKey {
+            let normalizedKey = rankKey.lowercased()
+            return normalizedKey == "rare" || normalizedKey == "uncommon" || normalizedKey == "epic" || normalizedKey == "legendary"
+        }
+        // Fall back to level-based
+        return level >= 4
     }
     
     // Pill shape dimensions - dynamically sized based on text
