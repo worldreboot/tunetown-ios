@@ -10,6 +10,21 @@ struct RhythmGameSelectionView: View {
     @State private var showLeaderboard = false
     @State private var showGame = false
     @State private var chartData: RhythmGameService.BeatChartResponse?
+    @State private var searchQuery = ""
+    
+    // Filtered drops based on search query
+    private var filteredDrops: [OpenedDrop] {
+        guard !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return drops
+        }
+        
+        let query = searchQuery.lowercased()
+        return drops.filter { drop in
+            drop.trackName.lowercased().contains(query) ||
+            drop.artistName.lowercased().contains(query) ||
+            (drop.albumName?.lowercased().contains(query) ?? false)
+        }
+    }
     
     var body: some View {
         ZStack {
@@ -54,32 +69,79 @@ struct RhythmGameSelectionView: View {
                         .padding(.horizontal)
                 }
             } else {
-                GeometryReader { geometry in
-                    let cardWidth = (geometry.size.width - 48) / 2 // 2 columns with padding
-                    let cardHeight = cardWidth * 1.6 // Maintain aspect ratio
-                    
-                    ScrollView {
-                        LazyVGrid(columns: [
-                            GridItem(.flexible(), spacing: 16),
-                            GridItem(.flexible(), spacing: 16)
-                        ], spacing: 16) {
-                            ForEach(drops) { drop in
-                                CardView(
-                                    card: convertDropToCard(drop),
-                                    cardWidth: cardWidth,
-                                    cardHeight: cardHeight,
-                                    onPress: {
-                                        print("🎮 [RhythmGameSelectionView] Drop tapped: \(drop.trackName) (ID: \(drop.id))")
-                                        selectedDrop = drop
-                                        Task {
-                                            await loadChartForDrop(drop)
-                                        }
-                                    },
-                                    isInteractive: true
-                                )
+                VStack(spacing: 0) {
+                    // Search Bar
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundColor(.gray)
+                        TextField(
+                            "Search songs or artists...",
+                            text: $searchQuery
+                        )
+                        .foregroundColor(.white)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                        
+                        if !searchQuery.isEmpty {
+                            Button(action: {
+                                searchQuery = ""
+                            }) {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.gray)
                             }
                         }
-                        .padding(16)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Color.white.opacity(0.1))
+                    .cornerRadius(12)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
+                    
+                    // Grid of drops
+                    GeometryReader { geometry in
+                        let cardWidth = (geometry.size.width - 48) / 2 // 2 columns with padding
+                        let cardHeight = cardWidth * 1.6 // Maintain aspect ratio
+                        
+                        if filteredDrops.isEmpty {
+                            VStack(spacing: 20) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 60))
+                                    .foregroundColor(.gray)
+                                Text("No matches found")
+                                    .font(.headline)
+                                    .foregroundColor(.white)
+                                Text("Try a different search term")
+                                    .font(.caption)
+                                    .foregroundColor(.gray)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            ScrollView {
+                                LazyVGrid(columns: [
+                                    GridItem(.flexible(), spacing: 16),
+                                    GridItem(.flexible(), spacing: 16)
+                                ], spacing: 16) {
+                                    ForEach(filteredDrops) { drop in
+                                        CardView(
+                                            card: convertDropToCard(drop),
+                                            cardWidth: cardWidth,
+                                            cardHeight: cardHeight,
+                                            onPress: {
+                                                print("🎮 [RhythmGameSelectionView] Drop tapped: \(drop.trackName) (ID: \(drop.id))")
+                                                selectedDrop = drop
+                                                Task {
+                                                    await loadChartForDrop(drop)
+                                                }
+                                            },
+                                            isInteractive: true
+                                        )
+                                    }
+                                }
+                                .padding(16)
+                            }
+                        }
                     }
                 }
             }

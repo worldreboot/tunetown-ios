@@ -95,7 +95,28 @@ class RhythmGameService {
         
         print("🎵 [RhythmGameService] Using trackId: \(trackId)")
         
-        // Query track_rhythm_data directly
+        // First, get the ISRC for this track
+        struct TrackISRC: Codable {
+            let isrc: String?
+            
+            enum CodingKeys: String, CodingKey {
+                case isrc
+            }
+        }
+        
+        print("🎵 [RhythmGameService] Fetching ISRC from spotify_artist_tracks for trackId: \(trackId)")
+        let trackISRC: TrackISRC? = try? await SupabaseManager.client
+            .from("spotify_artist_tracks")
+            .select("isrc")
+            .eq("track_id", value: trackId)
+            .single()
+            .execute()
+            .value
+        
+        let isrc = trackISRC?.isrc
+        print("🎵 [RhythmGameService] Track ISRC: \(isrc ?? "nil")")
+        
+        // Query track_rhythm_data directly by track_id first
         struct RhythmDataResponse: Codable {
             let trackId: String
             let beatTimes: [Double]
@@ -120,14 +141,59 @@ class RhythmGameService {
             }
         }
         
+        // Try to find rhythm data by track_id first
         print("🎵 [RhythmGameService] Querying track_rhythm_data for trackId: \(trackId)")
-        let rhythmData: RhythmDataResponse = try await SupabaseManager.client
+        var rhythmData: RhythmDataResponse? = try? await SupabaseManager.client
             .from("track_rhythm_data")
             .select("track_id, beat_times, tempo, beat_version, source, beat_count, notes, last_fetched_at, processing_status")
             .eq("track_id", value: trackId)
             .single()
             .execute()
             .value
+        
+        // If not found and we have an ISRC, try to find rhythm data by ISRC
+        if rhythmData == nil, let isrc = isrc, !isrc.isEmpty {
+            print("⚠️ [RhythmGameService] No rhythm data found for trackId \(trackId), trying to find by ISRC: \(isrc)")
+            
+            // Get all tracks with this ISRC, then check each for rhythm data
+            struct TrackRow: Codable {
+                let trackId: String
+                
+                enum CodingKeys: String, CodingKey {
+                    case trackId = "track_id"
+                }
+            }
+            
+            if let tracksWithIsrc: [TrackRow] = try? await SupabaseManager.client
+                .from("spotify_artist_tracks")
+                .select("track_id")
+                .eq("isrc", value: isrc)
+                .execute()
+                .value {
+                
+                print("🎵 [RhythmGameService] Found \(tracksWithIsrc.count) track(s) with ISRC \(isrc), checking for rhythm data...")
+                
+                // Try each track_id until we find one with rhythm data
+                for trackRow in tracksWithIsrc {
+                    if let foundRhythmData: RhythmDataResponse = try? await SupabaseManager.client
+                        .from("track_rhythm_data")
+                        .select("track_id, beat_times, tempo, beat_version, source, beat_count, notes, last_fetched_at, processing_status")
+                        .eq("track_id", value: trackRow.trackId)
+                        .single()
+                        .execute()
+                        .value {
+                        print("✅ [RhythmGameService] Found rhythm data by ISRC! track_id: \(foundRhythmData.trackId)")
+                        rhythmData = foundRhythmData
+                        break
+                    }
+                }
+            }
+        }
+        
+        guard let rhythmData = rhythmData else {
+            print("❌ [RhythmGameService] No rhythm data found for trackId: \(trackId)\(isrc != nil ? " (ISRC: \(isrc!))" : "")")
+            throw NSError(domain: "RhythmGameService", code: -3, userInfo: [NSLocalizedDescriptionKey: "No rhythm data available for this track. The beat chart may still be generating."])
+        }
         
         print("🎵 [RhythmGameService] Rhythm data found - beatCount: \(rhythmData.beatCount ?? 0), notesCount: \(rhythmData.notes?.count ?? 0), processingStatus: \(rhythmData.processingStatus ?? "nil")")
         
@@ -137,15 +203,15 @@ class RhythmGameService {
             throw NSError(domain: "RhythmGameService", code: -2, userInfo: [NSLocalizedDescriptionKey: "Beat chart is still being generated. Please try again in a moment."])
         }
         
-        // Get track metadata from deezer_artist_tracks
-        struct TrackMetadata: Codable {
+        // Get track metadata from spotify_artist_tracks (use original trackId from drop)
+        struct TrackMetadataRaw: Codable {
             let title: String?
             let albumTitle: String?
             let previewUrl: String?
             let coverUrl: String?
             let backgroundColor: String?
             let borderColor: String?
-            let duration: Double?
+            let durationMs: Double?
             
             enum CodingKeys: String, CodingKey {
                 case title
@@ -154,20 +220,43 @@ class RhythmGameService {
                 case coverUrl = "cover_url"
                 case backgroundColor = "background_color"
                 case borderColor = "border_color"
-                case duration
+                case durationMs = "duration_ms"
             }
         }
         
-        print("🎵 [RhythmGameService] Querying deezer_artist_tracks for trackId: \(trackId)")
-        let trackMetadata: TrackMetadata? = try? await SupabaseManager.client
-            .from("deezer_artist_tracks")
-            .select("title, album_title, preview_url, cover_url, background_color, border_color, duration")
+        struct TrackMetadata: Codable {
+            let title: String?
+            let albumTitle: String?
+            let previewUrl: String?
+            let coverUrl: String?
+            let backgroundColor: String?
+            let borderColor: String?
+            let duration: Double?
+        }
+        
+        print("🎵 [RhythmGameService] Querying spotify_artist_tracks for trackId: \(trackId)")
+        let trackMetadataRaw: TrackMetadataRaw? = try? await SupabaseManager.client
+            .from("spotify_artist_tracks")
+            .select("title, album_title, preview_url, cover_url, background_color, border_color, duration_ms")
             .eq("track_id", value: trackId)
             .single()
             .execute()
             .value
         
-        print("🎵 [RhythmGameService] Track metadata - title: \(trackMetadata?.title ?? "nil"), duration: \(trackMetadata?.duration ?? 0)")
+        // Convert duration_ms (milliseconds) to duration (seconds) for compatibility
+        let trackMetadata = trackMetadataRaw.map { raw in
+            TrackMetadata(
+                title: raw.title,
+                albumTitle: raw.albumTitle,
+                previewUrl: raw.previewUrl,
+                coverUrl: raw.coverUrl,
+                backgroundColor: raw.backgroundColor,
+                borderColor: raw.borderColor,
+                duration: raw.durationMs.map { $0 / 1000.0 } // Convert ms to seconds
+            )
+        }
+        
+        print("🎵 [RhythmGameService] Track metadata - title: \(trackMetadata?.title ?? "nil"), duration: \(trackMetadata?.duration ?? 0)s")
         
         // Build the response
         print("🎵 [RhythmGameService] Building BeatChartResponse...")
