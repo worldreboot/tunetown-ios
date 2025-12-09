@@ -182,6 +182,22 @@ struct ContentView: View {
                     print("🔍 [ContentView] Checking username status...")
                     await checkUsernameStatus()
                     
+                    // Register device for App Attestation if no key exists (fixes bug where new users don't register on first sign-in)
+                    // This ensures attestation registration happens immediately after sign-in, not just on app restart
+                    if UserDefaults.standard.string(forKey: "TuneTown_Attestation_KeyID") == nil {
+                        Task {
+                            do {
+                                try await AttestationService.shared.registerDevice(userId: userId)
+                                print("✅ [ContentView] Device registered for App Attestation after sign-in")
+                            } catch {
+                                // Log but don't block - registration can fail on simulators
+                                print("⚠️ [ContentView] Device registration failed after sign-in (OK on simulator): \(error)")
+                            }
+                        }
+                    } else {
+                        print("🔐 [ContentView] Device key exists - skipping registration after sign-in (happy path)")
+                    }
+                    
                     await MainActor.run {
                         print("📝 [ContentView] needsUsername after check: \(needsUsername)")
                     }
