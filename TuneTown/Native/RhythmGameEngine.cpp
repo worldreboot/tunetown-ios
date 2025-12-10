@@ -327,6 +327,7 @@ void RhythmGameEngine::drawLanes() {
     const float top = 1.0f;
     // Extend lanes down to include hit circles with padding
     const float bottom = hitCircleCenterY_ - circleRadius_ - 0.1f;
+    const float borderWidth = 0.01f; // Border for lane dividers - more visible
 
     for (int i = 0; i < kLaneCount; ++i) {
         const auto bounds = laneBounds_[i];
@@ -337,13 +338,25 @@ void RhythmGameEngine::drawLanes() {
         }
         if (laneVisuals_[i].hitTimer > 0.0f) {
             const float t = laneVisuals_[i].hitTimer / kHighlightDuration;
+            // Use hit circle highlight color when tapped
             color = mixColor(color, laneHighlightColor_, t);
         }
         if (laneTouchCounts_[i] > 0) {
             const float holdIntensity = std::min(1.0f, 0.4f + 0.2f * laneTouchCounts_[i]);
             color = mixColor(color, laneHoldColor_, holdIntensity);
         }
+        // Draw the lane background
         addSolidQuad(tempVertices_, bounds.first, top, bounds.second, bottom, color);
+        
+        // Draw left border (except for first lane)
+        if (i > 0) {
+            addSolidQuad(tempVertices_, bounds.first - borderWidth, top, bounds.first, bottom, laneBorderColor_);
+        }
+        
+        // Draw right border (except for last lane)
+        if (i < kLaneCount - 1) {
+            addSolidQuad(tempVertices_, bounds.second, top, bounds.second + borderWidth, bottom, laneBorderColor_);
+        }
     }
     
     // Note: drawVertices is called once per frame in render() for all tempVertices_
@@ -393,9 +406,12 @@ void RhythmGameEngine::drawNotes() {
         const auto& note = chart_.notes[i];
         const auto& state = noteStates_[i];
 
-        // Skip notes that are hit - they disappear immediately when tapped
-        if (state.hit) {
-            continue;
+        // Culling: Skip if hit fade-out animation is done
+        if (state.hit && state.fadeStartSeconds > 0.0) {
+            const float elapsed = static_cast<float>(currentAudioTimeSeconds_ - state.fadeStartSeconds);
+            if (elapsed > kNoteFadeDuration) {
+                continue;
+            }
         }
 
         // Culling: Skip if missed animation is done
@@ -431,7 +447,18 @@ void RhythmGameEngine::drawNotes() {
             fillColor = {1.0f, 0.8f, 0.4f, 1.0f}; // Orange for holds
         }
 
-        // Handle missed notes fade-out (hit notes disappear immediately, so no fade needed)
+        // Handle hit notes fade-out
+        if (state.hit && state.fadeStartSeconds > 0.0) {
+            const float elapsed = static_cast<float>(currentAudioTimeSeconds_ - state.fadeStartSeconds);
+            if (elapsed <= kNoteFadeDuration) {
+                const float t = 1.0f - (elapsed / kNoteFadeDuration);
+                alpha = std::max(0.0f, t);
+                // Fade to white/highlight color for successful hits
+                fillColor = mixColor(fillColor, laneHighlightColor_, 0.5f * (1.0f - t));
+            }
+        }
+
+        // Handle missed notes fade-out
         if (state.missed) {
             const float elapsed = static_cast<float>(currentAudioTimeSeconds_ - state.missTimeSeconds);
             if (elapsed > kNoteFadeDuration) {
@@ -463,8 +490,8 @@ void RhythmGameEngine::drawNotes() {
         addCircle(tempVertices_, centerX, centerY, outlineRadius, outlineColor);
         addCircle(tempVertices_, centerX, centerY, circleRadius_, fillColor);
 
-        // Draw Arrow for Swipe Notes
-        if (note.type == NoteType::Swipe && !state.hit) {
+        // Draw Arrow for Swipe Notes (fade out with the note)
+        if (note.type == NoteType::Swipe) {
             addArrow(tempVertices_, centerX, centerY, circleRadius_ * 0.7f, note.swipeDirection, outlineColor);
         }
     }
@@ -472,23 +499,65 @@ void RhythmGameEngine::drawNotes() {
 }
 
 void RhythmGameEngine::drawHitCircles() {
-    tempVertices_.clear();
+    // Note: tempVertices_ is cleared once per frame in render(), not here
     for (int i = 0; i < kLaneCount; ++i) {
         const float centerX = laneCenters_[i];
-        Color base = hitCircleBase_;
+        
+        Color baseColor = hitCircleBase_;
+        Color outlineColor = noteOutlineColor_;
+        
+        // Default scale for the stationary anchor
+        float baseScale = 1.0f;
+
+        // --- HANDLE HIT ANIMATION ---
         if (laneVisuals_[i].hitTimer > 0.0f) {
+            // t goes from 1.0 (just tapped) down to 0.0 (finished)
             const float t = laneVisuals_[i].hitTimer / kHighlightDuration;
-            base = mixColor(base, hitCircleHighlight_, t);
-        } else if (laneVisuals_[i].missTimer > 0.0f) {
+            const float progress = 1.0f - t; // 0.0 -> 1.0
+
+            // 1. THE RIPPLE (The "Fade Out" Effect)
+            // Expand from 1.0x to 1.6x size
+            const float rippleScale = 1.0f + (0.6f * progress);
+            
+            // Fade Alpha from 0.8 to 0.0
+            Color rippleColor = hitCircleHighlight_;
+            rippleColor.a = 0.8f * t;
+
+            // Draw the ripple (on top for punchier effect)
+            addCircle(tempVertices_, centerX, hitCircleCenterY_, 
+                      circleRadius_ * rippleScale, rippleColor);
+
+            // 2. THE BASE CIRCLE REACTION
+            // Flash the base color towards white/highlight
+            baseColor = mixColor(baseColor, hitCircleHighlight_, t * 0.5f);
+            
+            // Slight recoil: Shrink to 90% size immediately, then grow back to 100%
+            baseScale = 0.9f + (0.1f * progress);
+        } 
+        // --- HANDLE MISS ANIMATION ---
+        else if (laneVisuals_[i].missTimer > 0.0f) {
             const float t = laneVisuals_[i].missTimer / kMissFlashDuration;
-            base = mixColor(base, laneMissColor_, t);
+            baseColor = mixColor(baseColor, laneMissColor_, t);
+            // Shake effect or slight offset could go here if desired
         }
+        
+        // --- HANDLE HOLD PRESSURE ---
         if (laneTouchCounts_[i] > 0) {
             const float holdIntensity = std::min(1.0f, 0.6f + 0.2f * laneTouchCounts_[i]);
-            base = mixColor(base, laneHoldColor_, holdIntensity);
+            baseColor = mixColor(baseColor, laneHoldColor_, holdIntensity);
+            // While holding, keep it slightly compressed
+            if (laneVisuals_[i].hitTimer <= 0.0f) {
+                baseScale = 0.95f;
+            }
         }
-        addCircle(tempVertices_, centerX, hitCircleCenterY_, circleRadius_ * 1.15f, noteOutlineColor_);
-        addCircle(tempVertices_, centerX, hitCircleCenterY_, circleRadius_, base);
+
+        // Draw the Stationary Anchor Circle
+        // We scale the radius by baseScale to give it that "tactile" feel
+        addCircle(tempVertices_, centerX, hitCircleCenterY_, 
+                  circleRadius_ * 1.15f * baseScale, outlineColor);
+                  
+        addCircle(tempVertices_, centerX, hitCircleCenterY_, 
+                  circleRadius_ * baseScale, baseColor);
     }
     // Note: drawVertices is called once per frame in render() for all tempVertices_
 }

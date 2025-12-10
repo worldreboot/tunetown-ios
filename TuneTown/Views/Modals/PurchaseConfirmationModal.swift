@@ -213,12 +213,14 @@ struct PurchaseConfirmationModal: View {
                                     }
                                 }) {
                                     if viewModel.isPurchasing {
-                                        HStack {
+                                        HStack(spacing: 8) {
                                             ProgressView()
                                                 .progressViewStyle(CircularProgressViewStyle(tint: .white))
                                                 .scaleEffect(0.8)
                                             Text("Processing...")
                                                 .font(.monumentExtended(size: 16))
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: false, vertical: true)
                                         }
                                     } else {
                                         Text("Buy")

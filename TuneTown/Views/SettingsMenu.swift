@@ -43,6 +43,11 @@ struct SettingsMenu: View {
     @State private var inviteCount: Int = 0
     @State private var isLoadingInviteCount = false
     
+    // Subscription status
+    @State private var isPro: Bool = false
+    @State private var hasActiveBoost: Bool = false
+    @State private var isLoadingSubscriptionStatus = false
+    
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -178,6 +183,65 @@ struct SettingsMenu: View {
                             }
                             .padding(.vertical, 32)
                             .padding(.horizontal, 16)
+                            
+                            // SUBSCRIPTION Section
+                            SettingsSection(title: "SUBSCRIPTION") {
+                                // Pro Status
+                                HStack(spacing: 12) {
+                                    Image(systemName: "star.fill")
+                                        .font(.system(size: 20))
+                                        .foregroundColor(Color(red: 255/255, green: 215/255, blue: 0/255))
+                                        .frame(width: 24)
+                                    
+                                    Text("Pro")
+                                        .font(.system(size: 16))
+                                        .foregroundColor(.white)
+                                    
+                                    Spacer()
+                                    
+                                    if isLoadingSubscriptionStatus {
+                                        ProgressView()
+                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                            .scaleEffect(0.8)
+                                    } else {
+                                        Text(isPro ? "Active" : "Inactive")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundColor(isPro ? Color(red: 76/255, green: 217/255, blue: 100/255) : Color(red: 160/255, green: 160/255, blue: 160/255))
+                                    }
+                                }
+                                .padding(.vertical, 16)
+                                .padding(.horizontal, 16)
+                                .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+                                .cornerRadius(12)
+                                
+                                // Boost Status
+                                HStack(spacing: 12) {
+                                    Image(systemName: "bolt.fill")
+                                        .font(.system(size: 20))
+                                        .foregroundColor(Color(red: 255/255, green: 193/255, blue: 7/255))
+                                        .frame(width: 24)
+                                    
+                                    Text("Boost")
+                                        .font(.system(size: 16))
+                                        .foregroundColor(.white)
+                                    
+                                    Spacer()
+                                    
+                                    if isLoadingSubscriptionStatus {
+                                        ProgressView()
+                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                            .scaleEffect(0.8)
+                                    } else {
+                                        Text(hasActiveBoost ? "Active" : "Inactive")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundColor(hasActiveBoost ? Color(red: 76/255, green: 217/255, blue: 100/255) : Color(red: 160/255, green: 160/255, blue: 160/255))
+                                    }
+                                }
+                                .padding(.vertical, 16)
+                                .padding(.horizontal, 16)
+                                .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+                                .cornerRadius(12)
+                            }
                             
                             // APP Section - Hidden for now
                             /*
@@ -500,6 +564,7 @@ struct SettingsMenu: View {
             Task {
                 await fetchCurrentUserId()
                 await fetchProfile()
+                await fetchSubscriptionStatus()
             }
         }
     }
@@ -771,6 +836,26 @@ struct SettingsMenu: View {
                 await MainActor.run {
                     self.isLoadingInviteCount = false
                 }
+            }
+        }
+    }
+    
+    private func fetchSubscriptionStatus() async {
+        await MainActor.run {
+            isLoadingSubscriptionStatus = true
+        }
+        
+        do {
+            let accessStatus = try await EntitlementService.shared.getAccessStatus()
+            await MainActor.run {
+                self.isPro = accessStatus?.isPro ?? false
+                self.hasActiveBoost = accessStatus?.hasActiveBoost ?? false
+                self.isLoadingSubscriptionStatus = false
+            }
+        } catch {
+            print("⚠️ [SettingsMenu] Error loading subscription status: \(error)")
+            await MainActor.run {
+                self.isLoadingSubscriptionStatus = false
             }
         }
     }

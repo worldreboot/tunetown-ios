@@ -201,10 +201,11 @@ private:
     const float lanePadHeight_ = 0.3f;
     const Color backgroundTop_{0.1f, 0.1f, 0.2f, 1.0f};
     const Color backgroundBottom_{0.05f, 0.05f, 0.1f, 1.0f};
-    const Color laneBaseColor_{0.2f, 0.2f, 0.2f, 0.5f};
-    const Color laneHighlightColor_{0.4f, 0.4f, 0.8f, 0.8f};
+    const Color laneBaseColor_{0.2f, 0.2f, 0.25f, 0.6f}; // Visible lane background
+    const Color laneHighlightColor_{1.0f, 1.0f, 1.0f, 0.6f}; // Match hit circle highlight color (white)
     const Color laneMissColor_{0.8f, 0.2f, 0.2f, 0.8f};
-    const Color laneHoldColor_{0.6f, 0.6f, 1.0f, 0.9f};
+    const Color laneHoldColor_{1.0f, 1.0f, 1.0f, 0.5f}; // White for hold, matching hit circles
+    const Color laneBorderColor_{0.4f, 0.4f, 0.5f, 0.8f}; // Border color for lane dividers - more visible
     const Color hitLineColor_{1.0f, 1.0f, 1.0f, 0.8f};
     const Color noteBodyColor_{0.4f, 0.8f, 1.0f, 1.0f};
     const Color noteOutlineColor_{1.0f, 1.0f, 1.0f, 1.0f};
