@@ -43,6 +43,9 @@ struct SettingsMenu: View {
     @State private var inviteCount: Int = 0
     @State private var isLoadingInviteCount = false
     
+    // Temporary: Show sign in page
+    @State private var showSignInPage = false
+    
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -291,6 +294,15 @@ struct SettingsMenu: View {
                             
                             // ACCOUNT Section
                             SettingsSection(title: "ACCOUNT") {
+                                // Temporary: Sign In button
+                                SettingsItem(
+                                    icon: "person.circle",
+                                    title: "Sign In Page",
+                                    action: {
+                                        showSignInPage = true
+                                    }
+                                )
+                                
                                 SettingsItem(
                                     icon: "info.circle",
                                     title: "Privacy Policy",
@@ -495,6 +507,16 @@ struct SettingsMenu: View {
             }
         } message: {
             Text("Your account has been successfully deleted.")
+        }
+        .sheet(isPresented: $showSignInPage) {
+            SignInSheetView(onSignIn: {
+                // When user signs in, close the sheet and refresh profile
+                showSignInPage = false
+                Task {
+                    await fetchCurrentUserId()
+                    await fetchProfile()
+                }
+            })
         }
         .onAppear {
             Task {
@@ -1109,6 +1131,34 @@ struct EditBioModal: View {
             .background(Color(red: 26/255, green: 26/255, blue: 26/255))
             .cornerRadius(16)
             .padding(.horizontal, 20)
+        }
+    }
+}
+
+// MARK: - Sign In Sheet Wrapper
+
+struct SignInSheetView: View {
+    @State private var isAuthenticated = false
+    let onSignIn: () -> Void
+    
+    var body: some View {
+        NavigationView {
+            SplashScreen(isAuthenticated: $isAuthenticated)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("Done") {
+                            onSignIn()
+                        }
+                        .foregroundColor(.white)
+                    }
+                }
+                .onChange(of: isAuthenticated) { newValue in
+                    if newValue {
+                        // User signed in, close the sheet
+                        onSignIn()
+                    }
+                }
         }
     }
 }

@@ -2,6 +2,7 @@ import SwiftUI
 import AuthenticationServices
 import Supabase
 import CryptoKit
+import QuartzCore
 
 struct SplashScreen: View {
     @Binding var isAuthenticated: Bool
@@ -9,16 +10,15 @@ struct SplashScreen: View {
     @State private var errorMessage: String?
     @State private var currentNonce: String?
     @State private var featuredCards: [UserCard] = []
-    @State private var isLoadingCards = true
-    @State private var scrollOffset: CGFloat = 0
-    @State private var carouselTimer: Timer?
+    @State private var isLoadingCards = false // Set to false since we're using hardcoded cards
+    @StateObject private var carouselController = CarouselAnimationController()
     
     var body: some View {
         ZStack {
             LinearGradient(gradient: Gradient(colors: [.black, .black]), startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
             
-            VStack {
+            VStack(spacing: 0) {
                 // Header
                 HStack {
                     AsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
@@ -40,6 +40,7 @@ struct SplashScreen: View {
                         .tracking(1)
                 }
                 .padding(.top, 60)
+                .padding(.bottom, 40)
                 
                 // Card Carousel - Animated Horizontal Scroll
                 if isLoadingCards || featuredCards.isEmpty {
@@ -53,29 +54,22 @@ struct SplashScreen: View {
                     let itemWidth = cardWidth + spacing
                     let totalWidth = itemWidth * CGFloat(featuredCards.count)
                     // Add extra height for epic card aura (aura extends ~20px above and below)
+                    // Also add padding for badges which may extend beyond card bounds (blur effects)
                     let auraPadding: CGFloat = 40
-                    let carouselHeight: CGFloat = 300 + auraPadding
+                    let badgePadding: CGFloat = 45 // Increased padding for badges
+                    let carouselHeight: CGFloat = 300 + auraPadding + badgePadding + 20 // Add more height buffer
                     
                     ZStack(alignment: .top) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: spacing) {
-                                // Duplicate cards multiple times for seamless loop
-                                ForEach(featuredCards + featuredCards + featuredCards) { card in
-                                    CardView(
-                                        card: card,
-                                        cardWidth: cardWidth,
-                                        cardHeight: cardHeight,
-                                        onPress: {},
-                                        enableScrollAnimation: true,
-                                        enable3DGestures: false
-                                    )
-                                }
-                            }
-                            .offset(x: scrollOffset)
-                            .padding(.vertical, auraPadding / 2) // Add vertical padding for aura
-                        }
-                        .disabled(true) // Disable user interaction
-                        .frame(height: carouselHeight)
+                        CarouselStrip(
+                            featuredCards: featuredCards,
+                            scrollOffset: carouselController.scrollOffset,
+                            cardWidth: cardWidth,
+                            cardHeight: cardHeight,
+                            spacing: spacing,
+                            carouselHeight: carouselHeight,
+                            badgePadding: badgePadding,
+                            auraPadding: auraPadding
+                        )
                         
                         // Overlaid text on top of carousel - split into 3 lines
                         VStack(spacing: 6) {
@@ -96,14 +90,44 @@ struct SplashScreen: View {
                         .padding(.top, 20)
                     }
                     .frame(height: carouselHeight)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                     .onAppear {
-                        // Start from the middle set
-                        scrollOffset = -totalWidth
-                        startCarouselAnimation(totalWidth: totalWidth)
+                        // Start animation when view appears
+                        if totalWidth > 0 && !featuredCards.isEmpty {
+                            carouselController.startAnimation(
+                                totalWidth: totalWidth,
+                                scrollDuration: 90.0
+                            )
+                            print("🎠 [SplashScreen] Carousel started with \(featuredCards.count) cards, totalWidth: \(totalWidth)")
+                        } else {
+                            print("⚠️ [SplashScreen] Carousel not started - cards: \(featuredCards.count), totalWidth: \(totalWidth)")
+                        }
+                    }
+                    .onChange(of: featuredCards.count) { count in
+                        // Restart animation when cards are loaded
+                        if count > 0 {
+                            let cardWidth = min(UIScreen.main.bounds.width * 0.35, 140)
+                            let spacing: CGFloat = 16
+                            let itemWidth = cardWidth + spacing
+                            let newTotalWidth = itemWidth * CGFloat(count)
+                            
+                            if newTotalWidth > 0 {
+                                carouselController.startAnimation(
+                                    totalWidth: newTotalWidth,
+                                    scrollDuration: 90.0
+                                )
+                                print("🎠 [SplashScreen] Carousel restarted with \(count) cards")
+                            }
+                        }
                     }
                     .onDisappear {
-                        stopCarouselAnimation()
+                        Task { @MainActor in
+                            carouselController.stopAnimation()
+                        }
                     }
+                    .padding(.top, 20)
+                    .padding(.bottom, 40)
                 }
                 
                 // Auth Buttons
@@ -150,12 +174,87 @@ struct SplashScreen: View {
             }
         }
         .onAppear {
-            Task {
-                await fetchFeaturedCards()
-            }
+            // Use hardcoded cards for immediate loading
+            loadHardcodedCards()
         }
     }
     
+    // Hardcoded cards for immediate loading (using actual backend data)
+    private func loadHardcodedCards() {
+        // Raw data from backend - will be converted to UserCard format
+        let rawCards: [(trackId: String, title: String, coverUrl: String, rarity: String, bgColor: String, borderColor: String, albumSpotifyId: String, rarityScore: Double, artistName: String)] = [
+            ("7CyPwkp0oE8Ro9Dd5CUDjW", "One Of The Girls (with JENNIE, Lily Rose Depp)", "https://i.scdn.co/image/ab67616d0000b273b0dd6a5cd1dec96c4119c262", "legendary", "#3c4948", "#303a3a", "7tzVd1fwkxsorytCBjEJkU", 91.99999993228319, "The Weeknd"),
+            ("7MXVkk9YMctZqd1Srtv4MB", "Starboy", "https://i.scdn.co/image/ab67616d0000b2734718e2b124f79258be7bc452", "legendary", "#150a17", "#110812", "2ODvWsOgouMbaA5xf0RkJe", 91.0, "The Weeknd"),
+            ("0FIDCNYYjNvPVimz5icugS", "Timeless (feat Playboi Carti)", "https://i.scdn.co/image/ab67616d0000b273982320da137d0de34410df61", "legendary", "#1f130a", "#190f08", "3OxfaVgvTxUTy7276t7SPU", 90.96797584168793, "The Weeknd"),
+            ("1oAwsWBovWRIp7qLMGPIet", "Apocalypse", "https://i.scdn.co/image/ab67616d0000b273dfed999f959177dfc4f33cdc", "legendary", "#141414", "#101010", "5chTLnnxlxQVAgEv6YbEBe", 90.0, "Cigarettes After Sex"),
+            ("0VjIjW4GlUZAMYd2vXMi3b", "Blinding Lights", "https://i.scdn.co/image/ab67616d0000b2738863bc11d2aa12b54f5aeb36", "legendary", "#201d12", "#1a170e", "4yP0hdKOZPNshxUOjY0cZj", 90.0, "The Weeknd"),
+            ("0yuAWlxq59xT3agQ965OxE", "Sunsetz", "https://i.scdn.co/image/ab67616d0000b273dfed999f959177dfc4f33cdc", "rare", "#141414", "#101010", "5chTLnnxlxQVAgEv6YbEBe", 86.0, "Cigarettes After Sex"),
+            ("2KhrPRV0V1FS2l4eQMJUWt", "Sweet", "https://i.scdn.co/image/ab67616d0000b273dfed999f959177dfc4f33cdc", "rare", "#141414", "#101010", "5chTLnnxlxQVAgEv6YbEBe", 85.0, "Cigarettes After Sex"),
+            ("2xGjfbXZnI8uQDhukoQURQ", "K.", "https://i.scdn.co/image/ab67616d0000b273dfed999f959177dfc4f33cdc", "rare", "#141414", "#101010", "5chTLnnxlxQVAgEv6YbEBe", 85.0, "Cigarettes After Sex"),
+            ("2BwO5K8Q7EPAJSGze3AAh9", "Manchild", "https://i.scdn.co/image/ab67616d0000b273b1863bf95557ea7f357c4947", "rare", "#3c201e", "#301a18", "1aqg30bNvLSWgShZgX4oop", 84.45273380497244, "Sabrina Carpenter"),
+            ("2tHwzyyOLoWSFqYNjeVMzj", "Please Please Please", "https://i.scdn.co/image/ab67616d0000b273fd8d7a8d96871e791cb1f626", "rare", "#2c5094", "#234076", "3iPSVi54hsacKKl1xIR2eH", 83.99906808339186, "Sabrina Carpenter"),
+            ("4tVVmShMF2PYdLqcejrsy2", "Goodbye", "https://i.scdn.co/image/ab67616d0000b273b1863bf95557ea7f357c4947", "uncommon", "#3c201e", "#301a18", "1aqg30bNvLSWgShZgX4oop", 78.45273380497244, "Sabrina Carpenter"),
+            ("5B3GZOZYXNzWpUXQC42hxZ", "Sugar Talking", "https://i.scdn.co/image/ab67616d0000b273b1863bf95557ea7f357c4947", "uncommon", "#3c201e", "#301a18", "1aqg30bNvLSWgShZgX4oop", 78.45273380497244, "Sabrina Carpenter"),
+            ("1PdUyYYw9sGU0yhLrpeHKt", "Never Getting Laid", "https://i.scdn.co/image/ab67616d0000b273b1863bf95557ea7f357c4947", "uncommon", "#3c201e", "#301a18", "1aqg30bNvLSWgShZgX4oop", 77.45273380497244, "Sabrina Carpenter"),
+            ("6wkYQMrFfb0huLB5Qn19Iv", "We Almost Broke Up Again Last Night", "https://i.scdn.co/image/ab67616d0000b273b1863bf95557ea7f357c4947", "uncommon", "#3c201e", "#301a18", "1aqg30bNvLSWgShZgX4oop", 76.45273380497244, "Sabrina Carpenter"),
+            ("5ocSQW5sIUIOFojwXEz9Ki", "Supernatural", "https://i.scdn.co/image/ab67616d0000b2737e1eeb0d7cc374a168369c80", "uncommon", "#896e20", "#6e581a", "1FVw30SoC91lq1UZ6N9rwN", 75.99980222848555, "NewJeans"),
+            ("3hjWG1Wj0sXPXknoVTFCg6", "Dreaming of You", "https://i.scdn.co/image/ab67616d0000b273f20d15ff288e94492f7097eb", "common", "#737474", "#5c5d5d", "7Li2N39grodaHIg2QU7MSk", 67.0, "Cigarettes After Sex"),
+            ("5AESgkEOkftzxGqIgqR0bt", "Dark Vacay", "https://i.scdn.co/image/ab67616d0000b273967004d2f641e38309a0b547", "common", "#272727", "#1f1f1f", "2nVPmbiBiR3CrAqDnw1inZ", 66.99963202611887, "Cigarettes After Sex"),
+            ("2FW8dx8DPQjEBLOa3nIzNy", "I'm a Firefighter", "https://i.scdn.co/image/ab67616d0000b273f20d15ff288e94492f7097eb", "common", "#737474", "#5c5d5d", "7Li2N39grodaHIg2QU7MSk", 66.0, "Cigarettes After Sex"),
+            ("4sjTEUQidmfdKzJ5YclilU", "Motion Picture Soundtrack", "https://i.scdn.co/image/ab67616d0000b273c1193bd23ab3d5ba57385466", "common", "#6b6b6b", "#565656", "0XZCWjwVhd4avyPV8UydhA", 65.99999676289754, "Cigarettes After Sex"),
+            ("3xQgvGwf3KnaYry1bPsQIb", "Silver Sable", "https://i.scdn.co/image/ab67616d0000b273967004d2f641e38309a0b547", "common", "#272727", "#1f1f1f", "2nVPmbiBiR3CrAqDnw1inZ", 65.99963202611887, "Cigarettes After Sex")
+        ]
+        
+        // Convert to UserCard format and arrange so epic is at position 5
+        var allCards: [UserCard] = rawCards.map { raw in
+            let trackIdHash = abs(raw.trackId.hashValue)
+            return UserCard(
+                id: trackIdHash,
+                imageUrl: raw.coverUrl,
+                trackName: raw.title,
+                artistName: raw.artistName,
+                rarityTier: normalizeRarity(raw.rarity),
+                craftNumber: normalizeRarity(raw.rarity) == "epic" ? 42 : nil,
+                paletteAlbumSpotifyId: raw.albumSpotifyId,
+                albumArtPalettes: AlbumArtPalettes(backgroundColor: raw.bgColor, borderColor: raw.borderColor),
+                droppedAt: nil
+            )
+        }
+        
+        // Separate epic cards from others
+        var epicCards: [UserCard] = []
+        var otherCards: [UserCard] = []
+        for card in allCards {
+            if normalizeRarity(card.rarityTier) == "epic" {
+                epicCards.append(card)
+            } else {
+                otherCards.append(card)
+            }
+        }
+        
+        // Shuffle non-epic cards
+        otherCards.shuffle()
+        
+        // Arrange: first 4 cards, then epic at position 5, then rest
+        var arrangedCards: [UserCard] = []
+        arrangedCards.append(contentsOf: Array(otherCards.prefix(4)))
+        if let epicCard = epicCards.first {
+            arrangedCards.append(epicCard) // 5th card is epic
+        }
+        arrangedCards.append(contentsOf: Array(otherCards.dropFirst(4)))
+        
+        // Ensure we have 20 cards
+        if arrangedCards.count < 20 {
+            let remaining = allCards.filter { card in
+                !arrangedCards.contains { $0.id == card.id }
+            }
+            arrangedCards.append(contentsOf: Array(remaining.shuffled().prefix(20 - arrangedCards.count)))
+        }
+        
+        featuredCards = Array(arrangedCards.prefix(20))
+    }
+    
+    // Original async fetch function - kept for reference but not used
     private func fetchFeaturedCards() async {
         isLoadingCards = true
         do {
@@ -308,33 +407,6 @@ struct SplashScreen: View {
         }
     }
     
-    private func startCarouselAnimation(totalWidth: CGFloat) {
-        stopCarouselAnimation()
-        
-        guard totalWidth > 0 else { return }
-        
-        let scrollDuration: TimeInterval = 30.0 // 30 seconds to scroll through one set of cards
-        let framesPerSecond: Double = 60.0
-        let frameInterval = 1.0 / framesPerSecond
-        let scrollSpeed = totalWidth / scrollDuration / framesPerSecond // pixels per frame
-        
-        // Start from the middle set (second set of duplicated cards)
-        scrollOffset = -totalWidth
-        
-        carouselTimer = Timer.scheduledTimer(withTimeInterval: frameInterval, repeats: true) { [self] timer in
-            scrollOffset -= scrollSpeed
-            
-            // Reset to middle set when we've scrolled through one full set
-            if scrollOffset <= -totalWidth * 2 {
-                scrollOffset = -totalWidth
-            }
-        }
-    }
-    
-    private func stopCarouselAnimation() {
-        carouselTimer?.invalidate()
-        carouselTimer = nil
-    }
     
     
     func handleAppleSignInResult(_ result: Result<ASAuthorization, Error>) {
@@ -410,7 +482,209 @@ struct SplashScreen: View {
     }
 }
 
+// MARK: - Carousel Strip Component
+struct CarouselStrip: View {
+    let featuredCards: [UserCard]
+    let scrollOffset: CGFloat
+    let cardWidth: CGFloat
+    let cardHeight: CGFloat
+    let spacing: CGFloat
+    let carouselHeight: CGFloat
+    let badgePadding: CGFloat
+    let auraPadding: CGFloat
+    
+    // View recycling logic
+    private func calculateVisibleRange(offset: CGFloat, screenWidth: CGFloat, itemWidth: CGFloat, totalCards: Int) -> Range<Int> {
+        // Guard against invalid inputs
+        guard totalCards > 0, itemWidth > 0, screenWidth > 0 else {
+            if totalCards > 0 { return 0..<min(10, totalCards) }
+            return 0..<0
+        }
+        
+        let padding = 5
+        let leftVisibleBound = -offset
+        let rightVisibleBound = -offset + screenWidth
+        
+        let leftCardIndex = Int((leftVisibleBound - CGFloat(padding) * itemWidth) / itemWidth)
+        let rightCardIndex = Int((rightVisibleBound + CGFloat(padding) * itemWidth) / itemWidth) + 1
+        
+        var lowerBound = max(0, leftCardIndex)
+        var upperBound = min(totalCards, max(lowerBound + 1, rightCardIndex))
+        
+        if lowerBound >= upperBound {
+            lowerBound = 0
+            upperBound = min(10, totalCards)
+        }
+        
+        guard lowerBound < upperBound && upperBound <= totalCards else {
+            return 0..<min(10, totalCards)
+        }
+        
+        return lowerBound..<upperBound
+    }
+    
+    var body: some View {
+        ZStack {
+            GeometryReader { geometry in
+                let screenWidth = max(geometry.size.width, UIScreen.main.bounds.width)
+                let allCards = featuredCards + featuredCards + featuredCards
+                let itemWidth = cardWidth + spacing
+                
+                let visibleRange = calculateVisibleRange(
+                    offset: scrollOffset,
+                    screenWidth: screenWidth,
+                    itemWidth: itemWidth,
+                    totalCards: allCards.count
+                )
+                
+                HStack(spacing: spacing) {
+                    // Spacer for cards before visible range
+                    if visibleRange.lowerBound > 0 {
+                        Color.clear
+                            .frame(width: CGFloat(visibleRange.lowerBound) * itemWidth, height: cardHeight)
+                    }
+                    
+                    // Only render visible cards
+                    ForEach(visibleRange, id: \.self) { index in
+                        if index < allCards.count {
+                            CardView(
+                                card: allCards[index],
+                                cardWidth: cardWidth,
+                                cardHeight: cardHeight,
+                                onPress: {},
+                                enableScrollAnimation: true,
+                                enable3DGestures: false
+                            )
+                            .frame(width: cardWidth, height: cardHeight, alignment: .top)
+                            // drawingGroup applied to individual cards for optimization
+                            .drawingGroup() 
+                        }
+                    }
+                    
+                    // Spacer for cards after visible range
+                    if visibleRange.upperBound < allCards.count {
+                        Color.clear
+                            .frame(width: CGFloat(allCards.count - visibleRange.upperBound) * itemWidth, height: cardHeight)
+                    }
+                }
+                .offset(x: scrollOffset)
+                // Use minWidth to ensure container is at least screen width, alignment leading
+                .frame(minWidth: geometry.size.width, alignment: .leading)
+                .padding(.top, badgePadding)
+                .padding(.bottom, auraPadding / 2)
+                .padding(.leading, cardWidth / 2) // Maintain left padding
+                // Add significant right padding to prevent clipping of last card
+                .padding(.trailing, cardWidth * 2) 
+            }
+            // NO clipping here - allow overflow
+        }
+        .frame(height: carouselHeight)
+    }
+}
 
+// MARK: - Carousel Animation Controller
+
+@MainActor
+class CarouselAnimationController: ObservableObject {
+    @Published var scrollOffset: CGFloat = 0
+    
+    private var displayLink: CADisplayLink?
+    private var lastTimestamp: CFTimeInterval = 0
+    private var currentOffset: CGFloat = 0
+    private var totalWidth: CGFloat = 0
+    private var scrollSpeedPerSecond: CGFloat = 0
+    
+    // Cache screen dimensions for performance
+    private let screenCenter: CGFloat = UIScreen.main.bounds.width / 2
+    private let cardWidth: CGFloat = min(UIScreen.main.bounds.width * 0.35, 140)
+    private let firstCardCenter: CGFloat = min(UIScreen.main.bounds.width * 0.35, 140) / 2
+    
+    // Cache reset threshold calculation
+    private var resetThreshold: CGFloat = 0
+    private var resetOffset: CGFloat = 0
+    
+    func startAnimation(totalWidth: CGFloat, scrollDuration: TimeInterval) {
+        stopAnimation()
+        
+        guard totalWidth > 0 else { return }
+        
+        self.totalWidth = totalWidth
+        // Pre-calculate reset values for performance
+        self.resetThreshold = -totalWidth * 2 + screenCenter - firstCardCenter
+        self.resetOffset = -totalWidth + screenCenter - firstCardCenter
+        
+        // Calculate initial offset with centering
+        self.currentOffset = resetOffset
+        self.scrollSpeedPerSecond = totalWidth / scrollDuration
+        self.scrollOffset = currentOffset
+        self.lastTimestamp = CACurrentMediaTime()
+        
+        // Create display link target - call directly (we're already on main thread)
+        let target = DisplayLinkTarget { [weak self] timestamp in
+            // Direct call for best performance - no Task wrapper needed
+            guard let self = self else { return }
+            self.updateAnimation(timestamp: timestamp)
+        }
+        
+        // Use CADisplayLink for frame-perfect sync with display refresh rate
+        let link = CADisplayLink(target: target, selector: #selector(DisplayLinkTarget.tick(_:)))
+        
+        // Use maximum available frame rate (0 = system default, typically 120Hz on ProMotion displays)
+        link.preferredFramesPerSecond = 0
+        
+        // Add to common modes so it continues during scrolling and other interactions
+        link.add(to: .main, forMode: .common)
+        
+        self.displayLink = link
+    }
+    
+    func stopAnimation() {
+        displayLink?.invalidate()
+        displayLink = nil
+        lastTimestamp = 0
+    }
+    
+    private func updateAnimation(timestamp: CFTimeInterval) {
+        guard lastTimestamp > 0 else {
+            lastTimestamp = timestamp
+            return
+        }
+        
+        let deltaTime = timestamp - lastTimestamp
+        lastTimestamp = timestamp
+        
+        // Update scroll offset based on actual elapsed time (smooth regardless of frame rate)
+        currentOffset -= scrollSpeedPerSecond * CGFloat(deltaTime)
+        
+        // Reset to middle set when we've scrolled through one full set (seamless loop)
+        // Use pre-calculated values for better performance
+        if currentOffset <= resetThreshold {
+            currentOffset = resetOffset
+        }
+        
+        // Update published property - SwiftUI will batch updates efficiently
+        scrollOffset = currentOffset
+    }
+    
+    deinit {
+        // Cleanup - CADisplayLink.invalidate() is thread-safe
+        // Even though deinit runs on main actor, this is safe
+        displayLink?.invalidate()
+    }
+}
+
+// Helper class to bridge CADisplayLink target to Swift
+private class DisplayLinkTarget: NSObject {
+    let callback: (CFTimeInterval) -> Void
+    
+    init(callback: @escaping (CFTimeInterval) -> Void) {
+        self.callback = callback
+    }
+    
+    @objc func tick(_ displayLink: CADisplayLink) {
+        callback(displayLink.timestamp)
+    }
+}
 
 #Preview {
     SplashScreen(isAuthenticated: .constant(false))
