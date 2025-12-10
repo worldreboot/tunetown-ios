@@ -397,7 +397,7 @@ struct TradeOffer: Codable, Identifiable, Hashable {
     let profiles: ProfileStub
     let offeredItems: [TradeOfferItem]
     let requestedItems: [TradeOfferItem]
-    let currencyOffered: Int?
+    let currencyOffered: Double?
     
     enum CodingKeys: String, CodingKey {
         case id

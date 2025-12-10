@@ -572,11 +572,13 @@ struct InboxView: View {
         }
     }
     
-    static func formatNumber(_ number: Int) -> String {
+    static func formatNumber(_ number: Double) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.groupingSeparator = ","
-        return formatter.string(from: NSNumber(value: number)) ?? "\(number)"
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: number)) ?? String(format: "%.2f", number)
     }
     
     private func handleCancelOffer(offerId: String) {
@@ -1147,7 +1149,7 @@ struct TradeOfferResponse: Codable {
     let id: String
     let proposerUserId: String
     let receiverUserId: String
-    let proposerCurrencyOffered: Int?
+    let proposerCurrencyOffered: Double?
     let status: String
     let createdAt: String
     let profiles: ProfileStub?

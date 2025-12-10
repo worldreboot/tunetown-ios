@@ -1083,7 +1083,7 @@ struct TradeView: View {
             
             let currencyAmount = Double(offerCurrency) ?? 0
             
-            var offerParams: [String: AnyCodable] = [
+            let offerParams: [String: AnyCodable] = [
                 "receiver_user_id_in": AnyCodable(listing.listerUserId),
                 "proposer_drop_ids_in": AnyCodable(proposerDropIds),
                 "proposer_inventory_ids_in": AnyCodable(proposerInventoryIds),
@@ -1093,15 +1093,31 @@ struct TradeView: View {
                 "receiver_currency_requested_in": AnyCodable(0),
                 "source_listing_id_in": AnyCodable(listing.id)
             ]
-            let trimmedMessage = offerMessage.trimmingCharacters(in: .whitespaces)
-            if !trimmedMessage.isEmpty {
-                offerParams["message_in"] = AnyCodable(trimmedMessage)
-            }
             
+            // Create the trade offer
             let offerId: String = try await SupabaseManager.client
                 .rpc("create_trade_offer", params: offerParams)
                 .execute()
                 .value
+            
+            // If there's a message, insert it as a separate trade_interaction
+            let trimmedMessage = offerMessage.trimmingCharacters(in: .whitespaces)
+            if !trimmedMessage.isEmpty {
+                do {
+                    try await SupabaseManager.client
+                        .from("trade_interactions")
+                        .insert([
+                            "trade_offer_id": AnyCodable(offerId),
+                            "actor_user_id": AnyCodable(userId),
+                            "action_type": AnyCodable("message"),
+                            "message_text": AnyCodable(trimmedMessage)
+                        ])
+                        .execute()
+                } catch {
+                    // Log error but don't fail the offer creation if message insertion fails
+                    print("Warning: Could not add message to trade offer: \(error)")
+                }
+            }
             
             await MainActor.run {
                 isSubmittingOffer = false

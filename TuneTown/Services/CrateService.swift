@@ -258,20 +258,20 @@ class CrateService {
         purchaseId: Int,
         crateId: Int
     ) async throws -> OpenLootboxResponse {
-        // Normalize UUID to lowercase to ensure consistent comparison
-        // PostgreSQL UUID comparison is case-insensitive, but ensuring lowercase
-        // prevents any potential issues with string-based comparisons
-        let normalizedUserId = userId.lowercased()
+        // Note: open_lootbox_v3 only accepts 3 parameters:
+        // - p_purchase_id: The purchase ID
+        // - p_crate_id: The crate ID
+        // - p_artist_id: The artist ID (Deezer ID)
+        // The function gets user_id from auth.uid() internally
+        // and derives pack_size from the crate's drop_count
         
         let params: [String: AnyCodable] = [
-            "p_user_id": AnyCodable(normalizedUserId),
-            "p_artist_id": AnyCodable(artistId),
-            "p_pack_size": AnyCodable(packSize),
             "p_purchase_id": AnyCodable(purchaseId),
-            "p_crate_id": AnyCodable(crateId)
+            "p_crate_id": AnyCodable(crateId),
+            "p_artist_id": AnyCodable(artistId)
         ]
         
-        print("🔍 Calling open_lootbox_v3 with params: purchaseId=\(purchaseId), userId=\(normalizedUserId), crateId=\(crateId)")
+        print("🔍 Calling open_lootbox_v3 with params: purchaseId=\(purchaseId), crateId=\(crateId), artistId=\(artistId)")
         
         // open_lootbox_v3 returns a table, so we get an array and take the first element
         let response: [OpenLootboxResponse] = try await SupabaseManager.client

@@ -138,7 +138,7 @@ struct ProfileView: View {
                             if let bio = profile?.bio, !bio.isEmpty {
                                 Text(bio)
                                     .font(.system(size: 14))
-                                    .foregroundColor(Color(red: 156/255, green: 163/255, blue: 175/255))
+                                    .foregroundColor(.white)
                                     .multilineTextAlignment(.center)
                                     .padding(.horizontal, 20)
                                     .padding(.bottom, 30)

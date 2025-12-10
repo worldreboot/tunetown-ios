@@ -780,6 +780,13 @@ class CrateDetailsViewModel: ObservableObject {
         let spotifyId = crateInfo.artistSpotifyId
         
         if let spotifyId = spotifyId {
+            // Check if Spotify ID is in "deezer_XXXXX" format and extract Deezer ID
+            if spotifyId.hasPrefix("deezer_") {
+                let deezerIdString = String(spotifyId.dropFirst(7)) // Remove "deezer_" prefix
+                // Return the extracted Deezer ID, keeping the original spotifyId
+                return (deezerId: deezerIdString, spotifyId: spotifyId)
+            }
+            
             // 2. Try to find Deezer ID by Spotify ID
             struct ArtistRowBySpotify: Codable {
                 let deezerId: AnyCodable?
@@ -787,15 +794,20 @@ class CrateDetailsViewModel: ObservableObject {
             }
             
             do {
-                let row: ArtistRowBySpotify = try await SupabaseManager.client
+                // FIX: Handle potential duplicates by using limit(1) instead of single()
+                // This prevents PGRST116 error when multiple artists have the same spotify_artist_id
+                // Order by deezer_id DESC to prefer entries with deezer_id (non-null values come first)
+                let rows: [ArtistRowBySpotify] = try await SupabaseManager.client
                     .from("artists")
                     .select("deezer_id")
                     .eq("spotify_artist_id", value: spotifyId)
-                    .single()
+                    .order("deezer_id", ascending: false) // Non-null values come first in DESC order
+                    .order("created_at", ascending: false) // Then prefer most recent
+                    .limit(1)
                     .execute()
                     .value
                 
-                if let val = row.deezerId?.value {
+                if let row = rows.first, let val = row.deezerId?.value {
                     // Properly handle Int/Double conversion to avoid "12345.0" strings
                     let deezerIdString: String
                     if let intVal = val as? Int {
@@ -813,6 +825,32 @@ class CrateDetailsViewModel: ObservableObject {
                         deezerIdString = String(describing: val)
                     }
                     return (deezerId: deezerIdString, spotifyId: spotifyId)
+                } else {
+                    // Artist found but deezer_id is NULL - check mapping table
+                    struct MappingRowBySpotify: Codable {
+                        let deezerArtistId: Int?
+                        
+                        enum CodingKeys: String, CodingKey {
+                            case deezerArtistId = "deezer_artist_id"
+                        }
+                    }
+                    
+                    do {
+                        let mappingRows: [MappingRowBySpotify] = try await SupabaseManager.client
+                            .from("deezer_spotify_artist_mapping")
+                            .select("deezer_artist_id")
+                            .eq("spotify_artist_id", value: spotifyId)
+                            .limit(1)
+                            .execute()
+                            .value
+                        
+                        if let deezerId = mappingRows.first?.deezerArtistId {
+                            // Found Deezer ID in mapping table!
+                            return (deezerId: String(deezerId), spotifyId: spotifyId)
+                        }
+                    } catch {
+                        print("⚠️ Failed to check Deezer mapping by Spotify ID: \(error)")
+                    }
                 }
             } catch {
                 print("⚠️ Failed to find artist by Spotify ID: \(error)")
@@ -854,16 +892,21 @@ class CrateDetailsViewModel: ObservableObject {
         }
         
         // 3. Try by Name
+        // FIX: Handle duplicate artist names by using limit(1) instead of single()
+        // This prevents PGRST116 error when multiple artists have the same name
+        // Order by deezer_id DESC to prefer entries with deezer_id (non-null values come first)
         do {
-            let row: ArtistRowByName = try await SupabaseManager.client
+            let rows: [ArtistRowByName] = try await SupabaseManager.client
                 .from("artists")
                 .select("deezer_id")
                 .eq("name", value: artistName)
-                .single()
+                .order("deezer_id", ascending: false) // Non-null values come first in DESC order
+                .order("created_at", ascending: false) // Then prefer most recent
+                .limit(1)
                 .execute()
                 .value
             
-            if let val = row.deezerId?.value {
+            if let row = rows.first, let val = row.deezerId?.value {
                 // Properly handle Int/Double conversion to avoid "12345.0" strings
                 let deezerIdString: String
                 if let intVal = val as? Int {
