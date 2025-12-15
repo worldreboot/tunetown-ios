@@ -1,15 +1,135 @@
 import UIKit
 import AppsFlyerLib
+import AppTrackingTransparency
 
 /// AppDelegate for handling app lifecycle events required by AppsFlyer and OneSignal
 class AppDelegate: NSObject, UIApplicationDelegate {
+    
+    /// Flag to track if we've already requested ATT permission this session
+    private static var hasRequestedATT = false
+    
+    /// Flag to track if OneSignal has been initialized
+    private static var hasInitializedOneSignal = false
+    
+    /// Store launch options for delayed OneSignal initialization
+    private var storedLaunchOptions: [UIApplication.LaunchOptionsKey: Any]?
+    
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil) -> Bool {
         // AppsFlyer initialization is handled in AppsFlyerService
         
-        // Initialize OneSignal for push notifications
-        PushNotificationService.shared.initialize(launchOptions: launchOptions)
+        // Store launch options for later - we'll initialize OneSignal AFTER ATT completes
+        // This prevents permission dialog conflicts
+        self.storedLaunchOptions = launchOptions
+        
+        // Note: ATT permission is now requested after user signs in, not on app launch
+        // This prevents the dialog from appearing on the sign-in page
         
         return true
+    }
+    
+    /// Public method to request ATT permission - called after user signs in
+    static func requestATTPermissionAfterSignIn() {
+        // Only request once per app session
+        guard !AppDelegate.hasRequestedATT else {
+            print("ℹ️ [AppDelegate] ATT permission already requested in this session")
+            return
+        }
+        
+        // Check iOS version
+        guard #available(iOS 14, *) else {
+            print("ℹ️ [AppDelegate] ATT not available (iOS < 14)")
+            // Start AppsFlyer and OneSignal for older iOS
+            AppsFlyerService.shared.start()
+            AppDelegate.shared?.initializeOneSignalIfNeeded()
+            
+            // Request notification permission since ATT is not needed on older iOS
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                print("🔔 [AppDelegate] Requesting notification permission (iOS < 14)...")
+                PushNotificationService.shared.requestNotificationPermissionIfNeeded()
+            }
+            return
+        }
+        
+        // Check current status first
+        let currentStatus = ATTrackingManager.trackingAuthorizationStatus
+        print("📱 [AppDelegate] Current ATT status: \(currentStatus.rawValue) (0=notDetermined, 1=restricted, 2=denied, 3=authorized)")
+        
+        // If already determined, don't request again - just start services
+        if currentStatus != .notDetermined {
+            print("ℹ️ [AppDelegate] ATT already determined, skipping request")
+            AppDelegate.hasRequestedATT = true
+            AppsFlyerService.shared.start()
+            AppDelegate.shared?.initializeOneSignalIfNeeded()
+            
+            // Request notification permission since ATT is already complete
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                print("🔔 [AppDelegate] Requesting notification permission (ATT already complete)...")
+                PushNotificationService.shared.requestNotificationPermissionIfNeeded()
+            }
+            return
+        }
+        
+        AppDelegate.hasRequestedATT = true
+        
+        print("📱 [AppDelegate] Requesting ATT permission after sign-in...")
+        
+        // Request with a small delay to ensure UI is fully ready
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            print("📱 [AppDelegate] Showing ATT dialog...")
+            ATTrackingManager.requestTrackingAuthorization { status in
+                DispatchQueue.main.async {
+                    switch status {
+                    case .authorized:
+                        print("✅ [AppDelegate] ATT permission AUTHORIZED by user")
+                    case .denied:
+                        print("⚠️ [AppDelegate] ATT permission DENIED by user")
+                    case .restricted:
+                        print("⚠️ [AppDelegate] ATT permission RESTRICTED (parental controls?)")
+                    case .notDetermined:
+                        print("❌ [AppDelegate] ATT permission still NOT DETERMINED - dialog may not have shown!")
+                        print("   This can happen on simulators or if there's a configuration issue.")
+                    @unknown default:
+                        print("⚠️ [AppDelegate] ATT permission unknown status: \(status.rawValue)")
+                    }
+                    
+                    // Start AppsFlyer after ATT request completes
+                    AppsFlyerService.shared.start()
+                    print("✅ [AppDelegate] AppsFlyer SDK started after ATT request")
+                    
+                    // NOW initialize OneSignal - after ATT dialog is dismissed
+                    // This ensures notification permission dialog won't conflict
+                    AppDelegate.shared?.initializeOneSignalIfNeeded()
+                    
+                    // Request notification permission after ATT completes
+                    // Add a delay to ensure ATT dialog is fully dismissed
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        print("🔔 [AppDelegate] Requesting notification permission after ATT...")
+                        PushNotificationService.shared.requestNotificationPermissionIfNeeded()
+                    }
+                }
+            }
+        }
+    }
+    
+    /// Shared instance for accessing non-static methods
+    private static weak var shared: AppDelegate?
+    
+    override init() {
+        super.init()
+        AppDelegate.shared = self
+    }
+    
+    /// Initialize OneSignal after ATT request is complete
+    /// This ensures permission dialogs don't conflict
+    func initializeOneSignalIfNeeded() {
+        guard !AppDelegate.hasInitializedOneSignal else {
+            return
+        }
+        
+        AppDelegate.hasInitializedOneSignal = true
+        
+        print("🔔 [AppDelegate] Initializing OneSignal after ATT...")
+        PushNotificationService.shared.initialize(launchOptions: storedLaunchOptions)
     }
     
     // Handle deep linking for AppsFlyer

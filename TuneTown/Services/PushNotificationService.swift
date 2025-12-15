@@ -1,11 +1,15 @@
 import Foundation
 import OneSignalFramework
+import UserNotifications
 
 /// Service for managing push notifications via OneSignal
 class PushNotificationService: NSObject, OSNotificationLifecycleListener, OSNotificationClickListener {
     static let shared = PushNotificationService()
     
     private var isInitialized = false
+    
+    /// Pending user ID to login after initialization (if loginUser called before init)
+    private var pendingUserId: String?
     
     private override init() {
         super.init()
@@ -46,6 +50,13 @@ class PushNotificationService: NSObject, OSNotificationLifecycleListener, OSNoti
         
         // Set up notification click handler for deep linking
         OneSignal.Notifications.addClickListener(self)
+        
+        // Process any pending login that was called before initialization
+        if let userId = pendingUserId {
+            print("🔔 [PushNotificationService] Processing pending login for user: \(userId)")
+            pendingUserId = nil
+            performLogin(userId: userId)
+        }
     }
     
     /// Link the device to a Supabase user ID
@@ -53,20 +64,52 @@ class PushNotificationService: NSObject, OSNotificationLifecycleListener, OSNoti
     /// This sets the External ID to identify users consistently across devices
     func loginUser(userId: String) {
         guard isInitialized else {
-            print("⚠️ [PushNotificationService] Cannot login user - OneSignal not initialized")
+            // OneSignal not ready yet - queue the login for later
+            print("🔔 [PushNotificationService] OneSignal not initialized yet - queuing login for user: \(userId)")
+            pendingUserId = userId
             return
         }
         
+        performLogin(userId: userId)
+    }
+    
+    /// Actually perform the login
+    /// Notification permission will be requested after ATT completes
+    private func performLogin(userId: String) {
         // Link the device to the Supabase UUID
         // OneSignal will use this external_id to target notifications
         OneSignal.login(userId)
         print("🔔 [PushNotificationService] Linked device to User ID: \(userId)")
         
-        // Request permission after user is identified (better UX)
-        // This can also be deferred to a specific UI action or in-app message
-        OneSignal.Notifications.requestPermission({ accepted in
-            print("🔔 [PushNotificationService] User accepted notifications: \(accepted)")
-        }, fallbackToSettings: false)
+        // Note: Notification permission will be requested after ATT completes
+        // This is handled in AppDelegate.requestATTPermissionAfterSignIn()
+    }
+    
+    /// Request notification permission if not already determined
+    /// Should be called after ATT permission is complete
+    func requestNotificationPermissionIfNeeded() {
+        guard isInitialized else {
+            print("🔔 [PushNotificationService] Cannot request permission - OneSignal not initialized")
+            return
+        }
+        
+        // Note: We don't check OneSignal.User.onesignalId because it's assigned asynchronously
+        // by OneSignal's servers and may not be available immediately after login.
+        // Notification permission can be requested without being logged in.
+        
+        // Check current notification permission status
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                if settings.authorizationStatus == .notDetermined {
+                    print("🔔 [PushNotificationService] Requesting notification permission...")
+                    OneSignal.Notifications.requestPermission({ accepted in
+                        print("🔔 [PushNotificationService] User accepted notifications: \(accepted)")
+                    }, fallbackToSettings: false)
+                } else {
+                    print("🔔 [PushNotificationService] Notification permission already determined: \(settings.authorizationStatus.rawValue)")
+                }
+            }
+        }
     }
     
     /// Unlink the device from the current user

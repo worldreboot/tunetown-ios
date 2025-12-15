@@ -54,6 +54,10 @@ struct ContentView: View {
                 SplashScreen(isAuthenticated: $isAuthenticated)
             }
         }
+        .onAppear {
+            // Note: ATT permission is now requested after user signs in, not on app launch
+            // This prevents the dialog from appearing on the sign-in page
+        }
         .onChange(of: isAuthenticated) { newValue in
             handleAuthenticationChange(newValue)
         }
@@ -182,6 +186,12 @@ struct ContentView: View {
                     print("🔍 [ContentView] Checking username status...")
                     await checkUsernameStatus()
                     
+                    // Link OneSignal device to Supabase user ID (queued if OneSignal not initialized yet)
+                    PushNotificationService.shared.loginUser(userId: userId)
+                    
+                    // Request ATT permission after user signs in (not on sign-in page)
+                    AppDelegate.requestATTPermissionAfterSignIn()
+                    
                     // Register device for App Attestation if no key exists (fixes bug where new users don't register on first sign-in)
                     // This ensures attestation registration happens immediately after sign-in, not just on app restart
                     if UserDefaults.standard.string(forKey: "TuneTown_Attestation_KeyID") == nil {
@@ -240,6 +250,9 @@ struct ContentView: View {
             // Check username status
             await checkUsernameStatus()
             
+            // Request ATT permission if user already has a session (app launch with existing session)
+            AppDelegate.requestATTPermissionAfterSignIn()
+            
             // Register device for App Attestation ONLY if no key exists (happy path - 99% of the time)
             // Error handling in signRequest() will catch edge cases (iCloud restore, server revocation)
             if UserDefaults.standard.string(forKey: "TuneTown_Attestation_KeyID") == nil {
@@ -256,21 +269,9 @@ struct ContentView: View {
                 print("🔐 [ContentView] Device key exists - skipping registration (happy path)")
             }
             
-            // Request IDFA and start AppsFlyer
+            // Set customer user ID for AppsFlyer (maps Supabase user ID)
+            // Note: ATT permission will be requested above, and AppsFlyer will start after ATT completes
             Task {
-                // Request tracking permission (needed for IDFA and AppsFlyer)
-                let idfa = await IDFAService.shared.requestIDFA()
-                
-                if let idfa = idfa {
-                    print("📱 [ContentView] IDFA for AppsFlyer: \(idfa)")
-                } else {
-                    print("⚠️ [ContentView] IDFA not available - user may have denied tracking or it's disabled")
-                }
-                
-                // Start AppsFlyer SDK (should be called after requesting ATT permission)
-                AppsFlyerService.shared.start()
-                
-                // Set customer user ID for AppsFlyer (maps Supabase user ID)
                 AppsFlyerService.shared.setCustomerUserId(userId)
                 
                 // Log initial user identification event

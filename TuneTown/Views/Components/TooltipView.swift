@@ -84,7 +84,7 @@ struct TriangleUp: Shape {
 
 #Preview {
     VStack {
-        TooltipView(text: "Tap to earn coins", color: Color(red: 1.0, green: 0.84, blue: 0.0), isDismissed: .constant(false))
+        TooltipView(text: "Play drops to earn coins!", color: Color(red: 1.0, green: 0.84, blue: 0.0), isDismissed: .constant(false))
         TooltipView(text: "Purchase an artist crate!", color: Color(red: 127/255, green: 108/255, blue: 255/255), isDismissed: .constant(false))
     }
     .padding()

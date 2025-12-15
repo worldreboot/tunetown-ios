@@ -68,7 +68,7 @@ struct HomeView: View {
                                 // Zero Coins Tooltip
                                 if (viewModel.inGameCurrency ?? 0.0) == 0.0 && !viewModel.isTooltipDismissed {
                                     TooltipView(
-                                        text: "Tap to earn coins",
+                                        text: "Play drops to earn coins!",
                                         color: Color(red: 1.0, green: 0.84, blue: 0.0),
                                         isDismissed: $viewModel.isTooltipDismissed
                                     )
@@ -150,10 +150,16 @@ struct HomeView: View {
                                     }
                                 }
                                 
-                                CurrencyDisplay(
-                                    amount: viewModel.inGameCurrency ?? 0.0,
-                                    size: .large
-                                )
+                                Button(action: {
+                                    print("🎮 [HomeView] Coin display tapped, setting showRhythmGameSelection = true")
+                                    showRhythmGameSelection = true
+                                }) {
+                                    CurrencyDisplay(
+                                        amount: viewModel.inGameCurrency ?? 0.0,
+                                        size: .large
+                                    )
+                                }
+                                .buttonStyle(PlainButtonStyle())
                             }
                             
                             Button(action: {

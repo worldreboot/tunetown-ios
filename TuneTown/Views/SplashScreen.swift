@@ -53,11 +53,16 @@ struct SplashScreen: View {
                     let spacing: CGFloat = 16
                     let itemWidth = cardWidth + spacing
                     let totalWidth = itemWidth * CGFloat(featuredCards.count)
-                    // Add extra height for epic card aura (aura extends ~20px above and below)
-                    // Also add padding for badges which may extend beyond card bounds (blur effects)
-                    let auraPadding: CGFloat = 40
-                    let badgePadding: CGFloat = 45 // Increased padding for badges
-                    let carouselHeight: CGFloat = 300 + auraPadding + badgePadding + 20 // Add more height buffer
+                    // Add extra height for card effects:
+                    // - Badge extends ~12px above card + glow effect (~20px more) = ~35px top
+                    // - Epic aura blur radius 35px + shadow = ~50px bottom
+                    let topEffectPadding: CGFloat = 35
+                    let bottomEffectPadding: CGFloat = 50
+                    // Legacy values kept for CarouselStrip compatibility (though not used internally anymore)
+                    let auraPadding: CGFloat = bottomEffectPadding
+                    let badgePadding: CGFloat = topEffectPadding
+                    // Total carousel height = card height + effect paddings + some margin for the text overlay
+                    let carouselHeight: CGFloat = cardHeight + topEffectPadding + bottomEffectPadding + 40
                     
                     ZStack(alignment: .top) {
                         CarouselStrip(
@@ -524,6 +529,11 @@ struct CarouselStrip: View {
     }
     
     var body: some View {
+        // Extra space needed for effects: badge extends ~30px above, aura extends ~40px below
+        let topEffectPadding: CGFloat = 35 // For badge + glow effects
+        let bottomEffectPadding: CGFloat = 50 // For epic aura blur (radius 35 + margin)
+        let effectCardHeight = cardHeight + topEffectPadding + bottomEffectPadding
+        
         ZStack {
             GeometryReader { geometry in
                 let screenWidth = max(geometry.size.width, UIScreen.main.bounds.width)
@@ -537,11 +547,11 @@ struct CarouselStrip: View {
                     totalCards: allCards.count
                 )
                 
-                HStack(spacing: spacing) {
+                HStack(alignment: .top, spacing: spacing) {
                     // Spacer for cards before visible range
                     if visibleRange.lowerBound > 0 {
                         Color.clear
-                            .frame(width: CGFloat(visibleRange.lowerBound) * itemWidth, height: cardHeight)
+                            .frame(width: CGFloat(visibleRange.lowerBound) * itemWidth, height: effectCardHeight)
                     }
                     
                     // Only render visible cards
@@ -555,23 +565,22 @@ struct CarouselStrip: View {
                                 enableScrollAnimation: true,
                                 enable3DGestures: false
                             )
-                            .frame(width: cardWidth, height: cardHeight, alignment: .top)
-                            // drawingGroup applied to individual cards for optimization
-                            .drawingGroup() 
+                            // Give cards enough vertical space for effects without clipping
+                            .frame(width: cardWidth, height: effectCardHeight, alignment: .center)
+                            // drawingGroup causes clipping - only use on non-epic cards
+                            // Remove drawingGroup entirely to allow effects to render properly
                         }
                     }
                     
                     // Spacer for cards after visible range
                     if visibleRange.upperBound < allCards.count {
                         Color.clear
-                            .frame(width: CGFloat(allCards.count - visibleRange.upperBound) * itemWidth, height: cardHeight)
+                            .frame(width: CGFloat(allCards.count - visibleRange.upperBound) * itemWidth, height: effectCardHeight)
                     }
                 }
                 .offset(x: scrollOffset)
                 // Use minWidth to ensure container is at least screen width, alignment leading
                 .frame(minWidth: geometry.size.width, alignment: .leading)
-                .padding(.top, badgePadding)
-                .padding(.bottom, auraPadding / 2)
                 .padding(.leading, cardWidth / 2) // Maintain left padding
                 // Add significant right padding to prevent clipping of last card
                 .padding(.trailing, cardWidth * 2) 

@@ -1,6 +1,10 @@
 import SwiftUI
 import Supabase
 import PhotosUI
+import AppTrackingTransparency
+import UserNotifications
+import Contacts
+import Photos
 
 struct SettingsMenu: View {
     var onClose: () -> Void
@@ -47,6 +51,12 @@ struct SettingsMenu: View {
     @State private var isPro: Bool = false
     @State private var hasActiveBoost: Bool = false
     @State private var isLoadingSubscriptionStatus = false
+    
+    // Permission statuses
+    @State private var trackingPermissionStatus: ATTrackingManager.AuthorizationStatus? = nil
+    @State private var notificationPermissionStatus: UNAuthorizationStatus? = nil
+    @State private var contactsPermissionStatus: CNAuthorizationStatus? = nil
+    @State private var photoLibraryPermissionStatus: PHAuthorizationStatus? = nil
     
     var body: some View {
         ZStack {
@@ -187,60 +197,229 @@ struct SettingsMenu: View {
                             // SUBSCRIPTION Section
                             SettingsSection(title: "SUBSCRIPTION") {
                                 // Pro Status
-                                HStack(spacing: 12) {
-                                    Image(systemName: "star.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundColor(Color(red: 255/255, green: 215/255, blue: 0/255))
-                                        .frame(width: 24)
-                                    
-                                    Text("Pro")
-                                        .font(.system(size: 16))
-                                        .foregroundColor(.white)
-                                    
-                                    Spacer()
-                                    
-                                    if isLoadingSubscriptionStatus {
-                                        ProgressView()
-                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                                            .scaleEffect(0.8)
-                                    } else {
-                                        Text(isPro ? "Active" : "Inactive")
-                                            .font(.system(size: 14, weight: .semibold))
-                                            .foregroundColor(isPro ? Color(red: 76/255, green: 217/255, blue: 100/255) : Color(red: 160/255, green: 160/255, blue: 160/255))
+                                Button(action: {
+                                    // Trigger Superwall paywall for Pro
+                                    SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
+                                        // After paywall is dismissed, refresh subscription status in case user subscribed
+                                        Task {
+                                            await fetchSubscriptionStatus()
+                                        }
                                     }
+                                }) {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "star.fill")
+                                            .font(.system(size: 20))
+                                            .foregroundColor(Color(red: 255/255, green: 215/255, blue: 0/255))
+                                            .frame(width: 24)
+                                        
+                                        Text("Pro")
+                                            .font(.system(size: 16))
+                                            .foregroundColor(.white)
+                                        
+                                        Spacer()
+                                        
+                                        if isLoadingSubscriptionStatus {
+                                            ProgressView()
+                                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                                .scaleEffect(0.8)
+                                        } else {
+                                            Text(isPro ? "Active" : "Inactive")
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundColor(isPro ? Color(red: 76/255, green: 217/255, blue: 100/255) : Color(red: 160/255, green: 160/255, blue: 160/255))
+                                        }
+                                    }
+                                    .padding(.vertical, 16)
+                                    .padding(.horizontal, 16)
+                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+                                    .cornerRadius(12)
                                 }
-                                .padding(.vertical, 16)
-                                .padding(.horizontal, 16)
-                                .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-                                .cornerRadius(12)
                                 
                                 // Boost Status
-                                HStack(spacing: 12) {
-                                    Image(systemName: "bolt.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundColor(Color(red: 255/255, green: 193/255, blue: 7/255))
-                                        .frame(width: 24)
-                                    
-                                    Text("Boost")
-                                        .font(.system(size: 16))
-                                        .foregroundColor(.white)
-                                    
-                                    Spacer()
-                                    
-                                    if isLoadingSubscriptionStatus {
-                                        ProgressView()
-                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                                            .scaleEffect(0.8)
-                                    } else {
-                                        Text(hasActiveBoost ? "Active" : "Inactive")
-                                            .font(.system(size: 14, weight: .semibold))
-                                            .foregroundColor(hasActiveBoost ? Color(red: 76/255, green: 217/255, blue: 100/255) : Color(red: 160/255, green: 160/255, blue: 160/255))
+                                Button(action: {
+                                    // Trigger Superwall paywall for Boost
+                                    SuperwallManager.shared.forcePresentPaywall(placement: "boost_trigger") {
+                                        // After paywall is dismissed, refresh subscription status in case user subscribed
+                                        Task {
+                                            await fetchSubscriptionStatus()
+                                        }
                                     }
+                                }) {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "bolt.fill")
+                                            .font(.system(size: 20))
+                                            .foregroundColor(Color(red: 255/255, green: 193/255, blue: 7/255))
+                                            .frame(width: 24)
+                                        
+                                        Text("Boost")
+                                            .font(.system(size: 16))
+                                            .foregroundColor(.white)
+                                        
+                                        Spacer()
+                                        
+                                        if isLoadingSubscriptionStatus {
+                                            ProgressView()
+                                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                                .scaleEffect(0.8)
+                                        } else {
+                                            Text(hasActiveBoost ? "Active" : "Inactive")
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundColor(hasActiveBoost ? Color(red: 76/255, green: 217/255, blue: 100/255) : Color(red: 160/255, green: 160/255, blue: 160/255))
+                                        }
+                                    }
+                                    .padding(.vertical, 16)
+                                    .padding(.horizontal, 16)
+                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+                                    .cornerRadius(12)
                                 }
-                                .padding(.vertical, 16)
-                                .padding(.horizontal, 16)
-                                .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-                                .cornerRadius(12)
+                            }
+                            
+                            // PERMISSIONS Section
+                            SettingsSection(title: "PERMISSIONS") {
+                                // Tracking Permission
+                                Button(action: {
+                                    handleTrackingPermissionTap()
+                                }) {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack {
+                                            Image(systemName: "hand.raised.fill")
+                                                .font(.system(size: 20))
+                                                .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                                .frame(width: 32)
+                                            
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text("Tracking Permission")
+                                                    .font(.system(size: 16, weight: .medium))
+                                                    .foregroundColor(.white)
+                                                
+                                                if #available(iOS 14, *) {
+                                                    Text(getTrackingStatusText())
+                                                        .font(.system(size: 14, weight: .semibold))
+                                                        .foregroundColor(trackingStatusColor)
+                                                } else {
+                                                    Text("Not Available")
+                                                        .font(.system(size: 14, weight: .semibold))
+                                                        .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                                                }
+                                            }
+                                            
+                                            Spacer()
+                                            
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                                        }
+                                        .padding(.vertical, 8)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 16)
+                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+                                    .cornerRadius(12)
+                                }
+                                
+                                // Notification Permission
+                                Button(action: {
+                                    handleNotificationPermissionTap()
+                                }) {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack {
+                                            Image(systemName: "bell.fill")
+                                                .font(.system(size: 20))
+                                                .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                                .frame(width: 32)
+                                            
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text("Notification Permission")
+                                                    .font(.system(size: 16, weight: .medium))
+                                                    .foregroundColor(.white)
+                                                
+                                                Text(getNotificationStatusText())
+                                                    .font(.system(size: 14, weight: .semibold))
+                                                    .foregroundColor(notificationStatusColor)
+                                            }
+                                            
+                                            Spacer()
+                                            
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                                        }
+                                        .padding(.vertical, 8)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 16)
+                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+                                    .cornerRadius(12)
+                                }
+                                
+                                // Contacts Permission
+                                Button(action: {
+                                    handleContactsPermissionTap()
+                                }) {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack {
+                                            Image(systemName: "person.2.fill")
+                                                .font(.system(size: 20))
+                                                .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                                .frame(width: 32)
+                                            
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text("Contacts Permission")
+                                                    .font(.system(size: 16, weight: .medium))
+                                                    .foregroundColor(.white)
+                                                
+                                                Text(getContactsStatusText())
+                                                    .font(.system(size: 14, weight: .semibold))
+                                                    .foregroundColor(contactsStatusColor)
+                                            }
+                                            
+                                            Spacer()
+                                            
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                                        }
+                                        .padding(.vertical, 8)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 16)
+                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+                                    .cornerRadius(12)
+                                }
+                                
+                                // Photo Library Permission
+                                Button(action: {
+                                    handlePhotoLibraryPermissionTap()
+                                }) {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack {
+                                            Image(systemName: "photo.fill")
+                                                .font(.system(size: 20))
+                                                .foregroundColor(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                                .frame(width: 32)
+                                            
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text("Photo Library Permission")
+                                                    .font(.system(size: 16, weight: .medium))
+                                                    .foregroundColor(.white)
+                                                
+                                                Text(getPhotoLibraryStatusText())
+                                                    .font(.system(size: 14, weight: .semibold))
+                                                    .foregroundColor(photoLibraryStatusColor)
+                                            }
+                                            
+                                            Spacer()
+                                            
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundColor(Color(red: 160/255, green: 160/255, blue: 160/255))
+                                        }
+                                        .padding(.vertical, 8)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 16)
+                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+                                    .cornerRadius(12)
+                                }
                             }
                             
                             // APP Section - Hidden for now
@@ -561,6 +740,10 @@ struct SettingsMenu: View {
             Text("Your account has been successfully deleted.")
         }
         .onAppear {
+            loadTrackingPermissionStatus()
+            loadNotificationPermissionStatus()
+            loadContactsPermissionStatus()
+            loadPhotoLibraryPermissionStatus()
             Task {
                 await fetchCurrentUserId()
                 await fetchProfile()
@@ -857,6 +1040,297 @@ struct SettingsMenu: View {
             await MainActor.run {
                 self.isLoadingSubscriptionStatus = false
             }
+        }
+    }
+    
+    private func loadTrackingPermissionStatus() {
+        if #available(iOS 14, *) {
+            trackingPermissionStatus = IDFAService.shared.getTrackingAuthorizationStatus()
+        }
+    }
+    
+    private func loadNotificationPermissionStatus() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                self.notificationPermissionStatus = settings.authorizationStatus
+            }
+        }
+    }
+    
+    private func handleTrackingPermissionTap() {
+        if #available(iOS 14, *) {
+            guard let status = trackingPermissionStatus else {
+                return
+            }
+            
+            switch status {
+            case .notDetermined:
+                // Request permission
+                Task {
+                    let newStatus = await ATTrackingManager.requestTrackingAuthorization()
+                    await MainActor.run {
+                        self.trackingPermissionStatus = newStatus
+                    }
+                }
+            case .denied, .restricted, .authorized:
+                // Open Settings app to change permission
+                if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(settingsURL)
+                }
+            @unknown default:
+                break
+            }
+        }
+    }
+    
+    private func handleNotificationPermissionTap() {
+        guard let status = notificationPermissionStatus else {
+            return
+        }
+        
+        switch status {
+        case .notDetermined:
+            // Request permission
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, error in
+                DispatchQueue.main.async {
+                    if let error = error {
+                        print("⚠️ [SettingsMenu] Error requesting notification permission: \(error)")
+                    }
+                    // Reload status
+                    self.loadNotificationPermissionStatus()
+                }
+            }
+        case .denied, .authorized, .provisional, .ephemeral:
+            // Open Settings app to change permission
+            if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(settingsURL)
+            }
+        @unknown default:
+            break
+        }
+    }
+    
+    private func loadContactsPermissionStatus() {
+        contactsPermissionStatus = CNContactStore.authorizationStatus(for: .contacts)
+    }
+    
+    private func loadPhotoLibraryPermissionStatus() {
+        photoLibraryPermissionStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    }
+    
+    private func handleContactsPermissionTap() {
+        guard let status = contactsPermissionStatus else {
+            return
+        }
+        
+        switch status {
+        case .notDetermined:
+            // Request permission
+            let store = CNContactStore()
+            store.requestAccess(for: .contacts) { granted, error in
+                DispatchQueue.main.async {
+                    if let error = error {
+                        print("⚠️ [SettingsMenu] Error requesting contacts permission: \(error)")
+                    }
+                    // Reload status
+                    self.loadContactsPermissionStatus()
+                }
+            }
+        case .denied, .restricted, .authorized:
+            // Open Settings app to change permission
+            if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(settingsURL)
+            }
+        @unknown default:
+            break
+        }
+    }
+    
+    private func handlePhotoLibraryPermissionTap() {
+        guard let status = photoLibraryPermissionStatus else {
+            return
+        }
+        
+        switch status {
+        case .notDetermined, .limited:
+            // Request permission
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { newStatus in
+                DispatchQueue.main.async {
+                    self.photoLibraryPermissionStatus = newStatus
+                }
+            }
+        case .denied, .restricted, .authorized:
+            // Open Settings app to change permission
+            if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(settingsURL)
+            }
+        @unknown default:
+            break
+        }
+    }
+    
+    @available(iOS 14, *)
+    private func getTrackingStatusText() -> String {
+        guard let status = trackingPermissionStatus else {
+            return "Unknown"
+        }
+        
+        switch status {
+        case .authorized:
+            return "Allowed"
+        case .denied:
+            return "Denied"
+        case .restricted:
+            return "Restricted"
+        case .notDetermined:
+            return "Not Asked"
+        @unknown default:
+            return "Unknown"
+        }
+    }
+    
+    private func getNotificationStatusText() -> String {
+        guard let status = notificationPermissionStatus else {
+            return "Unknown"
+        }
+        
+        switch status {
+        case .authorized:
+            return "Allowed"
+        case .denied:
+            return "Denied"
+        case .notDetermined:
+            return "Not Asked"
+        case .provisional:
+            return "Provisional"
+        case .ephemeral:
+            return "Ephemeral"
+        @unknown default:
+            return "Unknown"
+        }
+    }
+    
+    private var trackingStatusColor: Color {
+        if #available(iOS 14, *) {
+            guard let status = trackingPermissionStatus else {
+                return Color(red: 160/255, green: 160/255, blue: 160/255)
+            }
+            
+            switch status {
+            case .authorized:
+                return Color(red: 76/255, green: 217/255, blue: 100/255) // Green
+            case .denied:
+                return Color(red: 255/255, green: 107/255, blue: 107/255) // Red
+            case .restricted:
+                return Color(red: 255/255, green: 193/255, blue: 7/255) // Yellow/Orange
+            case .notDetermined:
+                return Color(red: 160/255, green: 160/255, blue: 160/255) // Gray
+            @unknown default:
+                return Color(red: 160/255, green: 160/255, blue: 160/255)
+            }
+        } else {
+            return Color(red: 160/255, green: 160/255, blue: 160/255)
+        }
+    }
+    
+    private var notificationStatusColor: Color {
+        guard let status = notificationPermissionStatus else {
+            return Color(red: 160/255, green: 160/255, blue: 160/255)
+        }
+        
+        switch status {
+        case .authorized:
+            return Color(red: 76/255, green: 217/255, blue: 100/255) // Green
+        case .denied:
+            return Color(red: 255/255, green: 107/255, blue: 107/255) // Red
+        case .notDetermined:
+            return Color(red: 160/255, green: 160/255, blue: 160/255) // Gray
+        case .provisional:
+            return Color(red: 255/255, green: 193/255, blue: 7/255) // Yellow/Orange
+        case .ephemeral:
+            return Color(red: 255/255, green: 193/255, blue: 7/255) // Yellow/Orange
+        @unknown default:
+            return Color(red: 160/255, green: 160/255, blue: 160/255)
+        }
+    }
+    
+    private func getContactsStatusText() -> String {
+        guard let status = contactsPermissionStatus else {
+            return "Unknown"
+        }
+        
+        switch status {
+        case .authorized:
+            return "Allowed"
+        case .denied:
+            return "Denied"
+        case .restricted:
+            return "Restricted"
+        case .notDetermined:
+            return "Not Asked"
+        @unknown default:
+            return "Unknown"
+        }
+    }
+    
+    private func getPhotoLibraryStatusText() -> String {
+        guard let status = photoLibraryPermissionStatus else {
+            return "Unknown"
+        }
+        
+        switch status {
+        case .authorized:
+            return "Allowed"
+        case .limited:
+            return "Limited"
+        case .denied:
+            return "Denied"
+        case .restricted:
+            return "Restricted"
+        case .notDetermined:
+            return "Not Asked"
+        @unknown default:
+            return "Unknown"
+        }
+    }
+    
+    private var contactsStatusColor: Color {
+        guard let status = contactsPermissionStatus else {
+            return Color(red: 160/255, green: 160/255, blue: 160/255)
+        }
+        
+        switch status {
+        case .authorized:
+            return Color(red: 76/255, green: 217/255, blue: 100/255) // Green
+        case .denied:
+            return Color(red: 255/255, green: 107/255, blue: 107/255) // Red
+        case .restricted:
+            return Color(red: 255/255, green: 193/255, blue: 7/255) // Yellow/Orange
+        case .notDetermined:
+            return Color(red: 160/255, green: 160/255, blue: 160/255) // Gray
+        @unknown default:
+            return Color(red: 160/255, green: 160/255, blue: 160/255)
+        }
+    }
+    
+    private var photoLibraryStatusColor: Color {
+        guard let status = photoLibraryPermissionStatus else {
+            return Color(red: 160/255, green: 160/255, blue: 160/255)
+        }
+        
+        switch status {
+        case .authorized:
+            return Color(red: 76/255, green: 217/255, blue: 100/255) // Green
+        case .limited:
+            return Color(red: 255/255, green: 193/255, blue: 7/255) // Yellow/Orange
+        case .denied:
+            return Color(red: 255/255, green: 107/255, blue: 107/255) // Red
+        case .restricted:
+            return Color(red: 255/255, green: 193/255, blue: 7/255) // Yellow/Orange
+        case .notDetermined:
+            return Color(red: 160/255, green: 160/255, blue: 160/255) // Gray
+        @unknown default:
+            return Color(red: 160/255, green: 160/255, blue: 160/255)
         }
     }
 }

@@ -62,7 +62,7 @@ struct RhythmGameSelectionView: View {
                     Text("No drops available")
                         .font(.headline)
                         .foregroundColor(.white)
-                    Text("Open some crates to get drops you can play!")
+                    Text("Open some crates to get drops you can play to earn coins!")
                         .font(.caption)
                         .foregroundColor(.gray)
                         .multilineTextAlignment(.center)
