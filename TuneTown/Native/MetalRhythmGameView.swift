@@ -131,6 +131,7 @@ private struct RhythmNoteState {
     var missed = false
     var holdingPointerId: Int?
     var holdStarted = false
+    var holdStartAccuracy: Float = 0
 }
 
 private enum RhythmInputPhase {
@@ -328,13 +329,22 @@ final class MetalRhythmSession: ObservableObject {
         let note = chart.notes[noteIndex]
         let delta = audioTime - note.timeSeconds
         let judgement = RhythmRules.judgement(delta: delta)
-        guard judgement != .miss else { return }
+        if judgement == .miss {
+            noteStates[noteIndex].missed = true
+            let judgementTime = judgementTime(for: note)
+            enqueue(.miss, lane: lane, noteTime: judgementTime, inputTime: audioTime, delta: audioTime - judgementTime, coverage: 0)
+            advanceLaneCursor(lane)
+            return
+        }
         
-        noteStates[noteIndex].hit = true
         if note.type == .hold {
             noteStates[noteIndex].holdStarted = true
             noteStates[noteIndex].holdingPointerId = pointerId
+            noteStates[noteIndex].holdStartAccuracy = RhythmRules.accuracy(judgement)
+            return
         }
+
+        noteStates[noteIndex].hit = true
         enqueue(judgement, lane: lane, noteTime: note.timeSeconds, inputTime: audioTime, delta: delta, coverage: 1)
         advanceLaneCursor(lane)
     }
@@ -350,13 +360,7 @@ final class MetalRhythmSession: ObservableObject {
         lanePresses[touch.lane] = 0.35
         guard let noteIndex = touch.noteIndex, let chart, chart.notes[noteIndex].type == .hold else { return }
         
-        let note = chart.notes[noteIndex]
-        let releaseTarget = note.timeSeconds + note.durationSeconds
-        if audioTime + RhythmRules.goodWindow < releaseTarget {
-            noteStates[noteIndex].missed = true
-            enqueue(.miss, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: audioTime - releaseTarget, coverage: 0)
-        }
-        noteStates[noteIndex].holdingPointerId = nil
+        completeHold(noteIndex: noteIndex, audioTime: audioTime)
     }
     
     func pollCompletedRun() -> RhythmRunSummary? {
@@ -455,7 +459,7 @@ final class MetalRhythmSession: ObservableObject {
                     
                     let endTime = note.timeSeconds + max(0, note.durationSeconds)
                     let noteState = noteStates[index]
-                    let activeHitHold = note.type == .hold && noteState.hit && !noteState.missed && audioTime <= endTime
+                    let activeHitHold = note.type == .hold && noteState.holdStarted && !noteState.hit && !noteState.missed && audioTime <= endTime
                     if !noteState.missed && (!noteState.hit || activeHitHold) {
                         model.notes.append(
                             RhythmRenderNote(
@@ -484,12 +488,39 @@ final class MetalRhythmSession: ObservableObject {
             while laneCursors[lane] < chart.lanes[lane].count {
                 let noteIndex = chart.lanes[lane][laneCursors[lane]]
                 let note = chart.notes[noteIndex]
-                let endTime = note.timeSeconds + max(0, note.durationSeconds)
                 if noteStates[noteIndex].hit || noteStates[noteIndex].missed {
                     laneCursors[lane] += 1
                     continue
                 }
-                if audioTime > endTime + RhythmRules.missWindow {
+                
+                if note.type == .hold {
+                    if noteStates[noteIndex].holdStarted {
+                        let releaseTarget = note.timeSeconds + max(0, note.durationSeconds)
+                        if let pointerId = noteStates[noteIndex].holdingPointerId,
+                           activeTouches[pointerId] != nil,
+                           audioTime >= releaseTarget {
+                            completeHold(noteIndex: noteIndex, audioTime: audioTime)
+                            continue
+                        }
+                        if audioTime > releaseTarget + RhythmRules.missWindow {
+                            noteStates[noteIndex].holdStarted = false
+                            noteStates[noteIndex].holdingPointerId = nil
+                            noteStates[noteIndex].missed = true
+                            enqueue(.miss, lane: lane, noteTime: releaseTarget, inputTime: audioTime, delta: audioTime - releaseTarget, coverage: 0)
+                            laneCursors[lane] += 1
+                            continue
+                        }
+                    } else if audioTime > note.timeSeconds + RhythmRules.missWindow {
+                        noteStates[noteIndex].missed = true
+                        let noteTime = judgementTime(for: note)
+                        enqueue(.miss, lane: lane, noteTime: noteTime, inputTime: audioTime, delta: audioTime - noteTime, coverage: 0)
+                        laneCursors[lane] += 1
+                        continue
+                    }
+                    break
+                }
+                
+                if audioTime > note.timeSeconds + RhythmRules.missWindow {
                     noteStates[noteIndex].missed = true
                     enqueue(.miss, lane: lane, noteTime: note.timeSeconds, inputTime: audioTime, delta: audioTime - note.timeSeconds, coverage: 0)
                     laneCursors[lane] += 1
@@ -535,7 +566,7 @@ final class MetalRhythmSession: ObservableObject {
         while cursor < laneNotes.count {
             let index = laneNotes[cursor]
             let note = chart.notes[index]
-            if noteStates[index].hit || noteStates[index].missed {
+            if noteStates[index].hit || noteStates[index].missed || noteStates[index].holdStarted {
                 cursor += 1
                 continue
             }
@@ -549,6 +580,43 @@ final class MetalRhythmSession: ObservableObject {
             cursor += 1
         }
         return best?.index
+    }
+    
+    private func judgementTime(for note: ChartNote) -> Double {
+        if note.type == .hold {
+            return note.timeSeconds + max(0, note.durationSeconds)
+        }
+        return note.timeSeconds
+    }
+    
+    private func completeHold(noteIndex: Int, audioTime: Double) {
+        guard let chart, chart.notes.indices.contains(noteIndex) else { return }
+        guard noteStates[noteIndex].holdStarted, !noteStates[noteIndex].hit, !noteStates[noteIndex].missed else { return }
+        
+        let note = chart.notes[noteIndex]
+        let releaseTarget = note.timeSeconds + max(0, note.durationSeconds)
+        let delta = audioTime - releaseTarget
+        let judgement = RhythmRules.judgement(delta: delta)
+        let startAccuracy = noteStates[noteIndex].holdStartAccuracy
+        let pointerId = noteStates[noteIndex].holdingPointerId
+        
+        noteStates[noteIndex].holdStarted = false
+        noteStates[noteIndex].holdingPointerId = nil
+        
+        if judgement == .miss {
+            noteStates[noteIndex].missed = true
+            enqueue(.miss, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: delta, coverage: 0)
+        } else {
+            noteStates[noteIndex].hit = true
+            let finalAccuracy = min(startAccuracy, RhythmRules.accuracy(judgement))
+            enqueue(judgement, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: delta, coverage: finalAccuracy)
+        }
+        
+        if let pointerId, var touch = activeTouches[pointerId], touch.noteIndex == noteIndex {
+            touch.noteIndex = nil
+            activeTouches[pointerId] = touch
+        }
+        advanceLaneCursor(note.lane)
     }
     
     private func advanceLaneCursor(_ lane: Int) {
