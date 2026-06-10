@@ -98,6 +98,8 @@ struct TouchState {
 
 class RhythmGameEngine {
 public:
+    static constexpr int kLaneCount = 4;
+
     RhythmGameEngine(int width, int height);
     ~RhythmGameEngine();
 
@@ -169,12 +171,12 @@ private:
     int noteCount_ = 0;
     
     std::vector<NoteState> noteStates_;
-    std::array<LaneVisualState, 3> laneVisuals_;
+    std::array<LaneVisualState, kLaneCount> laneVisuals_;
     std::vector<JudgementEvent> pendingEvents_;
-    std::array<std::vector<size_t>, 3> laneNoteIndices_;
-    std::array<size_t, 3> laneNextCursor_;
+    std::array<std::vector<size_t>, kLaneCount> laneNoteIndices_;
+    std::array<size_t, kLaneCount> laneNextCursor_;
     std::map<int, TouchState> activeTouches_;
-    std::array<int, 3> laneTouchCounts_{};
+    std::array<int, kLaneCount> laneTouchCounts_{};
 
     // Graphics
     GLuint program_ = 0;
@@ -227,4 +229,3 @@ private:
 
     float travelTimeSeconds_ = 2.2f;
 };
-

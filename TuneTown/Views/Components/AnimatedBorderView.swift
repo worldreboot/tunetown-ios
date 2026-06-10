@@ -15,6 +15,11 @@ struct AnimatedBorderView: View {
     // New prop to create an open U-shaped border (no top edge)
     var isOpenTop: Bool = false
     
+    // When true, renders a single static frame instead of running the 60Hz
+    // TimelineView loop. Used to stop background work while covered by other
+    // screens (e.g. while the rhythm game is being played).
+    var isPaused: Bool = false
+    
     @State private var animationPhase: Double = 0
     @State private var rotationAngle: Double = 0
     
@@ -109,14 +114,24 @@ struct AnimatedBorderView: View {
     }
     
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.016)) { timeline in
+        if isPaused {
+            // Single static draw; no per-frame invalidation while paused
             Canvas { context, size in
-                let time = timeline.date.timeIntervalSince1970
+                drawBorder(context: context, size: size, time: 0)
+            }
+        } else {
+            TimelineView(.periodic(from: .now, by: 0.016)) { timeline in
+                Canvas { context, size in
+                    drawBorder(context: context, size: size, time: timeline.date.timeIntervalSince1970)
+                }
+            }
+        }
+    }
+    
+    private func drawBorder(context: GraphicsContext, size: CGSize, time: TimeInterval) {
                 
                 // Calculate wave position based on time
                 let effectiveWaveSpeed = borderType.waveSpeed
-                let effectiveRotationSpeed = borderType.rotationSpeed
-                
                 // Create gradient colors for shimmer (use custom color if provided)
                 let colors = borderType.baseColorsWithCustom(customColor: customBorderColor)
                 
@@ -206,8 +221,6 @@ struct AnimatedBorderView: View {
                 // Highlight shimmer
                 let highlightAlpha = (sin(time * effectiveWaveSpeed * 2) * 0.5 + 0.5) * borderType.shimmerIntensity * 0.6
                 context.stroke(path, with: .color(colors.2.opacity(highlightAlpha)), lineWidth: borderWidth * 0.4)
-            }
-        }
     }
     
     // Helper function to create an open U-shaped path (no top edge)
@@ -379,4 +392,3 @@ struct AnimatedBorderView: View {
     .padding()
     .background(Color.black)
 }
-

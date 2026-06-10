@@ -14,6 +14,9 @@ struct CardView: View {
     var borderWidth: CGFloat = 12
     var staticBackgroundColor: String? = nil
     var isInteractive: Bool = true
+    // When true, suspends all per-frame work (border shimmer, sheen, aura,
+    // title scroll) so cards covered by another screen stop burning CPU.
+    var animationsPaused: Bool = false
     
     // OPTIMIZATION 1: Cache processed artist text to avoid recalculating 60 times per second
     private let processedArtistText: ProcessedText
@@ -90,7 +93,8 @@ struct CardView: View {
         enable3DGestures: Bool = false,
         borderWidth: CGFloat = 12,
         staticBackgroundColor: String? = nil,
-        isInteractive: Bool = true
+        isInteractive: Bool = true,
+        animationsPaused: Bool = false
     ) {
         self.card = card
         self.cardWidth = cardWidth
@@ -103,6 +107,7 @@ struct CardView: View {
         self.borderWidth = borderWidth
         self.staticBackgroundColor = staticBackgroundColor
         self.isInteractive = isInteractive
+        self.animationsPaused = animationsPaused
         
         // OPTIMIZATION 1: Calculate processed artist text once during initialization
         // This prevents expensive text processing from running 60 times per second during animations
@@ -137,12 +142,35 @@ struct CardView: View {
         // Frame matches card size - blur will naturally extend beyond
         .frame(width: cardWidth, height: cardHeight)
         .onAppear {
-            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
-                auraScale = 1.15
-                auraOpacity = 0.8
-                titleLightOpacity = 1.0
-                titleBlurRadius = 4.0
+            if !animationsPaused {
+                startEpicAnimations()
             }
+        }
+        .onChange(of: animationsPaused) { paused in
+            if paused {
+                stopEpicAnimations()
+            } else {
+                startEpicAnimations()
+            }
+        }
+    }
+    
+    private func startEpicAnimations() {
+        withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
+            auraScale = 1.15
+            auraOpacity = 0.8
+            titleLightOpacity = 1.0
+            titleBlurRadius = 4.0
+        }
+    }
+    
+    // Overwriting the repeatForever animation with a short one cancels it
+    private func stopEpicAnimations() {
+        withAnimation(.linear(duration: 0.1)) {
+            auraScale = 1.0
+            auraOpacity = 0.5
+            titleLightOpacity = 0.0
+            titleBlurRadius = 0.0
         }
     }
     
@@ -295,7 +323,8 @@ struct CardView: View {
                 topTrailingRadius: 0,
                 bottomLeadingRadius: 28,
                 bottomTrailingRadius: 28,
-                isOpenTop: true
+                isOpenTop: true,
+                isPaused: animationsPaused
             )
         }
         .frame(width: cardWidth, height: cardHeight * 0.4)
@@ -402,9 +431,10 @@ struct CardView: View {
                     needsScrolling = false
                 }
             }
-            // FIX: Using .task ensures the loop dies when View disappears or needsScrolling becomes false
-            .task(id: needsScrolling) {
-                if needsScrolling {
+            // FIX: Using .task ensures the loop dies when View disappears, needsScrolling
+            // becomes false, or animations are paused
+            .task(id: needsScrolling && !animationsPaused) {
+                if needsScrolling && !animationsPaused {
                     await runScrollAnimation(totalWidth: titleTextWidth)
                 } else {
                     titleScrollOffset = 0
@@ -444,8 +474,15 @@ struct CardView: View {
                             .frame(width: availableTextWidth, alignment: .leading)
                     )
                     .onAppear {
-                        withAnimation(.linear(duration: 2.5).repeatForever(autoreverses: false)) {
-                            titleShimmerOffset = availableTextWidth * 1.6
+                        if !animationsPaused {
+                            startSheenAnimation()
+                        }
+                    }
+                    .onChange(of: animationsPaused) { paused in
+                        if paused {
+                            stopSheenAnimation()
+                        } else {
+                            startSheenAnimation()
                         }
                     }
             }
@@ -602,6 +639,20 @@ struct CardView: View {
     
     // MARK: - Helpers & Logic
     
+    private func startSheenAnimation() {
+        titleShimmerOffset = -100
+        withAnimation(.linear(duration: 2.5).repeatForever(autoreverses: false)) {
+            titleShimmerOffset = availableTextWidth * 1.6
+        }
+    }
+    
+    // Overwriting the repeatForever animation with a short one cancels it
+    private func stopSheenAnimation() {
+        withAnimation(.linear(duration: 0.1)) {
+            titleShimmerOffset = -100
+        }
+    }
+    
     private func handlePress() {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { isPressed = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -673,9 +724,48 @@ extension View {
 }
 
 // MARK: - Color Extension
+
+/// Caches parsed hex colors. `Color(hex:)` is called from per-frame drawing
+/// code (e.g. AnimatedBorderView's Canvas), so parsing with Scanner each call
+/// shows up in profiles. Access is lock-protected for thread safety.
+private final class HexColorCache {
+    static let shared = HexColorCache()
+    private var cache: [String: Color?] = [:]
+    private let lock = NSLock()
+    
+    func color(for hex: String) -> Color?? {
+        lock.lock()
+        defer { lock.unlock() }
+        return cache[hex]
+    }
+    
+    func store(_ color: Color?, for hex: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        // Bound the cache; the app uses a finite palette so this rarely trips
+        if cache.count > 512 {
+            cache.removeAll(keepingCapacity: true)
+        }
+        cache[hex] = color
+    }
+}
+
 extension Color {
     init?(hex: String) {
-        let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        if let cached = HexColorCache.shared.color(for: hex) {
+            guard let color = cached else { return nil }
+            self = color
+            return
+        }
+        
+        let parsed = Color.parseHex(hex)
+        HexColorCache.shared.store(parsed, for: hex)
+        guard let parsed else { return nil }
+        self = parsed
+    }
+    
+    private static func parseHex(_ rawHex: String) -> Color? {
+        let hex = rawHex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         var int: UInt64 = 0
         Scanner(string: hex).scanHexInt64(&int)
         let a, r, g, b: UInt64
@@ -690,7 +780,7 @@ extension Color {
             return nil
         }
         
-        self.init(
+        return Color(
             .sRGB,
             red: Double(r) / 255,
             green: Double(g) / 255,

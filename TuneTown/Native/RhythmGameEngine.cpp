@@ -10,12 +10,14 @@
 
 namespace {
 constexpr const char* kTag = "RhythmGameEngine";
-constexpr int kLaneCount = 3;
 constexpr float kHighlightDuration = 0.35f;
 constexpr float kMissFlashDuration = 0.4f;
 constexpr float kNoteFadeDuration = 0.3f;
 constexpr float kPi = 3.1415926535f;
 constexpr float kMinSelectionCoverage = 0.05f;
+constexpr double kPerfectWindow = 0.050;
+constexpr double kGreatWindow = 0.100;
+constexpr double kGoodWindow = 0.150;
 
 // Pre-calculated Sin/Cos table for circles (Performance Optimization)
 constexpr int kCircleSegments = 24;
@@ -40,6 +42,34 @@ Color mixColor(const Color& from, const Color& to, float t) {
     result.b = from.b + (to.b - from.b) * clamped;
     result.a = from.a + (to.a - from.a) * clamped;
     return result;
+}
+
+JudgementType judgementForDelta(double deltaSeconds) {
+    const double absDelta = std::abs(deltaSeconds);
+    if (absDelta <= kPerfectWindow) return JudgementType::Perfect;
+    if (absDelta <= kGreatWindow) return JudgementType::Great;
+    if (absDelta <= kGoodWindow) return JudgementType::Good;
+    return JudgementType::Miss;
+}
+
+int pointsForJudgement(JudgementType judgement) {
+    switch (judgement) {
+        case JudgementType::Perfect: return 300;
+        case JudgementType::Great: return 200;
+        case JudgementType::Good: return 100;
+        case JudgementType::Okay:
+        case JudgementType::Miss: return 0;
+    }
+}
+
+float accuracyForJudgement(JudgementType judgement) {
+    switch (judgement) {
+        case JudgementType::Perfect: return 1.0f;
+        case JudgementType::Great: return 0.8f;
+        case JudgementType::Good: return 0.5f;
+        case JudgementType::Okay:
+        case JudgementType::Miss: return 0.0f;
+    }
 }
 
 GLuint compileShader(GLenum type, const char* source) {
@@ -133,15 +163,6 @@ void RhythmGameEngine::initializeChart() {
         note.timeSeconds = time;
         note.lane = i % kLaneCount;
         note.type = (i % 7 == 0) ? NoteType::Hold : NoteType::Tap;
-        // Add some random swipe notes
-        if (i % 5 == 0 && note.type == NoteType::Tap) {
-            note.type = NoteType::Swipe;
-            int dir = (i / 5) % 4;
-            if (dir == 0) note.swipeDirection = SwipeDirection::Up;
-            else if (dir == 1) note.swipeDirection = SwipeDirection::Down;
-            else if (dir == 2) note.swipeDirection = SwipeDirection::Left;
-            else note.swipeDirection = SwipeDirection::Right;
-        }
 
         if (note.type == NoteType::Hold) {
             note.durationSeconds = 0.8 + 0.15 * (i % 3);
@@ -216,6 +237,10 @@ void RhythmGameEngine::setChart(const ChartData& chart) {
     chart_ = chart;
     for (auto& note : chart_.notes) {
         note.lane = std::max(0, std::min(kLaneCount - 1, note.lane));
+        if (note.type == NoteType::Swipe) {
+            note.type = NoteType::Tap;
+            note.swipeDirection = SwipeDirection::None;
+        }
         if (note.type == NoteType::Hold && note.durationSeconds <= 0.01) {
             note.type = NoteType::Tap;
             note.durationSeconds = 0.0;
@@ -925,8 +950,7 @@ int RhythmGameEngine::handleTap(int lane, double timeSeconds, float x, float y, 
     size_t startCursor = laneNextCursor_[lane];
     
     size_t bestIndex = chart_.notes.size();
-    float bestCoverage = 0.0f;
-    float bestDistance = 10.0f;
+    double bestAbsDelta = missWindow_ + 1.0;
 
     for (size_t i = startCursor; i < indices.size(); ++i) {
         size_t noteIdx = indices[i];
@@ -940,15 +964,13 @@ int RhythmGameEngine::handleTap(int lane, double timeSeconds, float x, float y, 
         if (state.hit || state.missed || state.isHolding || note.type == NoteType::Swipe) {
             continue;
         }
-        const float centerY = timeToY(note.timeSeconds);
-        const float distance = std::fabs(centerY - hitCircleCenterY_);
-        const float coverage = overlapRatio(distance);
-        if (coverage < kMinSelectionCoverage) {
+        const double signedDelta = timeSeconds - note.timeSeconds;
+        const double absDelta = std::abs(signedDelta);
+        if (absDelta > missWindow_) {
             continue;
         }
-        if (coverage > bestCoverage || (std::abs(coverage - bestCoverage) < 1e-3f && distance < bestDistance)) {
-            bestCoverage = coverage;
-            bestDistance = distance;
+        if (absDelta < bestAbsDelta) {
+            bestAbsDelta = absDelta;
             bestIndex = noteIdx;
         }
     }
@@ -961,49 +983,34 @@ int RhythmGameEngine::handleTap(int lane, double timeSeconds, float x, float y, 
 
     auto& state = noteStates_[bestIndex];
     const auto& note = chart_.notes[bestIndex];
-
-    if (bestCoverage < minimumTapCoverage_) {
-        state.hit = false;
-        state.missed = true;
-        state.missTimeSeconds = timeSeconds;
-        highlightLane(lane, false);
-        combo_ = 0;
-        totalAccuracy_ += bestCoverage;
-        noteCount_++;
-        enqueueJudgement(JudgementType::Miss, lane, note.timeSeconds, timeSeconds, timeSeconds - note.timeSeconds, bestCoverage);
-        advanceLaneCursor(lane);
-        return -1;
-    }
+    const double signedDelta = timeSeconds - note.timeSeconds;
+    const JudgementType resultType = judgementForDelta(signedDelta);
 
     if (note.type == NoteType::Hold) {
+        if (resultType == JudgementType::Miss) {
+            state.hit = false;
+            state.missed = true;
+            state.missTimeSeconds = timeSeconds;
+            highlightLane(lane, false);
+            combo_ = 0;
+            totalAccuracy_ += 0.0f;
+            noteCount_++;
+            enqueueJudgement(JudgementType::Miss, lane, note.timeSeconds, timeSeconds, signedDelta, 0.0f);
+            advanceLaneCursor(lane);
+            return -1;
+        }
+
         state.isHolding = true;
         state.holdStartSeconds = timeSeconds;
         state.holdReleaseTargetSeconds = note.timeSeconds + note.durationSeconds;
-        state.holdStartCoverage = bestCoverage;
+        state.holdStartCoverage = accuracyForJudgement(resultType);
         state.holdingPointerId = pointerId;
         highlightLane(lane, true);
         return static_cast<int>(bestIndex);
     }
 
-    JudgementType resultType = JudgementType::Miss;
-    bool isSuccessfulHit = false;
-    if (bestCoverage >= perfectCoverageMin_) {
-        resultType = JudgementType::Perfect;
-        isSuccessfulHit = true;
-        score_ += 300;
-    } else if (bestCoverage >= greatCoverageMin_) {
-        resultType = JudgementType::Great;
-        isSuccessfulHit = true;
-        score_ += 200;
-    } else if (bestCoverage >= goodCoverageMin_) {
-        resultType = JudgementType::Good;
-        isSuccessfulHit = true;
-        score_ += 100;
-    } else if (bestCoverage >= okayCoverageMin_) {
-        resultType = JudgementType::Okay;
-        isSuccessfulHit = true;
-        score_ += 50;
-    }
+    const bool isSuccessfulHit = resultType != JudgementType::Miss;
+    score_ += pointsForJudgement(resultType);
 
     if (isSuccessfulHit) {
         state.hit = true;
@@ -1020,10 +1027,10 @@ int RhythmGameEngine::handleTap(int lane, double timeSeconds, float x, float y, 
         combo_ = 0;
     }
 
-    const double signedDelta = timeSeconds - note.timeSeconds;
-    totalAccuracy_ += bestCoverage;
+    const float accuracy = accuracyForJudgement(resultType);
+    totalAccuracy_ += accuracy;
     noteCount_++;
-    enqueueJudgement(resultType, lane, note.timeSeconds, timeSeconds, signedDelta, bestCoverage);
+    enqueueJudgement(resultType, lane, note.timeSeconds, timeSeconds, signedDelta, accuracy);
     advanceLaneCursor(lane);
     return -1;
 }
@@ -1171,30 +1178,20 @@ void RhythmGameEngine::handleHoldRelease(int noteIndex, int pointerId, double ti
                                      ? state.holdReleaseTargetSeconds
                                      : (note.timeSeconds + note.durationSeconds);
     const double signedDelta = timeSeconds - releaseTarget;
+    const JudgementType resultType = judgementForDelta(signedDelta);
     
-    // Gameplay Fix: Lenient Release
-    // If released AFTER target, or within missWindow before target => Perfect
-    // If released WAY too early => Miss
-    bool validRelease = false;
-    if (timeSeconds >= releaseTarget) {
-        validRelease = true; // Held long enough (or past end) - Perfect
-    } else if (releaseTarget - timeSeconds < missWindow_) {
-        validRelease = true; // Released slightly early but within window - Perfect
-    }
-    
-    if (validRelease) {
-        // Successful release - use best coverage (start or perfect)
-        const float finalCoverage = std::max(state.holdStartCoverage, perfectCoverageMin_);
+    if (resultType != JudgementType::Miss) {
+        const float finalAccuracy = std::min(state.holdStartCoverage, accuracyForJudgement(resultType));
         state.hit = true;
         state.missed = false;
         state.fadeStartSeconds = timeSeconds;
         highlightLane(note.lane, true);
         combo_ += 1;
         maxCombo_ = std::max(maxCombo_, combo_);
-        score_ += 300;
-        totalAccuracy_ += finalCoverage;
+        score_ += pointsForJudgement(resultType);
+        totalAccuracy_ += finalAccuracy;
         noteCount_++;
-        enqueueJudgement(JudgementType::Perfect, note.lane, releaseTarget, timeSeconds, signedDelta, finalCoverage);
+        enqueueJudgement(resultType, note.lane, releaseTarget, timeSeconds, signedDelta, finalAccuracy);
         advanceLaneCursor(note.lane);
         return;
     }
@@ -1276,4 +1273,3 @@ void RhythmGameEngine::advanceLaneCursor(int lane) {
         ++cursor;
     }
 }
-

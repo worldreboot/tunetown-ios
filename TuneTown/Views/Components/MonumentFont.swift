@@ -1,21 +1,21 @@
 import SwiftUI
 
 extension Font {
-    /// Monument Extended font - matches the React Native "MonumentExtended" font
-    static func monumentExtended(size: CGFloat) -> Font {
-        // Try different possible font names
+    /// Resolved once on first use. `monumentExtended(size:)` is called from view
+    /// bodies that can re-evaluate every frame, so probing UIFont names per call
+    /// is wasted work. nil means no Monument font is installed.
+    private static let monumentExtendedFontName: String? = {
         let fontNames = [
             "MonumentExtended-Regular",
             "MonumentExtended",
             "monument-extended",
             "Monument Extended",
-            "MonumentExtended-Regular",
             "Monument Extended Regular"
         ]
         
         for fontName in fontNames {
-            if let font = UIFont(name: fontName, size: size) {
-                return Font(font)
+            if UIFont(name: fontName, size: 12) != nil {
+                return fontName
             }
         }
         
@@ -23,13 +23,35 @@ extension Font {
         for family in UIFont.familyNames {
             if family.lowercased().contains("monument") {
                 for name in UIFont.fontNames(forFamilyName: family) {
-                    if let font = UIFont(name: name, size: size) {
-                        return Font(font)
+                    if UIFont(name: name, size: 12) != nil {
+                        return name
                     }
                 }
             }
         }
-        return .system(size: size, weight: .bold)
+        return nil
+    }()
+    
+    private static var monumentFontCache: [CGFloat: Font] = [:]
+    private static let monumentFontCacheLock = NSLock()
+    
+    /// Monument Extended font - matches the React Native "MonumentExtended" font
+    static func monumentExtended(size: CGFloat) -> Font {
+        monumentFontCacheLock.lock()
+        defer { monumentFontCacheLock.unlock() }
+        
+        if let cached = monumentFontCache[size] {
+            return cached
+        }
+        
+        let font: Font
+        if let name = monumentExtendedFontName, let uiFont = UIFont(name: name, size: size) {
+            font = Font(uiFont)
+        } else {
+            font = .system(size: size, weight: .bold)
+        }
+        monumentFontCache[size] = font
+        return font
     }
     
     /// Monument Extended font with custom weight (if available)

@@ -386,6 +386,11 @@ class RhythmGameService {
         }
     }
     
+    private struct ErrorResponse: Codable {
+        let error: String?
+        let message: String?
+    }
+    
     func submitRun(
         dropId: Int,
         perfect: Int,
@@ -445,8 +450,9 @@ class RhythmGameService {
                 let session = try await SupabaseManager.client.auth.session
                 let authToken = session.accessToken
                 
-                // Build URL - use Cloudflare proxy instead of direct Supabase
-                let functionURL = "https://api.lilmomies.app/functions/v1/rhythm-game-submit-run"
+                let functionURL = SupabaseManager.url
+                    .appendingPathComponent("functions/v1/rhythm-game-submit-run")
+                    .absoluteString
                 guard let url = URL(string: functionURL) else {
                     throw NSError(domain: "RhythmGameService", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid function URL"])
                 }
@@ -455,6 +461,7 @@ class RhythmGameService {
                 var request = URLRequest(url: url)
                 request.httpMethod = "POST"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.setValue(SupabaseManager.anonKey, forHTTPHeaderField: "apikey")
                 request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
                 request.setValue(keyId, forHTTPHeaderField: "x-attest-key-id")
                 request.setValue(assertion, forHTTPHeaderField: "x-attest-assertion")
@@ -474,16 +481,9 @@ class RhythmGameService {
                 // Check HTTP status
                 if let httpResponse = urlResponse as? HTTPURLResponse {
                     if httpResponse.statusCode != 200 {
-                        // Try to parse error response
-                        struct ErrorResponse: Codable {
-                            let error: String?
-                            let message: String?
-                        }
-                        
-                        // Parse error response to check for device_not_registered
+                        // Parse error response to check for recoverable attestation key drift.
                         if let errorData = try? JSONDecoder().decode(ErrorResponse.self, from: data),
-                           let errorCode = errorData.error,
-                           errorCode == "device_not_registered" {
+                           isRecoverableDeviceKeyError(errorData) {
                             
                             // Prevent infinite retry loops
                             if isRetry {
@@ -493,7 +493,7 @@ class RhythmGameService {
                                 ])
                             }
                             
-                            print("⚠️ [RhythmGameService] Device not registered - clearing stale key and re-registering")
+                            print("⚠️ [RhythmGameService] Device key rejected - clearing stale key and re-registering")
                             
                             // Clear the stale key from UserDefaults
                             UserDefaults.standard.removeObject(forKey: "TuneTown_Attestation_KeyID")
@@ -534,12 +534,13 @@ class RhythmGameService {
                             }
                         }
                         
-                        // For other errors, log and throw
+                        // For other errors, preserve the server's rejection reason.
+                        let serverErrorMessage = serverErrorMessage(from: data) ?? "HTTP error: \(httpResponse.statusCode)"
                         if let errorMessage = String(data: data, encoding: .utf8) {
                             print("❌ [RhythmGameService] HTTP error \(httpResponse.statusCode): \(errorMessage)")
                         }
                         throw NSError(domain: "RhythmGameService", code: httpResponse.statusCode, userInfo: [
-                            NSLocalizedDescriptionKey: "HTTP error: \(httpResponse.statusCode)"
+                            NSLocalizedDescriptionKey: serverErrorMessage
                         ])
                     }
                 }
@@ -631,6 +632,28 @@ class RhythmGameService {
                 NSUnderlyingErrorKey: error
             ])
         }
+    }
+    
+    private func isRecoverableDeviceKeyError(_ error: ErrorResponse) -> Bool {
+        let errorCode = error.error?.lowercased() ?? ""
+        let message = error.message?.lowercased() ?? ""
+        
+        if errorCode == "device_not_registered" || errorCode == "device_key_invalid" {
+            return true
+        }
+        
+        return errorCode == "attestation_verification_failed"
+            && (message.contains("device key is invalid")
+                || message.contains("invalid device key")
+                || message.contains("invalid key"))
+    }
+    
+    private func serverErrorMessage(from data: Data) -> String? {
+        if let errorData = try? JSONDecoder().decode(ErrorResponse.self, from: data) {
+            return errorData.message ?? errorData.error
+        }
+        
+        return String(data: data, encoding: .utf8)
     }
     
     // MARK: - Deezer API
@@ -734,4 +757,3 @@ class RhythmGameService {
         }
     }
 }
-

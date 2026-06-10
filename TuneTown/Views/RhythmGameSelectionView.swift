@@ -135,7 +135,11 @@ struct RhythmGameSelectionView: View {
                                                     await loadChartForDrop(drop)
                                                 }
                                             },
-                                            isInteractive: true
+                                            isInteractive: true,
+                                            // Stop card shimmer/sheen/scroll work while the
+                                            // game is presented on top, so the grid doesn't
+                                            // re-render every frame underneath the gameplay
+                                            animationsPaused: showGame
                                         )
                                     }
                                 }
@@ -180,7 +184,7 @@ struct RhythmGameSelectionView: View {
         .fullScreenCover(isPresented: $showGame) {
             if let drop = selectedDrop {
                 NavigationView {
-                    RhythmGameView(drop: drop)
+                    RhythmGameView(drop: drop, preloadedChart: chartData)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .navigationBarTrailing) {

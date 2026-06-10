@@ -247,8 +247,6 @@ class OpenGLESViewController: UIViewController {
     
     private func handleTouches(_ touches: Set<UITouch>, action: Int) {
         guard let view = self.view, let engine = engine else { return }
-        let time = CACurrentMediaTime()
-        
         for touch in touches {
             let location = touch.location(in: view)
             
@@ -284,7 +282,7 @@ class OpenGLESViewController: UIViewController {
                 pointerId: pointerId,
                 x: Float(location.x * scale),
                 y: Float(location.y * scale),
-                timeSeconds: time
+                timeSeconds: audioTime
             )
         }
     }
@@ -371,4 +369,3 @@ struct OpenGLESView: UIViewControllerRepresentable {
         // and is not dependent on SwiftUI's updateUIViewController timing
     }
 }
-
