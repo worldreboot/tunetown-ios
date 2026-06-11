@@ -331,7 +331,8 @@ struct RhythmGameSelectionView: View {
                             wasRefreshed: false,
                             isProcessing: false
                         ),
-                        notes: nil
+                        notes: nil,
+                        retryAfterMs: nil
                     )
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                         showLeaderboard = true
@@ -454,4 +455,3 @@ private struct DropResponse: Codable {
         }
     }
 }
-

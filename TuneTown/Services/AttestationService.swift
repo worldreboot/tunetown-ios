@@ -117,8 +117,9 @@ class AttestationService {
             let session = try await SupabaseManager.client.auth.session
             let authToken = session.accessToken
             
-            // Build URL - use Cloudflare proxy instead of direct Supabase
-            let functionURL = "https://api.lilmomies.app/functions/v1/register-device"
+            let functionURL = SupabaseManager.url
+                .appendingPathComponent("functions/v1/register-device")
+                .absoluteString
             guard let url = URL(string: functionURL) else {
                 throw NSError(domain: "AttestationService", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid function URL"])
             }
@@ -135,6 +136,7 @@ class AttestationService {
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(SupabaseManager.anonKey, forHTTPHeaderField: "apikey")
             request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
             request.httpBody = bodyData
             
@@ -356,4 +358,3 @@ class AttestationService {
         }
     }
 }
-

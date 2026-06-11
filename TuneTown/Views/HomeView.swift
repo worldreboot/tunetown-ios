@@ -10,6 +10,7 @@ struct HomeView: View {
     @State private var wallWidth: CGFloat = UIScreen.main.bounds.width - 30
     @State private var wallHeight: CGFloat = 500
     @State private var showRhythmGameSelection: Bool = false
+    @State private var showSongdle: Bool = false
     
     var body: some View {
         NavigationView {
@@ -186,6 +187,30 @@ struct HomeView: View {
                                 )
                                 .cornerRadius(25)
                             }
+                            
+                            Button(action: {
+                                showSongdle = true
+                            }) {
+                                HStack {
+                                    Image(systemName: "rectangle.grid.2x2.fill")
+                                    Text("Albumdle")
+                                        .font(.monumentExtended(size: 16))
+                                }
+                                .foregroundColor(.white)
+                                .padding(.vertical, 12)
+                                .padding(.horizontal, 36)
+                                .background(
+                                    LinearGradient(
+                                        gradient: Gradient(colors: [
+                                            Color(red: 0.08, green: 0.54, blue: 0.34),
+                                            Color(red: 0.12, green: 0.38, blue: 0.70)
+                                        ]),
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .cornerRadius(25)
+                            }
                         }
                         .padding(.vertical, 20)
                         
@@ -298,6 +323,20 @@ struct HomeView: View {
             }
             .onAppear {
                 print("🎮 [HomeView] fullScreenCover appeared, RhythmGameSelectionView should be visible")
+            }
+        }
+        .fullScreenCover(isPresented: $showSongdle) {
+            NavigationView {
+                SongdleView()
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            Button("Close") {
+                                showSongdle = false
+                            }
+                            .foregroundColor(.white)
+                        }
+                    }
             }
         }
         .onChange(of: showRhythmGameSelection) { newValue in

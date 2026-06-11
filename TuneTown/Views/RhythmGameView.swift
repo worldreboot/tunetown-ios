@@ -19,6 +19,7 @@ struct RhythmGameView: View {
     @State private var showTutorial = false
     @State private var audioPrepared = false
     @State private var submissionErrorMessage: String?
+    @State private var loadingMessage = "Loading beat chart..."
     
     @State private var showCoinReward = false
     @State private var coinsAwarded: Double = 0
@@ -100,8 +101,10 @@ struct RhythmGameView: View {
         VStack(spacing: 20) {
             ProgressView()
                 .progressViewStyle(CircularProgressViewStyle(tint: .white))
-            Text("Loading beat chart...")
+            Text(loadingMessage)
                 .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
         }
     }
     
@@ -228,6 +231,7 @@ struct RhythmGameView: View {
             scoreSubmitted = false
             completedRun = nil
             submissionErrorMessage = nil
+            loadingMessage = "Loading beat chart..."
         }
         
         do {
@@ -235,7 +239,7 @@ struct RhythmGameView: View {
             if let preloadedChart, isPlayable(preloadedChart) {
                 chart = preloadedChart
             } else {
-                chart = try await RhythmGameService.shared.getBeatChart(dropId: drop.id)
+                chart = try await loadPlayableChart()
             }
             // Note mapping + chart build (sort, lane indexing) run off the
             // main thread; only the final assignment happens on MainActor.
@@ -279,6 +283,24 @@ struct RhythmGameView: View {
     private func isPlayable(_ chart: RhythmGameService.BeatChartResponse) -> Bool {
         if let notes = chart.notes, !notes.isEmpty { return true }
         return !chart.beats.times.isEmpty
+    }
+    
+    private func loadPlayableChart() async throws -> RhythmGameService.BeatChartResponse {
+        while true {
+            try Task.checkCancellation()
+            let chart = try await RhythmGameService.shared.getBeatChart(dropId: drop.id)
+            if isPlayable(chart), chart.beats.isProcessing != true {
+                return chart
+            }
+            
+            let retryAfterMs = chart.retryAfterMs ?? 5000
+            let delayMs = min(max(retryAfterMs, 1000), 15000)
+            await MainActor.run {
+                chartData = chart
+                loadingMessage = "Generating beatmap...\nThis can take a few minutes on the first run."
+            }
+            try await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
+        }
     }
     
     private func makeNotes(from chart: RhythmGameService.BeatChartResponse) -> [ChartNote] {

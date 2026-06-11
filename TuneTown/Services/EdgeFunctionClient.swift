@@ -1,10 +1,8 @@
 import Foundation
 
-/// Client for calling Supabase Edge Functions through Cloudflare proxy
-/// All edge function calls go through https://api.lilmomies.app/functions/v1/...
-/// instead of directly to Supabase, providing rate limiting and protection
+/// Client for calling Supabase Edge Functions.
 struct EdgeFunctionClient {
-    static let baseURL = URL(string: "https://api.lilmomies.app/functions/v1")!
+    static let baseURL = SupabaseManager.url.appendingPathComponent("functions/v1")
     
     /// Gets the current access token from Supabase auth session
     static func getAccessToken() async throws -> String {
@@ -45,6 +43,7 @@ struct EdgeFunctionClient {
         
         // Add authorization token
         let token = try await getAccessToken()
+        request.setValue(SupabaseManager.anonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         
         // Add any additional headers
@@ -98,6 +97,7 @@ struct EdgeFunctionClient {
         
         // Add authorization token
         let token = try await getAccessToken()
+        request.setValue(SupabaseManager.anonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         
         // Add any additional headers
@@ -144,6 +144,7 @@ struct EdgeFunctionClient {
         
         // Add authorization token
         let token = try await getAccessToken()
+        request.setValue(SupabaseManager.anonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         
         // Add any additional headers
