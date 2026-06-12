@@ -85,6 +85,7 @@ struct CrateItemView: View {
                 originalPurchaseId: 1,
                 crateId: 1,
                 artistName: "Artist Name",
+                artistSpotifyId: nil,
                 artistImage: nil,
                 pricePaid: 100,
                 quantity: 1,
@@ -103,4 +104,3 @@ struct CrateItemView: View {
     .padding()
     .background(Color.black)
 }
-

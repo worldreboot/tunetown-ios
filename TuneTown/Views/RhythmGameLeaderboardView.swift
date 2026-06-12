@@ -49,32 +49,33 @@ struct RhythmGameLeaderboardView: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    // Header
-                    VStack(spacing: 8) {
-                        Text("Leaderboard")
-                            .font(.title)
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                        
-                        if let title = trackTitle {
-                            Text(title)
-                                .font(.headline)
-                                .foregroundColor(.gray)
+                    VStack(spacing: 10) {
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(trackTitle ?? "Leaderboard")
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                                
+                                Text(artistName ?? "Rhythm ranking")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(.white.opacity(0.46))
+                                    .lineLimit(1)
+                            }
+                            
+                            Spacer()
+                            
+                            Text("\(entries.count)")
+                                .font(.system(size: 12, weight: .black, design: .rounded))
+                                .foregroundColor(.white.opacity(0.58))
+                                .monospacedDigit()
                         }
                         
-                        if let artist = artistName {
-                            Text(artist)
-                                .font(.subheadline)
-                                .foregroundColor(.gray)
-                        }
-                        
-                        // Toggle between best per user and all runs
                         Picker("View", selection: $bestPerUser) {
-                            Text("Best Scores").tag(true)
+                            Text("Best").tag(true)
                             Text("All Runs").tag(false)
                         }
                         .pickerStyle(SegmentedPickerStyle())
-                        .padding(.horizontal)
                         .onChange(of: bestPerUser) { _ in
                             Task {
                                 await loadLeaderboard()
@@ -86,27 +87,20 @@ struct RhythmGameLeaderboardView: View {
                             Button(action: onPlay) {
                                 HStack {
                                     Image(systemName: "play.fill")
-                                    Text("Play Rhythm Game")
+                                    Text("Play")
                                         .fontWeight(.semibold)
                                 }
                                 .foregroundColor(.white)
                                 .frame(maxWidth: .infinity)
-                                .padding()
-                                .background(
-                                    LinearGradient(
-                                        colors: [Color.blue, Color.purple],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
-                                .cornerRadius(12)
+                                .padding(.vertical, 10)
+                                .background(Color.white.opacity(0.14))
+                                .cornerRadius(8)
                             }
-                            .padding(.horizontal)
-                            .padding(.top, 8)
                         }
                     }
-                    .padding()
-                    .background(Color.black.opacity(0.8))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(Color(red: 0.05, green: 0.05, blue: 0.07))
                     
                     // Leaderboard list
                     if entries.isEmpty {
@@ -124,12 +118,13 @@ struct RhythmGameLeaderboardView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ScrollView {
-                            LazyVStack(spacing: 12) {
+                            LazyVStack(spacing: 2) {
                                 ForEach(entries) { entry in
                                     LeaderboardRow(entry: entry)
                                 }
                             }
-                            .padding()
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 8)
                         }
                     }
                 }
@@ -169,54 +164,112 @@ struct RhythmGameLeaderboardView: View {
 struct LeaderboardRow: View {
     let entry: RhythmGameService.LeaderboardEntry
     
+    private var noteCount: Int {
+        entry.perfectCount + entry.greatCount + entry.goodCount + entry.missCount
+    }
+    
     var body: some View {
-        HStack(spacing: 12) {
-            // Rank
-            Text("#\(entry.rank)")
-                .font(.system(size: 18, weight: .bold))
+        HStack(spacing: 10) {
+            Text("\(entry.rank)")
+                .font(.system(size: 15, weight: .black, design: .rounded))
                 .foregroundColor(rankColor(entry.rank))
-                .frame(width: 45, alignment: .leading)
+                .monospacedDigit()
+                .frame(width: 30, alignment: .center)
             
-            // Avatar - rounded square
-            if let avatarUrl = entry.avatarUrl, let url = URL(string: avatarUrl) {
-                AsyncImage(url: url) { image in
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                } placeholder: {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.gray.opacity(0.3))
+            avatar
+            
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.username)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                
+                HStack(spacing: 8) {
+                    judgementText("P", entry.perfectCount, Color(red: 1, green: 0.82, blue: 0.28))
+                    judgementText("G", entry.greatCount, Color(red: 0.43, green: 1, blue: 0.60))
+                    judgementText("OK", entry.goodCount, Color(red: 0.48, green: 0.76, blue: 1))
+                    judgementText("M", entry.missCount, Color.white.opacity(0.48))
                 }
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            } else {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.gray.opacity(0.3))
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        Text(String(entry.username.prefix(1)).uppercased())
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.white)
-                    )
-            }
-            
-            // Username - give it flexible space
-            Text(entry.username)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundColor(.white)
                 .lineLimit(1)
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                
+                Text("x\(entry.maxCombo) combo  •  \(noteCount) notes")
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundColor(.white.opacity(0.38))
+                    .lineLimit(1)
+                    .monospacedDigit()
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             
-            // Accuracy (only stat shown)
-            Text("\(String(format: "%.2f", entry.accuracy * 100))%")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 75, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text("\(entry.score)")
+                    .font(.system(size: 17, weight: .black, design: .rounded))
+                    .foregroundColor(.white)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                
+                Text(String(format: "%.2f%%", entry.accuracy * 100))
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundColor(.white.opacity(0.55))
+                    .monospacedDigit()
+            }
+            .frame(width: 92, alignment: .trailing)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(Color.white.opacity(0.1))
-        .cornerRadius(12)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(rowBackground)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(rankColor(entry.rank).opacity(entry.rank <= 3 ? 0.55 : 0.12), lineWidth: 1)
+                )
+        )
+    }
+    
+    @ViewBuilder
+    private var avatar: some View {
+        if let avatarUrl = entry.avatarUrl, let url = URL(string: avatarUrl) {
+            AsyncImage(url: url) { image in
+                image
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } placeholder: {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.gray.opacity(0.3))
+            }
+            .frame(width: 36, height: 36)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        } else {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color.gray.opacity(0.3))
+                .frame(width: 36, height: 36)
+                .overlay(
+                    Text(String(entry.username.prefix(1)).uppercased())
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                )
+        }
+    }
+    
+    private var rowBackground: Color {
+        switch entry.rank {
+        case 1: return Color(red: 0.15, green: 0.12, blue: 0.05).opacity(0.94)
+        case 2: return Color.white.opacity(0.105)
+        case 3: return Color(red: 0.16, green: 0.09, blue: 0.04).opacity(0.9)
+        default: return Color.white.opacity(0.055)
+        }
+    }
+    
+    private func judgementText(_ label: String, _ count: Int, _ color: Color) -> some View {
+        HStack(spacing: 3) {
+            Text(label)
+                .foregroundColor(color)
+            Text("\(count)")
+                .foregroundColor(.white.opacity(0.66))
+                .monospacedDigit()
+        }
+        .font(.system(size: 10, weight: .black, design: .rounded))
     }
     
     private func rankColor(_ rank: Int64) -> Color {
@@ -228,4 +281,3 @@ struct LeaderboardRow: View {
         }
     }
 }
-

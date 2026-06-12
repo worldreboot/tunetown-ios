@@ -266,35 +266,16 @@ class HomeViewModel: ObservableObject {
     }
     
     func purchaseCrate(crate: ArtistCrate, quantity: Int) async throws {
-        guard let userId = currentUserId else {
+        guard currentUserId != nil else {
             throw NSError(domain: "HomeViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: "User not logged in"])
         }
         
         isPurchasing = true
         defer { isPurchasing = false }
         
-        // Get or create crate
-        let crateResponse = try await CrateService.shared.getOrCreateArtistCrate(
-            artistSpotifyId: crate.artistSpotifyId,
-            artistName: crate.artistName,
-            price: crate.price,
-            dropCount: crate.dropCount,
-            artistImageUrl: crate.imageUrl
-        )
-        
-        guard crateResponse.success, let crateId = crateResponse.crateId else {
-            throw NSError(domain: "HomeViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: crateResponse.error ?? "Failed to create crate"])
-        }
-        
-        // Purchase crate
-        let purchaseResponse = try await CrateService.shared.purchaseArtistCrate(
-            crateId: crateId,
-            quantity: quantity,
-            artistImageUrl: crate.imageUrl
-        )
-        
-        guard purchaseResponse.success else {
-            throw NSError(domain: "HomeViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: purchaseResponse.error ?? "Purchase failed"])
+        let purchaseResponse = try await CrateService.shared.purchaseCrate(crate: crate, quantity: quantity)
+        guard let crateId = purchaseResponse.crateId else {
+            throw NSError(domain: "HomeViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: "Purchase did not return a crate ID"])
         }
         
         // Log purchase to AppsFlyer
@@ -361,4 +342,3 @@ class HomeViewModel: ObservableObject {
         }
     }
 }
-

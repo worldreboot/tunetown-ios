@@ -80,6 +80,7 @@ class RhythmGameService {
     // MARK: - Leaderboard
     
     struct LeaderboardEntry: Codable, Identifiable {
+        let runId: Int64
         let rank: Int64
         let userId: UUID
         let username: String
@@ -93,9 +94,10 @@ class RhythmGameService {
         let missCount: Int
         let createdAt: String
         
-        var id: UUID { userId }
+        var id: Int64 { runId }
         
         enum CodingKeys: String, CodingKey {
+            case runId = "run_id"
             case rank
             case userId = "user_id"
             case username

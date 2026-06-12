@@ -29,6 +29,7 @@ enum RhythmSessionState {
 }
 
 struct RhythmRunSummary {
+    let score: Int
     let perfect: Int
     let great: Int
     let good: Int
@@ -98,6 +99,7 @@ private enum RhythmRules {
     static let goodWindow = 0.150
     static let missWindow = 0.200
     static let travelTime = 2.2
+    static let comboBonusDivisor = 25.0
     
     static func judgement(delta: Double) -> JudgementType {
         let absDelta = abs(delta)
@@ -114,6 +116,12 @@ private enum RhythmRules {
         case .good, .okay: return 100
         case .miss: return 0
         }
+    }
+    
+    static func score(_ judgement: JudgementType, comboBeforeHit: Int) -> Int {
+        let basePoints = points(judgement)
+        guard basePoints > 0 else { return 0 }
+        return Int(Double(basePoints) * (1 + Double(comboBeforeHit) / comboBonusDivisor))
     }
     
     static func accuracy(_ judgement: JudgementType) -> Float {
@@ -220,25 +228,45 @@ final class MetalRhythmSession: ObservableObject {
     
     func prepareAudio(url: URL) async throws {
         do {
-            let localURL = try await cachedAudioURL(for: url)
-            let file = try AVAudioFile(forReading: localURL)
+            var localURL = try await cachedAudioURL(for: url)
+            var file: AVAudioFile
+            do {
+                file = try AVAudioFile(forReading: localURL)
+            } catch {
+                if !url.isFileURL {
+                    try? FileManager.default.removeItem(at: localURL)
+                    localURL = try await cachedAudioURL(for: url)
+                    file = try AVAudioFile(forReading: localURL)
+                } else {
+                    throw error
+                }
+            }
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
             try AVAudioSession.sharedInstance().setActive(true)
             if !audioEngine.isRunning {
                 try audioEngine.start()
             }
             
+            let preparedURL = localURL
+            let preparedFile = file
             await MainActor.run {
-                self.preparedAudioURL = localURL
-                self.audioFile = file
-                self.audioDurationSeconds = Double(file.length) / file.fileFormat.sampleRate
+                self.preparedAudioURL = preparedURL
+                self.audioFile = preparedFile
+                self.audioDurationSeconds = Double(preparedFile.length) / preparedFile.fileFormat.sampleRate
                 self.audioPrepared = true
             }
         } catch {
             await MainActor.run {
                 self.state = .failed("Audio unavailable. Check your connection and try again.")
             }
-            throw error
+            throw NSError(
+                domain: "RhythmAudio",
+                code: (error as NSError).code,
+                userInfo: [
+                    NSLocalizedDescriptionKey: "Audio unavailable. Check your connection and try again.",
+                    NSUnderlyingErrorKey: error
+                ]
+            )
         }
     }
     
@@ -547,6 +575,7 @@ final class MetalRhythmSession: ObservableObject {
             durationMs = nil
         }
         completedRun = RhythmRunSummary(
+            score: score,
             perfect: perfect,
             great: great,
             good: good,
@@ -632,6 +661,7 @@ final class MetalRhythmSession: ObservableObject {
     }
     
     private func enqueue(_ judgement: JudgementType, lane: Int, noteTime: Double, inputTime: Double, delta: Double, coverage: Float) {
+        let comboBeforeHit = combo
         switch judgement {
         case .perfect:
             perfect += 1
@@ -647,7 +677,7 @@ final class MetalRhythmSession: ObservableObject {
             combo = 0
         }
         maxCombo = max(maxCombo, combo)
-        score += RhythmRules.points(judgement)
+        score += RhythmRules.score(judgement, comboBeforeHit: comboBeforeHit)
         judgedCount += 1
         accuracyAccumulator += RhythmRules.accuracy(judgement)
         
@@ -722,11 +752,28 @@ final class MetalRhythmSession: ObservableObject {
         if FileManager.default.fileExists(atPath: destination.path) {
             return destination
         }
-        let (downloaded, _) = try await URLSession.shared.download(from: remoteURL)
+        let (downloaded, response) = try await URLSession.shared.download(from: remoteURL)
+        if let httpResponse = response as? HTTPURLResponse, !(200...299).contains(httpResponse.statusCode) {
+            throw NSError(
+                domain: "RhythmAudio",
+                code: httpResponse.statusCode,
+                userInfo: [NSLocalizedDescriptionKey: "Audio unavailable. Preview download returned HTTP \(httpResponse.statusCode)."]
+            )
+        }
         if FileManager.default.fileExists(atPath: destination.path) {
             try FileManager.default.removeItem(at: destination)
         }
         try FileManager.default.moveItem(at: downloaded, to: destination)
+        let attributes = try FileManager.default.attributesOfItem(atPath: destination.path)
+        let fileSize = (attributes[.size] as? NSNumber)?.intValue ?? 0
+        if fileSize == 0 {
+            try? FileManager.default.removeItem(at: destination)
+            throw NSError(
+                domain: "RhythmAudio",
+                code: 0,
+                userInfo: [NSLocalizedDescriptionKey: "Audio unavailable. Preview download was empty."]
+            )
+        }
         return destination
     }
     
@@ -914,20 +961,6 @@ private struct RhythmVertex {
     var color: SIMD4<Float>
 }
 
-#if DEBUG
-private struct RhythmDebugMetrics {
-    var frameMs: Double = 0
-    var advanceMs: Double = 0
-    var buildMs: Double = 0
-    var drawableWaitMs: Double = 0
-    var encodeMs: Double = 0
-    var vertexCount: Int = 0
-    var visibleNoteCount: Int = 0
-    var droppedFrameCount: Int = 0
-    var audioTime: Double = 0
-}
-#endif
-
 private struct RhythmFrameProfile {
     var advanceMs: Double = 0
     var buildMs: Double = 0
@@ -1026,6 +1059,15 @@ private struct RhythmTextKey: Hashable {
     }
 }
 
+private enum RhythmTextStyle {
+    static let cellWidth: Float = 0.74
+    static let cellHeight: Float = 0.88
+    static let characterAdvance: Float = 5.55
+    static let spaceAdvance: Float = 3.15
+    static let rowSlant: Float = 0.10
+    static let shadowOffset: Float = 0.20
+}
+
 private final class RhythmTextMeshCache {
     private var meshes: [RhythmTextKey: [RhythmVertex]] = [:]
     private var order: [RhythmTextKey] = []
@@ -1048,30 +1090,49 @@ private final class RhythmTextMeshCache {
         }
         
         var mesh: [RhythmVertex] = []
-        mesh.reserveCapacity(text.count * 7 * 5 * 6)
+        mesh.reserveCapacity(text.count * 7 * 5 * 18)
         var cursor = x
         for character in key.text {
             if character == " " {
-                cursor += scale * 4
+                cursor += scale * RhythmTextStyle.spaceAdvance
                 continue
             }
             guard let rows = glyphs[character] else {
-                cursor += scale * 4
+                cursor += scale * RhythmTextStyle.spaceAdvance
                 continue
             }
             for (rowIndex, row) in rows.enumerated() {
+                let rowSlant = Float(rowIndex) * scale * RhythmTextStyle.rowSlant
                 for column in 0..<5 where (row & (1 << (4 - column))) != 0 {
+                    let glyphX = cursor + Float(column) * scale + rowSlant
+                    let glyphY = y - Float(rowIndex) * scale
+                    let shadowColor = SIMD4<Float>(0, 0, 0, color.w * 0.42)
+                    let faceLift = 0.15 * max(0, 1 - Float(rowIndex) / 6)
+                    let faceColor = SIMD4<Float>(
+                        min(1, color.x + faceLift),
+                        min(1, color.y + faceLift),
+                        min(1, color.z + faceLift),
+                        color.w
+                    )
                     makeQuad(
                         &mesh,
-                        cursor + Float(column) * scale,
-                        y - Float(rowIndex) * scale,
-                        scale * 0.82,
-                        scale * 0.82,
-                        color
+                        glyphX + scale * RhythmTextStyle.shadowOffset,
+                        glyphY - scale * RhythmTextStyle.shadowOffset,
+                        scale * RhythmTextStyle.cellWidth,
+                        scale * RhythmTextStyle.cellHeight,
+                        shadowColor
+                    )
+                    makeQuad(
+                        &mesh,
+                        glyphX,
+                        glyphY,
+                        scale * RhythmTextStyle.cellWidth,
+                        scale * RhythmTextStyle.cellHeight,
+                        faceColor
                     )
                 }
             }
-            cursor += scale * 6
+            cursor += scale * RhythmTextStyle.characterAdvance
         }
         
         if meshes.count >= maxEntries, let first = order.first {
@@ -1096,9 +1157,6 @@ private final class RhythmMetalRenderer {
     private let textCache = RhythmTextMeshCache()
 #if DEBUG
     private let signposter = OSSignposter(subsystem: "TuneTown", category: "RhythmRenderer")
-    private var debugMetrics = RhythmDebugMetrics()
-    private var lastFrameTimestamp: CFTimeInterval?
-    private var lastDebugHUDUpdate = 0.0
 #endif
     
     init?(device: MTLDevice, colorPixelFormat: MTLPixelFormat) {
@@ -1154,19 +1212,8 @@ private final class RhythmMetalRenderer {
     
     func draw(model: RhythmRenderModel, in view: MTKView) {
 #if DEBUG
-        let frameStart = CACurrentMediaTime()
         let drawSignpost = signposter.beginInterval("Draw")
         defer { signposter.endInterval("Draw", drawSignpost) }
-        
-        if let lastFrameTimestamp {
-            let frameDeltaMs = (frameStart - lastFrameTimestamp) * 1000
-            let displayFPS = min(view.preferredFramesPerSecond, UIScreen.main.maximumFramesPerSecond)
-            let targetMs = 1000.0 / Double(max(1, displayFPS))
-            if frameDeltaMs > targetMs * 1.5 {
-                debugMetrics.droppedFrameCount += 1
-            }
-        }
-        lastFrameTimestamp = frameStart
 #endif
         guard !dynamicBuffers.isEmpty else { return }
         
@@ -1180,14 +1227,6 @@ private final class RhythmMetalRenderer {
         profiler.endBuild(visibleNotes: visibleNoteCount, vertices: vertices.count)
 #if DEBUG
         signposter.endInterval("BuildScene", buildSignpost)
-        let now = CACurrentMediaTime()
-        if now - lastDebugHUDUpdate > 0.1 {
-            debugMetrics.vertexCount = vertices.count
-            debugMetrics.visibleNoteCount = visibleNoteCount
-            debugMetrics.audioTime = model.audioTime
-            lastDebugHUDUpdate = now
-        }
-        drawDebugHUD(metrics: debugMetrics, vertices: &vertices)
 #endif
         
         let vertexCount = min(vertices.count, maxVertices)
@@ -1217,14 +1256,7 @@ private final class RhythmMetalRenderer {
 #endif
         commandBuffer.commit()
         profiler.endEncode()
-        let profile = profiler.endFrame()
-#if DEBUG
-        debugMetrics.frameMs = profile.frameMs
-        debugMetrics.advanceMs = profile.advanceMs
-        debugMetrics.buildMs = profile.buildMs
-        debugMetrics.drawableWaitMs = profile.drawableWaitMs
-        debugMetrics.encodeMs = profile.encodeMs
-#endif
+        _ = profiler.endFrame()
     }
     
     // MARK: Perspective highway
@@ -1494,18 +1526,6 @@ private final class RhythmMetalRenderer {
         }
     }
 
-#if DEBUG
-    private func drawDebugHUD(metrics: RhythmDebugMetrics, vertices: inout [RhythmVertex]) {
-        let background = SIMD4<Float>(0, 0, 0, 0.55)
-        quad(&vertices, x: 0.32, y: 0.25, w: 0.62, h: 0.68, color: background)
-        drawText(String(format: "CPU %.1f", metrics.frameMs), x: 0.35, y: 0.88, scale: 0.014, color: SIMD4(0.55, 1, 0.68, 0.95), vertices: &vertices)
-        drawText(String(format: "ADV %.1f", metrics.advanceMs), x: 0.35, y: 0.75, scale: 0.014, color: SIMD4(0.55, 0.86, 1, 0.95), vertices: &vertices)
-        drawText(String(format: "BLD %.1f", metrics.buildMs), x: 0.35, y: 0.62, scale: 0.014, color: SIMD4(1, 1, 1, 0.90), vertices: &vertices)
-        drawText(String(format: "DRW %.1f", metrics.drawableWaitMs), x: 0.35, y: 0.49, scale: 0.014, color: SIMD4(1, 1, 1, 0.90), vertices: &vertices)
-        drawText("D \(metrics.droppedFrameCount)", x: 0.35, y: 0.36, scale: 0.014, color: SIMD4(1, 0.62, 0.48, 0.95), vertices: &vertices)
-    }
-#endif
-    
     private enum NoteStyle {
         case tap
         case holdHead
@@ -1620,9 +1640,9 @@ private final class RhythmMetalRenderer {
     private func textWidth(_ text: String, scale: Float) -> Float {
         var width: Float = 0
         for character in text.uppercased() {
-            width += scale * (character == " " ? 4 : 6)
+            width += scale * (character == " " ? RhythmTextStyle.spaceAdvance : RhythmTextStyle.characterAdvance)
         }
-        return max(0, width - scale)
+        return max(0, width - scale * (RhythmTextStyle.characterAdvance - 5 * RhythmTextStyle.cellWidth))
     }
     
     private func drawTextCentered(_ text: String, y: Float, scale: Float, color: SIMD4<Float>, vertices: inout [RhythmVertex]) {

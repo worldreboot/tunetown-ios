@@ -74,6 +74,7 @@ class CrateService {
             let predetermined = purchaseResponse.predeterminedDropData
             
             let artistName = purchaseResponse.artistCrates?.artistName ?? "Unknown Artist"
+            let artistSpotifyId = purchaseResponse.artistCrates?.artistSpotifyId
             
             // For purchases with quantity = 1
             if purchaseResponse.quantity == 1 {
@@ -82,6 +83,7 @@ class CrateService {
                     originalPurchaseId: purchaseResponse.id,
                     crateId: purchaseResponse.crateId,
                     artistName: artistName,
+                    artistSpotifyId: artistSpotifyId,
                     artistImage: purchaseResponse.artistImageUrl,
                     pricePaid: purchaseResponse.pricePaid,
                     quantity: 1,
@@ -103,6 +105,7 @@ class CrateService {
                         originalPurchaseId: purchaseResponse.id,
                         crateId: purchaseResponse.crateId,
                         artistName: artistName,
+                        artistSpotifyId: artistSpotifyId,
                         artistImage: purchaseResponse.artistImageUrl,
                         pricePaid: purchaseResponse.pricePaid,
                         quantity: 1,
@@ -165,6 +168,33 @@ class CrateService {
             .execute()
             .value
         
+        return response
+    }
+
+    func purchaseCrate(crate: ArtistCrate, quantity: Int) async throws -> CratePurchaseFacadeResponse {
+        let request = CratePurchaseFacadeRequest(
+            provider: crate.provider ?? "deezer",
+            providerArtistId: crate.providerArtistId ?? crate.artistSpotifyId,
+            artistName: crate.artistName,
+            imageUrl: crate.imageUrl,
+            quantity: quantity,
+            price: crate.price,
+            dropCount: crate.dropCount
+        )
+
+        let response: CratePurchaseFacadeResponse = try await EdgeFunctionClient.call(
+            "crate-purchase",
+            body: request
+        )
+
+        guard response.status == "purchased" else {
+            throw NSError(
+                domain: "CrateService",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: response.message ?? response.code ?? "Purchase failed"]
+            )
+        }
+
         return response
     }
     
@@ -293,5 +323,18 @@ class CrateService {
         
         return firstResult
     }
-}
 
+    func openCrate(purchaseId: Int) async throws -> CrateOpenResponse {
+        try await EdgeFunctionClient.call(
+            "crate-open",
+            body: CrateOpenRequest(purchaseId: purchaseId)
+        )
+    }
+
+    func crateOpenStatus(purchaseId: Int) async throws -> CrateOpenResponse {
+        try await EdgeFunctionClient.call(
+            "crate-open-status",
+            body: CrateOpenRequest(purchaseId: purchaseId)
+        )
+    }
+}

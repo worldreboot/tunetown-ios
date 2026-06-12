@@ -19,7 +19,8 @@ struct RhythmGameView: View {
     @State private var showTutorial = false
     @State private var audioPrepared = false
     @State private var submissionErrorMessage: String?
-    @State private var loadingMessage = "Loading beat chart..."
+    @State private var loadingMessage = "Loading beatmap..."
+    @State private var loadingIconRaised = false
     
     @State private var showCoinReward = false
     @State private var coinsAwarded: Double = 0
@@ -99,12 +100,46 @@ struct RhythmGameView: View {
     
     private var loadingView: some View {
         VStack(spacing: 20) {
-            ProgressView()
-                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+            if let iconURL = Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png") {
+                AsyncImage(url: iconURL) { image in
+                    image
+                        .resizable()
+                        .scaledToFit()
+                } placeholder: {
+                    Image("app-icon-transparent")
+                        .resizable()
+                        .scaledToFit()
+                }
+                .frame(width: 72, height: 72)
+                .shadow(color: Color(red: 0.55, green: 0.80, blue: 1).opacity(0.35), radius: 18, y: 10)
+                .scaleEffect(loadingIconRaised ? 1.06 : 0.96)
+                .offset(y: loadingIconRaised ? -12 : 6)
+                .animation(
+                    .easeInOut(duration: 0.58).repeatForever(autoreverses: true),
+                    value: loadingIconRaised
+                )
+            } else {
+                Image("app-icon-transparent")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 72, height: 72)
+                    .scaleEffect(loadingIconRaised ? 1.06 : 0.96)
+                    .offset(y: loadingIconRaised ? -12 : 6)
+                    .animation(
+                        .easeInOut(duration: 0.58).repeatForever(autoreverses: true),
+                        value: loadingIconRaised
+                    )
+            }
             Text(loadingMessage)
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
+        }
+        .onAppear {
+            loadingIconRaised = true
+        }
+        .onDisappear {
+            loadingIconRaised = false
         }
     }
     
@@ -231,12 +266,14 @@ struct RhythmGameView: View {
             scoreSubmitted = false
             completedRun = nil
             submissionErrorMessage = nil
-            loadingMessage = "Loading beat chart..."
+            loadingMessage = "Loading beatmap..."
         }
         
         do {
             let chart: RhythmGameService.BeatChartResponse
-            if let preloadedChart, isPlayable(preloadedChart) {
+            if let preloadedChart,
+               preloadedChart.beats.isProcessing != true,
+               isPlayable(preloadedChart) {
                 chart = preloadedChart
             } else {
                 chart = try await loadPlayableChart()
@@ -258,7 +295,16 @@ struct RhythmGameView: View {
                     userInfo: [NSLocalizedDescriptionKey: "Audio unavailable. The preview URL is invalid."]
                 )
             }
-            try await session.prepareAudio(url: previewURL)
+            do {
+                try await session.prepareAudio(url: previewURL)
+            } catch {
+                let freshPreviewURLString = try await RhythmGameService.shared.fetchDeezerPreviewUrl(trackId: chart.trackId)
+                guard freshPreviewURLString != previewURLString,
+                      let freshPreviewURL = URL(string: freshPreviewURLString) else {
+                    throw error
+                }
+                try await session.prepareAudio(url: freshPreviewURL)
+            }
             
             await MainActor.run {
                 audioPrepared = true
@@ -281,8 +327,8 @@ struct RhythmGameView: View {
     /// notes/beats (see RhythmGameSelectionView's error fallback) - only reuse
     /// it if it can actually drive gameplay.
     private func isPlayable(_ chart: RhythmGameService.BeatChartResponse) -> Bool {
-        if let notes = chart.notes, !notes.isEmpty { return true }
-        return !chart.beats.times.isEmpty
+        guard let notes = chart.notes else { return false }
+        return !notes.isEmpty
     }
     
     private func loadPlayableChart() async throws -> RhythmGameService.BeatChartResponse {
@@ -297,7 +343,7 @@ struct RhythmGameView: View {
             let delayMs = min(max(retryAfterMs, 1000), 15000)
             await MainActor.run {
                 chartData = chart
-                loadingMessage = "Generating beatmap...\nThis can take a few minutes on the first run."
+                loadingMessage = "Loading beatmap..."
             }
             try await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
         }
@@ -346,9 +392,6 @@ struct RhythmGameView: View {
     }
     
     private func previewURLString(for chart: RhythmGameService.BeatChartResponse) async throws -> String {
-        if let previewUrl = chart.previewUrl, !previewUrl.isEmpty {
-            return previewUrl
-        }
         return try await RhythmGameService.shared.fetchDeezerPreviewUrl(trackId: chart.trackId)
     }
     
@@ -536,7 +579,7 @@ struct RhythmResultsView: View {
     @State private var appeared = false
     
     private var score: Int {
-        summary.perfect * 300 + summary.great * 200 + summary.good * 100
+        summary.score
     }
     
     private var isFullCombo: Bool {

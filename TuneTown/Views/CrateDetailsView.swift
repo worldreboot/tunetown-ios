@@ -224,176 +224,76 @@ class CrateDetailsViewModel: ObservableObject {
             currentUserId = userId
             
             print("📦 Loading crate data for purchase: \(purchaseId), crate: \(crateId), user: \(userId)")
-            
-            // Verify the purchase belongs to this user before attempting to open
-            // This prevents errors and provides better UX
-            do {
-                let purchaseCheck: [String: AnyCodable] = try await SupabaseManager.client
-                    .from("crate_purchases")
-                    .select("user_id")
-                    .eq("id", value: purchaseId)
-                    .single()
-                    .execute()
-                    .value
-                
-                if let purchaseUserId = purchaseCheck["user_id"]?.value as? String,
-                   purchaseUserId.lowercased() != userId.lowercased() {
-                    print("⚠️ Purchase \(purchaseId) belongs to user \(purchaseUserId), but current user is \(userId)")
-                    state = .error("This crate belongs to a different account. Please log in with the correct account.")
-                    return
-                }
-            } catch {
-                print("⚠️ Could not verify purchase ownership: \(error)")
-                // Continue anyway - the backend will catch it
-            }
-            
-            // Store artist info for navigation
+
             self.artistName = crate.artistName
-            
-            // 1. Resolve Deezer Artist ID and fetch Spotify ID
-            let (deezerArtistId, spotifyId) = try await resolveDeezerArtistIdAndSpotifyId(crateId: crateId, artistName: crate.artistName)
-            print("✅ Resolved Deezer Artist ID: \(deezerArtistId), Spotify ID: \(spotifyId ?? "nil")")
-            
-            // Store artist IDs for navigation
-            self.artistId = deezerArtistId
-            self.artistSpotifyId = spotifyId
-            
-            // 2. Call open_lootbox_v3
-            // Use pack_size = 10 as default (or fetch from crate details if we had them)
-            // The backend handles validation.
-            let result = try await CrateService.shared.openLootbox(
-                userId: userId,
-                artistId: deezerArtistId,
-                packSize: 10,
-                purchaseId: purchaseId,
-                crateId: crateId
-            )
-            
-            print("✅ Open Lootbox Result: \(result)")
-            
-            // Check if discography sync was triggered
-            var finalResult = result
-            if result.isDiscographySyncTriggered {
-                print("🔄 Discography sync triggered. Polling for completion...")
+            self.applyArtistContext(rawArtistId: crate.artistSpotifyId, resolvedSpotifyId: nil)
+
+            var openResponse = try await CrateService.shared.openCrate(purchaseId: purchaseId)
+            if openResponse.status == "processing" {
                 state = .loading
-                
-                // Poll the database to check when drop_configuration is ready
-                let syncCrateId = result.crateId ?? crateId
-                let syncArtistId = result.artistDeezerId ?? deezerArtistId
-                
-                // Poll every 2 seconds, max 30 seconds (15 attempts)
                 var attempts = 0
                 let maxAttempts = 15
-                var isReady = false
-                
-                while attempts < maxAttempts && !isReady {
-                    do {
-                        // Wait 2 seconds before checking
-                        if attempts > 0 {
-                            try await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
-                        }
-                        
-                        attempts += 1
-                        print("🔍 Polling attempt \(attempts)/\(maxAttempts) for crate \(syncCrateId)...")
-                        
-                        // Use the SQL function to check if crate is ready (more reliable than parsing JSONB)
-                        let crateIsReady = try await CrateService.shared.isCrateReady(crateId: syncCrateId)
-                        
-                        if crateIsReady {
-                            print("✅ Drop configuration is ready!")
-                            isReady = true
-                            
-                            // Retry opening the lootbox
-                            print("🔄 Retrying openLootbox now that discography is ready...")
-                            finalResult = try await CrateService.shared.openLootbox(
-                                userId: userId,
-                                artistId: syncArtistId,
-                                packSize: 10,
-                                purchaseId: purchaseId,
-                                crateId: syncCrateId
-                            )
-                            
-                            print("✅ Retry successful! Got result with \(finalResult.cards?.count ?? 0) cards")
-                        } else {
-                            print("⏳ Drop configuration not ready yet (attempt \(attempts)/\(maxAttempts))")
-                        }
-                    } catch {
-                        print("⚠️ Error polling for drop_configuration: \(error)")
-                        // Continue polling
+
+                while attempts < maxAttempts && openResponse.status == "processing" {
+                    attempts += 1
+                    let delayMs = max(1000, min(openResponse.retryAfterMs ?? 2000, 10_000))
+                    print("🔍 Crate open processing attempt \(attempts)/\(maxAttempts), retrying in \(delayMs)ms")
+                    try await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
+
+                    let statusResponse = try await CrateService.shared.crateOpenStatus(purchaseId: purchaseId)
+                    if statusResponse.status == "ready" {
+                        openResponse = try await CrateService.shared.openCrate(purchaseId: purchaseId)
+                    } else {
+                        openResponse = statusResponse
                     }
                 }
-                
-                if !isReady {
-                    state = .error("Discography sync is taking longer than expected. Please try again in a few moments.")
+            }
+            self.applyArtistContext(rawArtistId: openResponse.artistId, resolvedSpotifyId: openResponse.artistSpotifyId)
+
+            if openResponse.status == "failed" {
+                if openResponse.code == "daily_lootbox_limit_reached" {
+                    await MainActor.run {
+                        SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
+                            Task { @MainActor in
+                                self.shouldDismiss = true
+                            }
+                        }
+                    }
                     return
                 }
+                state = .error(openResponse.message ?? "Unable to open this crate.")
+                return
+            }
+
+            if openResponse.status == "processing" {
+                state = .error("Discography sync is taking longer than expected. Please try again in a few moments.")
+                return
             }
             
-            // 3. Parse Drops
-            if let cards = finalResult.cards {
+            if let cards = openResponse.cards {
                 print("📦 Received \(cards.count) cards from lootbox")
-                // Capture crate for use in closure
                 let crateArtistName = crate.artistName
-                self.drops = cards.compactMap { anyCard -> CrateDropUI? in
-                    guard let dict = anyCard.value as? [String: Any] else { return nil }
-                    
-                    // robust extraction
-                    let trackId: String
-                    if let id = dict["track_id"] as? Int { trackId = String(id) }
-                    else if let id = dict["track_id"] as? String { trackId = id }
-                    else { return nil }
-                    
-                    let title = dict["title"] as? String ?? "Unknown Track"
-                    let artistName = dict["artist_name"] as? String ?? crateArtistName // Get from cards payload, fallback to crate
-                    let coverUrl = dict["cover_url"] as? String
-                    // Use rarity directly from deezer_artist_tracks table if available
-                    // Otherwise fallback to calculating from rank
-                    let rarityFromDB = dict["rarity"] as? String
-                    let effectiveRank = dict["effective_rank"] as? Double
-                    let rawRank = dict["rank"] as? Double
-                    let rank = effectiveRank ?? rawRank ?? 0.0
-                    let bgColor = dict["background_color"] as? String ?? "#23243A"
-                    let borderColor = dict["border_color"] as? String ?? "#7F6CFF"
-                    let isWinner = dict["is_drop"] as? Bool ?? false
-                    let craftNumber = dict["craft_number"] as? Int
-                    
-                    // Use rarity directly from backend, fallback to calculated from rank if not available
-                    let rarityTier = rarityFromDB?.lowercased() ?? getRarityFromRank(rank)
-                    
-                    // Log each card
-                    print("🎴 Card: \(title)")
-                    print("   Artist: \(artistName)")
-                    print("   Track ID: \(trackId)")
-                    print("   Rank: \(rank)")
-                    print("   Rarity from DB: \(rarityFromDB ?? "nil")")
-                    print("   Calculated Rarity: \(getRarityFromRank(rank))")
-                    print("   Final Rarity: \(rarityTier)")
-                    print("   Is Winner: \(isWinner)")
-                    print("   Craft Number: \(craftNumber?.description ?? "N/A")")
-                    print("   Colors: bg=\(bgColor), border=\(borderColor)")
-                    print("   Cover URL: \(coverUrl ?? "N/A")")
-                    print("   ---")
-                    
+                self.drops = cards.map { card in
+                    let rank = card.rarityScore ?? card.rank ?? 0.0
+                    let rarityTier = card.rarity?.lowercased() ?? getRarityFromRank(rank)
+
                     return CrateDropUI(
-                        id: trackId,
-                        trackName: title,
-                        artistName: artistName,
-                        imageUrl: coverUrl,
+                        id: card.trackId,
+                        trackName: card.title,
+                        artistName: card.artistName ?? crateArtistName,
+                        imageUrl: card.coverUrl,
                         rarityTier: rarityTier,
-                        backgroundColor: bgColor,
-                        borderColor: borderColor,
-                        isWinner: isWinner,
-                        craftNumber: craftNumber
+                        backgroundColor: card.backgroundColor ?? "#23243A",
+                        borderColor: card.borderColor ?? "#7F6CFF",
+                        isWinner: card.isDrop ?? false,
+                        craftNumber: card.craftNumber
                     )
                 }
                 
-                // Find winner BEFORE shuffling
                 if let winner = self.drops.first(where: { $0.isWinner }) {
                     self.winnerDrop = winner
-                } else if let dropPayload = result.dropPayload,
-                          let trackIdValue = dropPayload["track_id"]?.value {
-                    let trackId = String(describing: trackIdValue)
-                    self.winnerDrop = self.drops.first(where: { $0.id == trackId })
+                } else if let winnerTrackId = openResponse.winner?.trackId {
+                    self.winnerDrop = self.drops.first(where: { $0.id == winnerTrackId })
                 }
                 
                 // If still no winner found (fallback), take the last one or random
@@ -492,7 +392,7 @@ class CrateDetailsViewModel: ObservableObject {
                 // Note: The server-side function will trigger discography sync automatically
                 // if it detects crate_not_ready, but purchase_not_found is a different error.
                 print("⚠️ Purchase not found. This may indicate a different issue.")
-                guard let userId = currentUserId else {
+                guard currentUserId != nil else {
                     state = .error("User not authenticated")
                     return
                 }
@@ -503,6 +403,24 @@ class CrateDetailsViewModel: ObservableObject {
             } else {
                 state = .error(error.localizedDescription)
             }
+        }
+    }
+
+    private func applyArtistContext(rawArtistId: String?, resolvedSpotifyId: String?) {
+        if let rawArtistId, !rawArtistId.isEmpty {
+            artistId = rawArtistId
+        }
+
+        guard let resolvedSpotifyId, !resolvedSpotifyId.isEmpty else {
+            return
+        }
+
+        if resolvedSpotifyId.hasPrefix("deezer_") || Int(resolvedSpotifyId) != nil {
+            if artistId == nil {
+                artistId = resolvedSpotifyId
+            }
+        } else {
+            artistSpotifyId = resolvedSpotifyId
         }
     }
     
@@ -1556,4 +1474,3 @@ struct DailyLimitReachedView: View {
         .background(Color.black.ignoresSafeArea())
     }
 }
-

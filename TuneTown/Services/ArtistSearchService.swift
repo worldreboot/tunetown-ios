@@ -5,33 +5,50 @@ class ArtistSearchService {
     static let shared = ArtistSearchService()
     
     private init() {}
+
+    private struct SearchRequest: Codable {
+        let query: String
+    }
+
+    private struct SearchResponse: Codable {
+        let artists: [SearchArtist]
+    }
+
+    private struct SearchArtist: Codable {
+        let id: Int
+        let artistName: String
+        let artistSpotifyId: String
+        let provider: String?
+        let providerArtistId: String?
+        let canonicalArtistId: String?
+        let mappingStatus: String?
+        let price: Int
+        let dropCount: Int
+        let imageUrl: String?
+    }
     
     func searchArtists(query: String) async throws -> [ArtistCrate] {
         guard query.count >= 2 else {
             return []
         }
-        
-        guard let url = URL(string: "https://api.deezer.com/search/artist?q=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") else {
-            throw NSError(domain: "ArtistSearchService", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])
-        }
-        
-        let (data, _) = try await URLSession.shared.data(from: url)
-        let response = try JSONDecoder().decode(DeezerArtistSearchResponse.self, from: data)
-        
-        guard let artists = response.data else {
-            return []
-        }
-        
-        return artists.map { artist in
+
+        let response: SearchResponse = try await EdgeFunctionClient.call(
+            "crate-search-artists",
+            body: SearchRequest(query: query)
+        )
+        return response.artists.map { artist in
             ArtistCrate(
                 id: artist.id,
-                artistName: artist.name,
-                artistSpotifyId: "\(artist.id)", // Deezer ID, will need mapping
-                price: 100, // Default price
-                dropCount: 10,
-                imageUrl: artist.pictureMedium ?? artist.pictureBig ?? artist.pictureSmall
+                artistName: artist.artistName,
+                artistSpotifyId: artist.artistSpotifyId,
+                provider: artist.provider,
+                providerArtistId: artist.providerArtistId,
+                canonicalArtistId: artist.canonicalArtistId,
+                mappingStatus: artist.mappingStatus,
+                price: artist.price,
+                dropCount: artist.dropCount,
+                imageUrl: artist.imageUrl
             )
         }
     }
 }
-

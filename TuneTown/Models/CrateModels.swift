@@ -5,14 +5,46 @@ struct ArtistCrate: Codable, Identifiable {
     let id: Int
     let artistName: String
     let artistSpotifyId: String
+    let provider: String?
+    let providerArtistId: String?
+    let canonicalArtistId: String?
+    let mappingStatus: String?
     let price: Int
     let dropCount: Int
     let imageUrl: String?
+
+    init(
+        id: Int,
+        artistName: String,
+        artistSpotifyId: String,
+        provider: String? = nil,
+        providerArtistId: String? = nil,
+        canonicalArtistId: String? = nil,
+        mappingStatus: String? = nil,
+        price: Int,
+        dropCount: Int,
+        imageUrl: String?
+    ) {
+        self.id = id
+        self.artistName = artistName
+        self.artistSpotifyId = artistSpotifyId
+        self.provider = provider
+        self.providerArtistId = providerArtistId
+        self.canonicalArtistId = canonicalArtistId
+        self.mappingStatus = mappingStatus
+        self.price = price
+        self.dropCount = dropCount
+        self.imageUrl = imageUrl
+    }
     
     enum CodingKeys: String, CodingKey {
         case id
         case artistName = "artist_name"
         case artistSpotifyId = "artist_spotify_id"
+        case provider
+        case providerArtistId = "provider_artist_id"
+        case canonicalArtistId = "canonical_artist_id"
+        case mappingStatus = "mapping_status"
         case price
         case dropCount = "drop_count"
         case imageUrl = "image_url"
@@ -125,6 +157,7 @@ struct PurchasedCrate: Identifiable, Codable {
     let originalPurchaseId: Int?
     let crateId: Int
     let artistName: String
+    let artistSpotifyId: String?
     let artistImage: String?
     let pricePaid: Int
     let quantity: Int
@@ -181,6 +214,86 @@ struct PurchaseCrateResponse: Codable {
         case success
         case remainingCurrency = "remaining_currency"
         case error
+    }
+}
+
+struct CrateSearchResponse: Codable {
+    let artists: [ArtistCrate]
+}
+
+struct CratePurchaseFacadeRequest: Codable {
+    let provider: String
+    let providerArtistId: String
+    let artistName: String
+    let imageUrl: String?
+    let quantity: Int
+    let price: Int
+    let dropCount: Int
+}
+
+struct CratePurchaseFacadeResponse: Codable {
+    let status: String
+    let purchaseId: Int?
+    let crateId: Int?
+    let remainingCurrency: AnyCodable?
+    let remainingQuantity: Int?
+    let syncStatus: String?
+    let code: String?
+    let message: String?
+}
+
+struct CrateOpenRequest: Codable {
+    let purchaseId: Int
+}
+
+struct CrateOpenCard: Codable, Identifiable {
+    let trackId: String
+    let title: String
+    let artistName: String?
+    let albumName: String?
+    let coverUrl: String?
+    let rarity: String?
+    let rarityScore: Double?
+    let rank: Double?
+    let backgroundColor: String?
+    let borderColor: String?
+    let isDrop: Bool?
+    let craftNumber: Int?
+    
+    var id: String { trackId }
+}
+
+struct CrateOpenResponse: Codable {
+    let status: String
+    let artistId: String?
+    let artistSpotifyId: String?
+    let openingId: Int?
+    let userDropId: Int?
+    let remainingQuantity: Int?
+    let winner: CrateOpenCard?
+    let cards: [CrateOpenCard]?
+    let craftNumber: Int?
+    let dropTrackId: String?
+    let retryAfterMs: Int?
+    let message: String?
+    let code: String?
+    let retryable: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case artistId = "artist_id"
+        case artistSpotifyId = "artist_spotify_id"
+        case openingId = "opening_id"
+        case userDropId = "user_drop_id"
+        case remainingQuantity = "remaining_quantity"
+        case winner
+        case cards
+        case craftNumber = "craft_number"
+        case dropTrackId = "drop_track_id"
+        case retryAfterMs = "retry_after_ms"
+        case message
+        case code
+        case retryable
     }
 }
 
@@ -408,4 +521,3 @@ struct LootboxCard: Codable, Identifiable {
         craftNumber = try? container.decode(Int.self, forKey: .craftNumber)
     }
 }
-
