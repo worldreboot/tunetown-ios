@@ -6,7 +6,7 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
-struct RhythmSessionSnapshot {
+struct RhythmSessionSnapshot: Equatable {
     let score: Int
     let combo: Int
     let maxCombo: Int
@@ -16,9 +16,12 @@ struct RhythmSessionSnapshot {
     let good: Int
     let miss: Int
     let state: RhythmSessionState
+    let countdownText: String?
+    let latestJudgement: JudgementType?
+    let judgementID: Int
 }
 
-enum RhythmSessionState {
+enum RhythmSessionState: Equatable {
     case idle
     case prepared
     case countdown
@@ -157,6 +160,21 @@ private struct RhythmInputEvent {
 }
 
 final class MetalRhythmSession: ObservableObject {
+    @Published private(set) var hudSnapshot = RhythmSessionSnapshot(
+        score: 0,
+        combo: 0,
+        maxCombo: 0,
+        accuracy: 0,
+        perfect: 0,
+        great: 0,
+        good: 0,
+        miss: 0,
+        state: .idle,
+        countdownText: nil,
+        latestJudgement: nil,
+        judgementID: 0
+    )
+    
     private var chart: RhythmChart?
     private var noteStates: [RhythmNoteState] = []
     private var laneCursors = Array(repeating: 0, count: 4)
@@ -168,6 +186,8 @@ final class MetalRhythmSession: ObservableObject {
     private var replayEvents: [JudgementEvent] = []
     private var completedRun: RhythmRunSummary?
     private var countdownText: String?
+    private var latestJudgement: JudgementType?
+    private var judgementID = 0
     
     private var state: RhythmSessionState = .idle
     private var score = 0
@@ -222,8 +242,10 @@ final class MetalRhythmSession: ObservableObject {
         replayEvents.removeAll(keepingCapacity: true)
         completedRun = nil
         countdownText = nil
+        latestJudgement = nil
         resetScore()
         state = .prepared
+        updateHUDSnapshot()
     }
     
     func prepareAudio(url: URL) async throws {
@@ -254,10 +276,12 @@ final class MetalRhythmSession: ObservableObject {
                 self.audioFile = preparedFile
                 self.audioDurationSeconds = Double(preparedFile.length) / preparedFile.fileFormat.sampleRate
                 self.audioPrepared = true
+                self.updateHUDSnapshot()
             }
         } catch {
             await MainActor.run {
                 self.state = .failed("Audio unavailable. Check your connection and try again.")
+                self.updateHUDSnapshot()
             }
             throw NSError(
                 domain: "RhythmAudio",
@@ -273,12 +297,14 @@ final class MetalRhythmSession: ObservableObject {
     func startScheduled() {
         guard audioPrepared, let audioFile else {
             state = .failed("Audio unavailable. Check your connection and try again.")
+            updateHUDSnapshot()
             return
         }
         
         resetForRun()
         state = .running
         countdownText = nil
+        latestJudgement = nil
         let startHostTime = mach_absolute_time() + hostTicks(forSeconds: 0.05)
         runStartHostTime = startHostTime
         scheduledStartHostTime = startHostTime
@@ -288,18 +314,21 @@ final class MetalRhythmSession: ObservableObject {
         let startTime = AVAudioTime(hostTime: startHostTime)
         playerNode.scheduleFile(audioFile, at: startTime, completionHandler: nil)
         playerNode.play(at: startTime)
+        updateHUDSnapshot()
     }
     
     func pause() {
         guard case .running = state else { return }
         playerNode.pause()
         state = .paused
+        updateHUDSnapshot()
     }
     
     func resume() {
         guard case .paused = state else { return }
         playerNode.play()
         state = .running
+        updateHUDSnapshot()
     }
     
     func stop() {
@@ -307,16 +336,20 @@ final class MetalRhythmSession: ObservableObject {
         countdownText = nil
         inputEvents.removeAll(keepingCapacity: true)
         state = .idle
+        latestJudgement = nil
+        updateHUDSnapshot()
     }
     
     func restart() {
         playerNode.stop()
         resetForRun()
         state = audioPrepared ? .prepared : .idle
+        updateHUDSnapshot()
     }
     
     func setCountdownText(_ text: String?) {
         countdownText = text
+        updateHUDSnapshot()
     }
     
     /// Applies a per-track theme color (hex string like "#aabbcc") used to
@@ -407,7 +440,10 @@ final class MetalRhythmSession: ObservableObject {
             great: great,
             good: good,
             miss: miss,
-            state: state
+            state: state,
+            countdownText: countdownText,
+            latestJudgement: latestJudgement,
+            judgementID: judgementID
         )
     }
     
@@ -426,8 +462,12 @@ final class MetalRhythmSession: ObservableObject {
             lanePresses[index] = max(0, lanePresses[index] - 0.08)
         }
         effects.removeAll { audioTime - $0.startTime > $0.duration }
+        if effects.isEmpty, latestJudgement != nil {
+            latestJudgement = nil
+        }
         
         writeRenderModel(into: model, audioTime: audioTime)
+        updateHUDSnapshot()
     }
     
     private func drainInputEvents(audioTime: Double) {
@@ -585,6 +625,7 @@ final class MetalRhythmSession: ObservableObject {
             durationMs: durationMs,
             events: replayEvents
         )
+        updateHUDSnapshot()
     }
     
     private func candidateNote(in lane: Int, at audioTime: Double) -> Int? {
@@ -692,6 +733,9 @@ final class MetalRhythmSession: ObservableObject {
         )
         replayEvents.append(event)
         effects.append(RhythmEffect(type: judgement, lane: lane, startTime: inputTime, duration: 0.65))
+        latestJudgement = judgement
+        judgementID += 1
+        updateHUDSnapshot()
     }
     
     private var currentAccuracy: Float {
@@ -722,7 +766,22 @@ final class MetalRhythmSession: ObservableObject {
         replayEvents.removeAll(keepingCapacity: true)
         completedRun = nil
         countdownText = nil
+        latestJudgement = nil
         resetScore()
+        updateHUDSnapshot()
+    }
+    
+    private func updateHUDSnapshot() {
+        let snapshot = self.snapshot()
+        guard snapshot != hudSnapshot else { return }
+        if Thread.isMainThread {
+            hudSnapshot = snapshot
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.hudSnapshot != snapshot else { return }
+                self.hudSnapshot = snapshot
+            }
+        }
     }
     
     private func lane(for x: Float) -> Int {
@@ -1428,34 +1487,6 @@ private final class RhythmMetalRenderer {
             }
             hitParticles(&vertices, effect: effect, t: t)
         }
-        
-        // Judgment text: only the most recent judgement, centered above the line.
-        if let effect = latestEffect {
-            drawJudgement(effect, audioTime: audioTime, vertices: &vertices)
-        }
-        
-        if let countdownText = model.countdownText {
-            let color: SIMD4<Float> = countdownText == "GO!" ? SIMD4(0.30, 1, 0.45, 0.95) : SIMD4(1, 1, 1, 0.95)
-            drawTextCentered(countdownText, y: 0.30, scale: 0.06, color: color, vertices: &vertices)
-        }
-        
-        // Centered combo counter with a bounce on each hit.
-        if model.combo > 0 {
-            var bounce: Float = 1
-            if let effect = latestEffect, effect.type != .miss {
-                let age = max(0, Float(audioTime - effect.startTime))
-                bounce = 1 + 0.28 * max(0, 1 - age / 0.15)
-            }
-            drawTextCentered("COMBO", y: 0.58, scale: 0.018, color: SIMD4(tint.x * 0.4 + 0.6, tint.y * 0.4 + 0.6, tint.z * 0.4 + 0.6, 0.85), vertices: &vertices)
-            drawTextCentered("\(model.combo)", y: 0.50, scale: 0.050 * bounce, color: SIMD4(1, 1, 1, 0.95), vertices: &vertices)
-        }
-        
-        // Score + accuracy, right-aligned.
-        let scoreText = "\(model.score)"
-        drawText("SCORE", x: 0.93 - textWidth("SCORE", scale: 0.013), y: 0.93, scale: 0.013, color: SIMD4(1, 1, 1, 0.55), vertices: &vertices)
-        drawText(scoreText, x: 0.93 - textWidth(scoreText, scale: 0.024), y: 0.81, scale: 0.024, color: SIMD4(1, 1, 1, 0.95), vertices: &vertices)
-        let accText = String(format: "%.1f%%", model.accuracy)
-        drawText(accText, x: 0.93 - textWidth(accText, scale: 0.014), y: 0.60, scale: 0.014, color: SIMD4(1, 0.90, 0.45, 0.85), vertices: &vertices)
         
         // Song progress bar.
         if model.songDuration > 0 {

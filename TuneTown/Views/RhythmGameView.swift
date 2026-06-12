@@ -175,6 +175,10 @@ struct RhythmGameView: View {
             }
             .ignoresSafeArea()
             
+            RhythmGameplayHUD(session: session)
+                .allowsHitTesting(false)
+                .opacity(isFinished ? 0 : 1)
+            
             if !isRunning && countdown == nil {
                 VStack {
                     HStack(alignment: .top) {
@@ -563,6 +567,102 @@ struct RhythmGameView: View {
             let authSession = try await SupabaseManager.client.auth.session
             try await AttestationService.shared.registerDevice(userId: authSession.user.id.uuidString)
             return try await AttestationService.shared.signRequest(body: payload)
+        }
+    }
+}
+
+private struct RhythmGameplayHUD: View {
+    @ObservedObject var session: MetalRhythmSession
+    
+    private var snapshot: RhythmSessionSnapshot {
+        session.hudSnapshot
+    }
+    
+    var body: some View {
+        ZStack {
+            VStack {
+                HStack {
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text("SCORE")
+                            .font(.system(size: 11, weight: .black, design: .rounded))
+                            .foregroundColor(.white.opacity(0.55))
+                        Text("\(snapshot.score)")
+                            .font(.system(size: 22, weight: .black, design: .rounded))
+                            .foregroundColor(.white)
+                            .monospacedDigit()
+                        Text(String(format: "%.1f%%", snapshot.accuracy))
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundColor(Color(red: 1, green: 0.90, blue: 0.45).opacity(0.85))
+                            .monospacedDigit()
+                    }
+                    .padding(.top, 22)
+                    .padding(.trailing, 18)
+                }
+                Spacer()
+            }
+            
+            if let countdownText = snapshot.countdownText {
+                Text(countdownText)
+                    .font(.system(size: countdownText == "GO!" ? 58 : 72, weight: .black, design: .rounded))
+                    .foregroundColor(countdownText == "GO!" ? Color(red: 0.30, green: 1, blue: 0.45) : .white)
+                    .monospacedDigit()
+                    .shadow(color: .black.opacity(0.45), radius: 14, y: 8)
+                    .transition(.scale.combined(with: .opacity))
+                    .id(countdownText)
+            }
+            
+            VStack(spacing: 6) {
+                if snapshot.combo > 0 {
+                    Text("COMBO")
+                        .font(.system(size: 13, weight: .black, design: .rounded))
+                        .foregroundColor(.white.opacity(0.82))
+                    Text("\(snapshot.combo)")
+                        .font(.system(size: 46, weight: .black, design: .rounded))
+                        .foregroundColor(.white)
+                        .monospacedDigit()
+                        .shadow(color: .black.opacity(0.40), radius: 12, y: 8)
+                        .transition(.scale.combined(with: .opacity))
+                }
+                Spacer()
+                    .frame(height: 18)
+            }
+            .offset(y: -58)
+            
+            VStack {
+                Spacer()
+                if let judgement = snapshot.latestJudgement {
+                    Text(judgementText(judgement))
+                        .font(.system(size: 28, weight: .black, design: .rounded))
+                        .foregroundColor(judgementColor(judgement))
+                        .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
+                        .transition(.scale.combined(with: .opacity))
+                        .id(snapshot.judgementID)
+                }
+                Spacer()
+                    .frame(height: 245)
+            }
+        }
+        .animation(.spring(response: 0.24, dampingFraction: 0.72), value: snapshot.countdownText)
+        .animation(.spring(response: 0.18, dampingFraction: 0.62), value: snapshot.combo)
+        .animation(.spring(response: 0.20, dampingFraction: 0.65), value: snapshot.judgementID)
+    }
+    
+    private func judgementText(_ judgement: JudgementType) -> String {
+        switch judgement {
+        case .perfect: return "PERFECT"
+        case .great: return "GREAT"
+        case .good, .okay: return "GOOD"
+        case .miss: return "MISS"
+        }
+    }
+    
+    private func judgementColor(_ judgement: JudgementType) -> Color {
+        switch judgement {
+        case .perfect: return Color(red: 1, green: 0.82, blue: 0.28)
+        case .great: return Color(red: 0.43, green: 1, blue: 0.60)
+        case .good, .okay: return Color(red: 0.48, green: 0.76, blue: 1)
+        case .miss: return Color.white.opacity(0.48)
         }
     }
 }
