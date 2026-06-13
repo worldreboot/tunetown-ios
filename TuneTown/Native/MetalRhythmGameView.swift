@@ -102,6 +102,7 @@ private enum RhythmRules {
     static let goodWindow = 0.150
     static let missWindow = 0.200
     static let travelTime = 2.2
+    static let countdownPreviewSeconds = 3.5
     static let comboBonusDivisor = 25.0
     
     static func judgement(delta: Double) -> JudgementType {
@@ -207,6 +208,7 @@ final class MetalRhythmSession: ObservableObject {
     private var audioFile: AVAudioFile?
     private var preparedAudioURL: URL?
     private var scheduledStartHostTime: UInt64?
+    private var countdownPreviewStartHostTime: UInt64?
     private var audioDurationSeconds: Double?
     private var audioPrepared = false
     private var lastAudioTime = 0.0
@@ -243,6 +245,7 @@ final class MetalRhythmSession: ObservableObject {
         completedRun = nil
         countdownText = nil
         latestJudgement = nil
+        countdownPreviewStartHostTime = nil
         resetScore()
         state = .prepared
         updateHUDSnapshot()
@@ -305,6 +308,7 @@ final class MetalRhythmSession: ObservableObject {
         state = .running
         countdownText = nil
         latestJudgement = nil
+        countdownPreviewStartHostTime = nil
         let startHostTime = mach_absolute_time() + hostTicks(forSeconds: 0.05)
         runStartHostTime = startHostTime
         scheduledStartHostTime = startHostTime
@@ -337,6 +341,7 @@ final class MetalRhythmSession: ObservableObject {
         inputEvents.removeAll(keepingCapacity: true)
         state = .idle
         latestJudgement = nil
+        countdownPreviewStartHostTime = nil
         updateHUDSnapshot()
     }
     
@@ -348,6 +353,11 @@ final class MetalRhythmSession: ObservableObject {
     }
     
     func setCountdownText(_ text: String?) {
+        if text != nil && countdownText == nil {
+            countdownPreviewStartHostTime = mach_absolute_time()
+        } else if text == nil {
+            countdownPreviewStartHostTime = nil
+        }
         countdownText = text
         updateHUDSnapshot()
     }
@@ -453,6 +463,7 @@ final class MetalRhythmSession: ObservableObject {
         defer { signposter.endInterval("AdvanceFrame", signpostState) }
 #endif
         let audioTime = currentSongTime()
+        let renderTime = visualSongTime(audioTime: audioTime)
         if case .running = state {
             drainInputEvents(audioTime: audioTime)
             update(audioTime: audioTime)
@@ -466,7 +477,7 @@ final class MetalRhythmSession: ObservableObject {
             latestJudgement = nil
         }
         
-        writeRenderModel(into: model, audioTime: audioTime)
+        writeRenderModel(into: model, audioTime: renderTime)
         updateHUDSnapshot()
     }
     
@@ -767,6 +778,7 @@ final class MetalRhythmSession: ObservableObject {
         completedRun = nil
         countdownText = nil
         latestJudgement = nil
+        countdownPreviewStartHostTime = nil
         resetScore()
         updateHUDSnapshot()
     }
@@ -801,6 +813,14 @@ final class MetalRhythmSession: ObservableObject {
             lastAudioTime = max(0, audioTime)
         }
         return lastAudioTime
+    }
+    
+    private func visualSongTime(audioTime: Double) -> Double {
+        guard countdownText != nil, let countdownPreviewStartHostTime else {
+            return audioTime
+        }
+        let elapsed = hostTimeDeltaSeconds(from: countdownPreviewStartHostTime, to: mach_absolute_time())
+        return min(0, elapsed - RhythmRules.countdownPreviewSeconds)
     }
     
     private func cachedAudioURL(for remoteURL: URL) async throws -> URL {
