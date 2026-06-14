@@ -75,7 +75,7 @@ struct CrateDropUI: Identifiable, Equatable {
             trackName: trackName,
             artistName: artistName,
             rarityTier: rarityTier,
-            craftNumber: craftNumber ?? 1, // Default to 1 if no craft number
+            craftNumber: craftNumber,
             paletteAlbumSpotifyId: nil,
             albumArtPalettes: AlbumArtPalettes(
                 backgroundColor: backgroundColor,
@@ -273,9 +273,13 @@ class CrateDetailsViewModel: ObservableObject {
             if let cards = openResponse.cards {
                 print("📦 Received \(cards.count) cards from lootbox")
                 let crateArtistName = crate.artistName
+                let winnerTrackId = openResponse.winner?.trackId ?? openResponse.dropTrackId
+                let openedCraftNumber = openResponse.craftNumber ?? openResponse.winner?.craftNumber
                 self.drops = cards.map { card in
                     let rank = card.rarityScore ?? card.rank ?? 0.0
                     let rarityTier = card.rarity?.lowercased() ?? getRarityFromRank(rank)
+                    let isWinner = card.isDrop ?? (card.trackId == winnerTrackId)
+                    let craftNumber = card.craftNumber ?? (isWinner ? openedCraftNumber : nil)
 
                     return CrateDropUI(
                         id: card.trackId,
@@ -285,8 +289,8 @@ class CrateDetailsViewModel: ObservableObject {
                         rarityTier: rarityTier,
                         backgroundColor: card.backgroundColor ?? "#23243A",
                         borderColor: card.borderColor ?? "#7F6CFF",
-                        isWinner: card.isDrop ?? false,
-                        craftNumber: card.craftNumber
+                        isWinner: isWinner,
+                        craftNumber: craftNumber
                     )
                 }
                 

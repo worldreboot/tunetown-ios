@@ -488,7 +488,7 @@ struct SettingsMenu: View {
                                     icon: "envelope",
                                     title: "Contact Us",
                                     action: {
-                                        if let url = URL(string: "https://tune64.app/contact") {
+                                        if let url = URL(string: "https://worldreboot.github.io/tune64-pages/support.html") {
                                             UIApplication.shared.open(url)
                                         }
                                     }
@@ -538,7 +538,7 @@ struct SettingsMenu: View {
                                     icon: "info.circle",
                                     title: "Privacy Policy",
                                     action: {
-                                        if let url = URL(string: "https://tune64.app/privacy") {
+                                        if let url = URL(string: "https://worldreboot.github.io/tune64-pages/privacy.html") {
                                             UIApplication.shared.open(url)
                                         }
                                     }
@@ -548,7 +548,7 @@ struct SettingsMenu: View {
                                     icon: "info.circle",
                                     title: "Terms of service",
                                     action: {
-                                        if let url = URL(string: "https://tune64.app/terms") {
+                                        if let url = URL(string: "https://worldreboot.github.io/tune64-pages/terms.html") {
                                             UIApplication.shared.open(url)
                                         }
                                     }

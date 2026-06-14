@@ -207,21 +207,17 @@ class AppsFlyerService: NSObject {
     }
     
     /// Generate an AppsFlyer invite link with user referral data (FALLBACK)
-    /// Uses manual URL generation - works without OneLink template
+    /// Uses manual OneLink URL generation as a fallback path
     /// Uses AppsFlyer best practices: deep_link_value (primary) and af_sub1 (backup)
     /// These parameters survive the deferred deep link jump through App Store
     /// - Parameter referrerUserId: The Supabase user ID of the person sharing the invite
     /// - Returns: A formatted invite link with AppsFlyer tracking
     func generateInviteLink(referrerUserId: String) -> String {
-        // ✅ BEST PRACTICE: Use deep_link_value (primary) and af_sub1 (backup)
-        // These are AppsFlyer-standard keys that reliably survive deferred deep linking
-        // Format: https://tune64.app/invite?deep_link_value={userId}&af_sub1={userId}
-        // AppsFlyer will automatically track this as a campaign
-        
-        let baseUrl = "https://tune64.app/invite"
+        let templateId = oneLinkTemplateID ?? ""
+        let baseUrl = "https://\(oneLinkSubdomain)/\(templateId)"
         // Use deep_link_value as primary (AppsFlyer's standard deep link parameter)
         // Use af_sub1 as backup (custom parameter slot for reporting)
-        let inviteLink = "\(baseUrl)?deep_link_value=\(referrerUserId)&af_sub1=\(referrerUserId)"
+        let inviteLink = "\(baseUrl)?pid=af_app_invites&af_channel=in_app_invite&c=referral_2025&deep_link_value=\(referrerUserId)&af_sub1=\(referrerUserId)&referrer_id=\(referrerUserId)"
         
         // Log invite link generation event
         logEvent("invite_link_generated", withValues: [
@@ -506,4 +502,3 @@ extension AppsFlyerService: AppsFlyerLibDelegate {
     }
     */
 }
-

@@ -13,6 +13,7 @@ struct EdgeFunctionClient {
     /// Logs the current access token to console (useful for stress testing)
     /// Call this from Settings or debug menu to get your auth token
     static func logAccessToken() async {
+        #if DEBUG
         do {
             let token = try await getAccessToken()
             print("🔑 [EdgeFunctionClient] Current Auth Token:")
@@ -21,6 +22,7 @@ struct EdgeFunctionClient {
         } catch {
             print("❌ [EdgeFunctionClient] Failed to get access token: \(error)")
         }
+        #endif
     }
     
     /// Generic call helper for JSON edge functions

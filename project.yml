@@ -16,6 +16,8 @@ targets:
         excludes:
           - "**/*.md"
           - "Fonts/**"
+          - "Native/OpenGLESView.swift"
+          - "Views/RhythmGameNativeView.swift"
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.liglius.tunetown
       PRODUCT_NAME: TuneTown
@@ -23,7 +25,7 @@ targets:
       INFOPLIST_FILE: TuneTown/Info.plist
       CODE_SIGN_STYLE: Automatic
       CODE_SIGN_ENTITLEMENTS: TuneTown/TuneTown.entitlements
-      # DEVELOPMENT_TEAM: "9QB979GJ6G"  # Commented out - Xcode will use your signed-in account
+      DEVELOPMENT_TEAM: "9QB979GJ6G"
       SWIFT_DEBUG_DYLIB_ENABLED: NO
       ENABLE_DEBUG_DYLIB: NO
       ENABLE_PREVIEWS: NO
@@ -35,6 +37,8 @@ targets:
     frameworks:
       - OpenGLES
     dependencies:
+      - target: OneSignalNotificationServiceExtension
+        embed: true
       - package: supabase-swift
         product: Supabase
       - package: superwall-ios
@@ -43,6 +47,27 @@ targets:
         product: AppsFlyerLib
       - package: onesignal-ios-sdk
         product: OneSignalFramework
+  OneSignalNotificationServiceExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.4"
+    sources:
+      - path: OneSignalNotificationServiceExtension
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.liglius.tunetown.OneSignalNotificationServiceExtension
+      PRODUCT_NAME: OneSignalNotificationServiceExtension
+      SWIFT_VERSION: "5.9"
+      INFOPLIST_FILE: OneSignalNotificationServiceExtension/Info.plist
+      CODE_SIGN_STYLE: Automatic
+      CODE_SIGN_ENTITLEMENTS: OneSignalNotificationServiceExtension/OneSignalNotificationServiceExtension.entitlements
+      DEVELOPMENT_TEAM: "9QB979GJ6G"
+      APPLICATION_EXTENSION_API_ONLY: YES
+      SWIFT_DEBUG_DYLIB_ENABLED: NO
+      ENABLE_DEBUG_DYLIB: NO
+      ENABLE_PREVIEWS: NO
+    dependencies:
+      - package: onesignal-ios-sdk
+        product: OneSignalExtension
 
 schemes:
   TuneTown:
@@ -67,4 +92,3 @@ packages:
   onesignal-ios-sdk:
     url: https://github.com/OneSignal/OneSignal-iOS-SDK
     from: 5.0.0
-

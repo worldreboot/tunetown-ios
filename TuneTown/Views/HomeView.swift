@@ -3,6 +3,7 @@ import Supabase
 
 struct HomeView: View {
     var onSettingsPress: (() -> Void)? = nil
+    private let isAlbumdleEnabled = false
     
     @StateObject private var viewModel = HomeViewModel()
     @State private var currentUserId: String?
@@ -188,28 +189,30 @@ struct HomeView: View {
                                 .cornerRadius(25)
                             }
                             
-                            Button(action: {
-                                showSongdle = true
-                            }) {
-                                HStack {
-                                    Image(systemName: "rectangle.grid.2x2.fill")
-                                    Text("Albumdle")
-                                        .font(.monumentExtended(size: 16))
-                                }
-                                .foregroundColor(.white)
-                                .padding(.vertical, 12)
-                                .padding(.horizontal, 36)
-                                .background(
-                                    LinearGradient(
-                                        gradient: Gradient(colors: [
-                                            Color(red: 0.08, green: 0.54, blue: 0.34),
-                                            Color(red: 0.12, green: 0.38, blue: 0.70)
-                                        ]),
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
+                            if isAlbumdleEnabled {
+                                Button(action: {
+                                    showSongdle = true
+                                }) {
+                                    HStack {
+                                        Image(systemName: "rectangle.grid.2x2.fill")
+                                        Text("Albumdle")
+                                            .font(.monumentExtended(size: 16))
+                                    }
+                                    .foregroundColor(.white)
+                                    .padding(.vertical, 12)
+                                    .padding(.horizontal, 36)
+                                    .background(
+                                        LinearGradient(
+                                            gradient: Gradient(colors: [
+                                                Color(red: 0.08, green: 0.54, blue: 0.34),
+                                                Color(red: 0.12, green: 0.38, blue: 0.70)
+                                            ]),
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
                                     )
-                                )
-                                .cornerRadius(25)
+                                    .cornerRadius(25)
+                                }
                             }
                         }
                         .padding(.vertical, 20)
@@ -325,18 +328,23 @@ struct HomeView: View {
                 print("🎮 [HomeView] fullScreenCover appeared, RhythmGameSelectionView should be visible")
             }
         }
-        .fullScreenCover(isPresented: $showSongdle) {
-            NavigationView {
-                SongdleView()
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .navigationBarTrailing) {
-                            Button("Close") {
-                                showSongdle = false
+        .fullScreenCover(isPresented: Binding(
+            get: { isAlbumdleEnabled && showSongdle },
+            set: { showSongdle = $0 }
+        )) {
+            if isAlbumdleEnabled {
+                NavigationView {
+                    SongdleView()
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .navigationBarTrailing) {
+                                Button("Close") {
+                                    showSongdle = false
+                                }
+                                .foregroundColor(.white)
                             }
-                            .foregroundColor(.white)
                         }
-                    }
+                }
             }
         }
         .onChange(of: showRhythmGameSelection) { newValue in

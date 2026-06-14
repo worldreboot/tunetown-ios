@@ -278,23 +278,6 @@ struct CrateOpenResponse: Codable {
     let message: String?
     let code: String?
     let retryable: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case status
-        case artistId = "artist_id"
-        case artistSpotifyId = "artist_spotify_id"
-        case openingId = "opening_id"
-        case userDropId = "user_drop_id"
-        case remainingQuantity = "remaining_quantity"
-        case winner
-        case cards
-        case craftNumber = "craft_number"
-        case dropTrackId = "drop_track_id"
-        case retryAfterMs = "retry_after_ms"
-        case message
-        case code
-        case retryable
-    }
 }
 
 struct PrepareCrateDropResponse: Codable {

@@ -137,3 +137,11 @@ TuneTown.xcworkspace/
 # Generated files
 *.generated.swift
 
+# Local release tooling and audit artifacts
+.asc.env
+.local/
+private_keys/
+test-artifacts/
+external/
+rhythm_trace*.trace/
+app-store-screenshots/

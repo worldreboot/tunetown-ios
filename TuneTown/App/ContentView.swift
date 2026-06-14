@@ -230,10 +230,11 @@ struct ContentView: View {
             let session = try await SupabaseManager.client.auth.session
             isAuthenticated = true
             
-            // Log auth token for stress testing (check Xcode console)
+            #if DEBUG
             print("🔑 [ContentView] Auth Token (for stress testing):")
             print("   \(session.accessToken)")
             print("   Use: export TEST_AUTH_TOKEN='\(session.accessToken)'")
+            #endif
             
             // Identify user with Superwall for webhook mapping
             // Note: We don't reset here because checkSession is called on app launch for existing sessions
