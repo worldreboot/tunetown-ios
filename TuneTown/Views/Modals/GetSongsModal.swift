@@ -131,41 +131,47 @@ struct GetSongsModal: View {
     }
 }
 
+struct ArtistCratePackView: View {
+    let crate: ArtistCrate
+    let width: CGFloat
+    let height: CGFloat
+
+    init(crate: ArtistCrate, width: CGFloat = 92, height: CGFloat = 126) {
+        self.crate = crate
+        self.width = width
+        self.height = height
+    }
+
+    var body: some View {
+        SceneKitPackView(
+            configuration: Pack3DConfiguration(
+                imageUrl: crate.imageUrl,
+                prizeImageUrl: crate.imageUrl,
+                title: "tune64",
+                artistName: crate.artistName,
+                showsPackLabels: true,
+                cardPreviews: []
+            ),
+            phase: .idle,
+            tilt: CGPoint(x: -0.12, y: 0.08)
+        )
+        .frame(width: width, height: height)
+        .scaleEffect(1.08)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct ArtistCrateCard: View {
     let crate: ArtistCrate
     let onTap: () -> Void
     
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: 12) {
-                // Crate Image
-                ZStack(alignment: .topLeading) {
-                    if let imageUrl = crate.imageUrl {
-                        AsyncImage(url: URL(string: imageUrl)) { image in
-                            image
-                                .resizable()
-                                .aspectRatio(contentMode: .fill)
-                        } placeholder: {
-                            Color.gray.opacity(0.3)
-                        }
-                        .frame(width: 45, height: 45)
-                        .cornerRadius(8)
-                        .offset(x: -8, y: -8)
-                    }
-                    
-                    AsyncImage(url: Bundle.main.url(forResource: "crate-icon", withExtension: "png")) { image in
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                    } placeholder: {
-                        Image(systemName: "cube.box.fill")
-                            .resizable()
-                            .foregroundColor(.brown)
-                    }
-                    .frame(width: 90, height: 90)
-                }
-                .frame(width: 90, height: 90)
-                
+            HStack(spacing: 14) {
+                ArtistCratePackView(crate: crate)
+                    .frame(width: 102, height: 134)
+
                 // Crate Info
                 VStack(alignment: .leading, spacing: 4) {
                     Text(crate.artistName)
@@ -184,7 +190,8 @@ struct ArtistCrateCard: View {
                 
                 Spacer()
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .background(Color(red: 42/255, green: 42/255, blue: 42/255))
             .cornerRadius(12)
         }
@@ -198,4 +205,3 @@ struct ArtistCrateCard: View {
         viewModel: HomeViewModel()
     )
 }
-

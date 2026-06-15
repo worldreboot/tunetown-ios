@@ -43,6 +43,21 @@ struct SocialTradeCard: View {
         let availableWidth = screenWidth - 76
         return availableWidth / 2
     }
+
+    private func userCard(from drop: DropDetails) -> UserCard {
+        UserCard(
+            id: drop.id,
+            imageUrl: drop.imageUrl ?? "",
+            trackName: drop.trackName ?? "Unknown Track",
+            artistName: drop.artistName ?? "Unknown Artist",
+            rarityTier: normalizeRarity(drop.rarityTier),
+            craftNumber: drop.craftNumber ?? drop.id,
+            paletteAlbumSpotifyId: nil,
+            albumArtPalettes: drop.albumArtPalettes,
+            generatedCardDesign: nil,
+            droppedAt: nil
+        )
+    }
     
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -128,17 +143,7 @@ struct SocialTradeCard: View {
             ], spacing: 12) {
                 ForEach(dropsToShow) { drop in
                     CardView(
-                        card: UserCard(
-                            id: drop.id,
-                            imageUrl: drop.imageUrl ?? "",
-                            trackName: drop.trackName ?? "Unknown Track",
-                            artistName: drop.artistName ?? "Unknown Artist",
-                            rarityTier: normalizeRarity(drop.rarityTier),
-                            craftNumber: drop.craftNumber ?? drop.id,
-                            paletteAlbumSpotifyId: nil,
-                            albumArtPalettes: drop.albumArtPalettes,
-                            droppedAt: nil
-                        ),
+                        card: userCard(from: drop),
                         cardWidth: cardSize,
                         cardHeight: cardSize * 1.6,
                         onPress: onPress,
@@ -257,4 +262,3 @@ struct SocialTradeCard: View {
     .padding()
     .background(Color.black)
 }
-

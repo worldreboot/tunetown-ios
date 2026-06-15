@@ -141,6 +141,7 @@ TuneTown.xcworkspace/
 .asc.env
 .local/
 private_keys/
+signing/
 test-artifacts/
 external/
 rhythm_trace*.trace/

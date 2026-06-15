@@ -20,7 +20,7 @@ struct PurchaseConfirmationModal: View {
     }
     
     var canPurchase: Bool {
-        guard let crate = selectedCrate,
+        guard selectedCrate != nil,
               let currency = viewModel.inGameCurrency,
               viewModel.purchaseQuantity > 0 else { return false }
         return currency >= Double(totalCost) && viewModel.purchaseQuantity <= maxAffordable
@@ -47,32 +47,8 @@ struct PurchaseConfirmationModal: View {
                         VStack(spacing: 24) {
                             // Artist Info
                             VStack(spacing: 16) {
-                                ZStack(alignment: .topLeading) {
-                                    if let imageUrl = crate.imageUrl {
-                                        AsyncImage(url: URL(string: imageUrl)) { image in
-                                            image
-                                                .resizable()
-                                                .aspectRatio(contentMode: .fill)
-                                        } placeholder: {
-                                            Color.gray.opacity(0.3)
-                                        }
-                                        .frame(width: 90, height: 90)
-                                        .cornerRadius(12)
-                                        .offset(x: 15, y: -15)
-                                    }
-                                    
-                                    AsyncImage(url: Bundle.main.url(forResource: "crate-icon", withExtension: "png")) { image in
-                                        image
-                                            .resizable()
-                                            .aspectRatio(contentMode: .fit)
-                                    } placeholder: {
-                                        Image(systemName: "cube.box.fill")
-                                            .resizable()
-                                            .foregroundColor(.brown)
-                                    }
-                                    .frame(width: 180, height: 180)
-                                }
-                                .frame(width: 180, height: 180)
+                                ArtistCratePackView(crate: crate, width: 176, height: 240)
+                                    .frame(width: 190, height: 250)
                                 
                                 Text(crate.artistName)
                                     .font(.monumentExtended(size: 24))
@@ -278,4 +254,3 @@ struct PurchaseConfirmationModal: View {
         viewModel: HomeViewModel()
     )
 }
-

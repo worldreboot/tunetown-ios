@@ -445,13 +445,16 @@ struct RhythmGameView: View {
     
     private func handleRunCompleted(_ summary: RhythmRunSummary) {
         guard !isFinished else { return }
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
-            isFinished = true
-        }
         isRunning = false
         completedRun = summary
         GameState.shared.setPlaying(false)
         Task {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            await MainActor.run {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
+                    isFinished = true
+                }
+            }
             await submitScore()
         }
     }
@@ -788,10 +791,12 @@ struct RhythmResultsView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.clockwise")
                             Text("Replay")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.78)
                         }
                         .font(.headline)
                         .foregroundColor(.white)
-                        .padding(.horizontal, 26)
+                        .frame(width: 132)
                         .padding(.vertical, 13)
                         .background(
                             LinearGradient(
@@ -807,10 +812,12 @@ struct RhythmResultsView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "trophy.fill")
                             Text("Ranking")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
                         }
                         .font(.headline)
                         .foregroundColor(.white)
-                        .padding(.horizontal, 22)
+                        .frame(width: 132)
                         .padding(.vertical, 13)
                         .background(Color.white.opacity(0.12))
                         .clipShape(Capsule())

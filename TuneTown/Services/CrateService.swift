@@ -4,6 +4,13 @@ import Supabase
 // MARK: - Crate Service
 class CrateService {
     static let shared = CrateService()
+
+    private enum GeneratedPackCardConfig {
+        static let albumTemplateId = "default"
+        static let packTemplateId = "album-pack"
+        static let promptVersion = "v2"
+        static let resolution = "1K"
+    }
     
     private init() {}
     
@@ -20,6 +27,7 @@ class CrateService {
             let artistImageUrl: String?
             let dropPoolGeneratedAt: String?
             let predeterminedDropData: PredeterminedDropData?
+            let predeterminedUserDropId: Int?
             let dropPoolData: [CrateDrop]?
             let isOpened: Bool
             let openedAt: String?
@@ -35,6 +43,7 @@ class CrateService {
                 case artistImageUrl = "artist_image_url"
                 case dropPoolGeneratedAt = "drop_pool_generated_at"
                 case predeterminedDropData = "predetermined_drop_data"
+                case predeterminedUserDropId = "predetermined_user_drop_id"
                 case dropPoolData = "drop_pool_data"
                 case isOpened = "is_opened"
                 case openedAt = "opened_at"
@@ -47,6 +56,7 @@ class CrateService {
             .select("""
                 id, crate_id, quantity, remaining_quantity, price_paid, purchased_at,
                 artist_image_url, drop_pool_generated_at, predetermined_drop_data,
+                predetermined_user_drop_id,
                 drop_pool_data, is_opened, opened_at,
                 artist_crates (
                     artist_name, artist_spotify_id
@@ -57,6 +67,28 @@ class CrateService {
             .execute()
             .value
         
+        let reservedDropIds = response.compactMap { $0.predeterminedUserDropId }
+        let generatedDesigns: [GeneratedCardDesign]
+        if reservedDropIds.isEmpty {
+            generatedDesigns = []
+        } else {
+            generatedDesigns = try await SupabaseManager.client
+                .from("generated_card_designs")
+                .select()
+                .in("user_drop_id", value: reservedDropIds)
+                .eq("template_id", value: GeneratedPackCardConfig.packTemplateId)
+                .eq("prompt_version", value: GeneratedPackCardConfig.promptVersion)
+                .execute()
+                .value
+        }
+        let designByDropId = Dictionary(
+            generatedDesigns.map { ($0.userDropId, $0) },
+            uniquingKeysWith: { first, second in
+                if second.isCompleted { return second }
+                return first
+            }
+        )
+
         // Transform to UI model
         var purchasedCrates: [PurchasedCrate] = []
         
@@ -72,6 +104,7 @@ class CrateService {
             
             let dropPool = purchaseResponse.dropPoolData ?? []
             let predetermined = purchaseResponse.predeterminedDropData
+            let generatedDesign = purchaseResponse.predeterminedUserDropId.flatMap { designByDropId[$0] }
             
             let artistName = purchaseResponse.artistCrates?.artistName ?? "Unknown Artist"
             let artistSpotifyId = purchaseResponse.artistCrates?.artistSpotifyId
@@ -93,6 +126,8 @@ class CrateService {
                     isOpened: purchaseResponse.isOpened,
                     openedAt: purchaseResponse.openedAt,
                     predeterminedDrop: predetermined,
+                    predeterminedUserDropId: purchaseResponse.predeterminedUserDropId,
+                    generatedCardDesign: generatedDesign,
                     dropPool: dropPool
                 )
                 purchasedCrates.append(crate)
@@ -115,6 +150,8 @@ class CrateService {
                         isOpened: purchaseResponse.isOpened,
                         openedAt: purchaseResponse.openedAt,
                         predeterminedDrop: predetermined,
+                        predeterminedUserDropId: purchaseResponse.predeterminedUserDropId,
+                        generatedCardDesign: generatedDesign,
                         dropPool: dropPool
                     )
                     purchasedCrates.append(crate)
@@ -210,6 +247,106 @@ class CrateService {
             .value
         
         return response
+    }
+
+    func prepareGeneratedCrateDrop(purchaseId: Int, crateId: Int) async throws -> PreparedGeneratedCrateDropResponse {
+        let params: [String: AnyCodable] = [
+            "p_purchase_id": AnyCodable(purchaseId),
+            "p_crate_id": AnyCodable(crateId)
+        ]
+
+        let response: PreparedGeneratedCrateDropResponse = try await SupabaseManager.client
+            .rpc("prepare_generated_crate_drop", params: params)
+            .execute()
+            .value
+
+        return response
+    }
+
+    func ensureGeneratedCrateDrop(purchaseId: Int, crateId: Int) async throws -> PreparedGeneratedCrateDropResponse {
+        let prepared = try await prepareGeneratedCrateDrop(purchaseId: purchaseId, crateId: crateId)
+        guard prepared.isSuccessful, let userDropId = prepared.reservedUserDropId else {
+            return prepared
+        }
+
+        if prepared.design?.isCompleted == true {
+            return prepared
+        }
+
+        if prepared.design?.isStaleProcessing == true,
+           let templateImageUrl = prepared.albumTemplate?.generatedImageUrl {
+            _ = try await GeneratedCardDesignService.shared.generateDesign(
+                userDropId: userDropId,
+                templateId: GeneratedPackCardConfig.packTemplateId,
+                templateImageUrl: templateImageUrl,
+                promptVersion: GeneratedPackCardConfig.promptVersion,
+                force: true,
+                resolution: GeneratedPackCardConfig.resolution,
+                includeMetadata: true
+            )
+            return try await prepareGeneratedCrateDrop(purchaseId: purchaseId, crateId: crateId)
+        }
+
+        if prepared.design?.isProcessing == true {
+            return prepared
+        }
+
+        let albumTemplate: AlbumCardTemplate?
+        if prepared.albumTemplate?.isCompleted == true {
+            albumTemplate = prepared.albumTemplate
+        } else if prepared.albumTemplate?.isStaleProcessing == true {
+            _ = try await GeneratedCardDesignService.shared.generateAlbumTemplate(
+                userDropId: userDropId,
+                promptVersion: GeneratedPackCardConfig.promptVersion,
+                force: true,
+                resolution: GeneratedPackCardConfig.resolution,
+                includeMetadata: true
+            )
+            return try await prepareGeneratedCrateDrop(purchaseId: purchaseId, crateId: crateId)
+        } else if prepared.albumTemplate?.isProcessing == true {
+            return prepared
+        } else if prepared.albumTemplate?.status == "failed" {
+            _ = try await GeneratedCardDesignService.shared.generateAlbumTemplate(
+                userDropId: userDropId,
+                promptVersion: GeneratedPackCardConfig.promptVersion,
+                force: true,
+                resolution: GeneratedPackCardConfig.resolution,
+                includeMetadata: true
+            )
+            return try await prepareGeneratedCrateDrop(purchaseId: purchaseId, crateId: crateId)
+        } else if let albumKey = prepared.albumKey,
+                  let completedTemplate = try await GeneratedCardDesignService.shared.fetchCompletedAlbumTemplate(
+                    albumKey: albumKey,
+                    templateId: GeneratedPackCardConfig.albumTemplateId,
+                    promptVersion: GeneratedPackCardConfig.promptVersion
+                  ) {
+            albumTemplate = completedTemplate
+        } else {
+            _ = try await GeneratedCardDesignService.shared.generateAlbumTemplate(
+                userDropId: userDropId,
+                promptVersion: GeneratedPackCardConfig.promptVersion,
+                force: false,
+                resolution: GeneratedPackCardConfig.resolution,
+                includeMetadata: true
+            )
+            return try await prepareGeneratedCrateDrop(purchaseId: purchaseId, crateId: crateId)
+        }
+
+        guard let templateImageUrl = albumTemplate?.generatedImageUrl else {
+            return prepared
+        }
+
+        _ = try await GeneratedCardDesignService.shared.generateDesign(
+            userDropId: userDropId,
+            templateId: GeneratedPackCardConfig.packTemplateId,
+            templateImageUrl: templateImageUrl,
+            promptVersion: GeneratedPackCardConfig.promptVersion,
+            force: prepared.design?.status == "failed",
+            resolution: GeneratedPackCardConfig.resolution,
+            includeMetadata: true
+        )
+
+        return try await prepareGeneratedCrateDrop(purchaseId: purchaseId, crateId: crateId)
     }
     
     func finalizeCrateUnbox(purchaseId: Int, crateId: Int) async throws -> FinalizeCrateUnboxResponse {

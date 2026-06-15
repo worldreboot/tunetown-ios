@@ -61,6 +61,7 @@ struct CratePurchase: Codable, Identifiable {
     let artistImageUrl: String?
     let dropPoolGeneratedAt: String?
     let predeterminedDropData: PredeterminedDropData?
+    let predeterminedUserDropId: Int?
     let dropPoolData: [CrateDrop]?
     let isOpened: Bool
     let openedAt: String?
@@ -76,6 +77,7 @@ struct CratePurchase: Codable, Identifiable {
         case artistImageUrl = "artist_image_url"
         case dropPoolGeneratedAt = "drop_pool_generated_at"
         case predeterminedDropData = "predetermined_drop_data"
+        case predeterminedUserDropId = "predetermined_user_drop_id"
         case dropPoolData = "drop_pool_data"
         case isOpened = "is_opened"
         case openedAt = "opened_at"
@@ -94,7 +96,7 @@ struct ArtistCrateInfo: Codable {
 }
 
 struct PredeterminedDropData: Codable {
-    let id: Int?
+    let id: String?
     let trackId: String?
     let spotifyTrackId: String?
     let trackName: String?
@@ -105,6 +107,7 @@ struct PredeterminedDropData: Codable {
     let popularity: Int?
     let backgroundColor: String?
     let borderColor: String?
+    let craftNumber: Int?
     
     enum CodingKeys: String, CodingKey {
         case id
@@ -118,6 +121,31 @@ struct PredeterminedDropData: Codable {
         case popularity
         case backgroundColor = "background_color"
         case borderColor = "border_color"
+        case craftNumber = "craft_number"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        if let stringId = try? container.decodeIfPresent(String.self, forKey: .id) {
+            id = stringId
+        } else if let intId = try? container.decodeIfPresent(Int.self, forKey: .id) {
+            id = String(intId)
+        } else {
+            id = nil
+        }
+
+        trackId = try container.decodeIfPresent(String.self, forKey: .trackId)
+        spotifyTrackId = try container.decodeIfPresent(String.self, forKey: .spotifyTrackId)
+        trackName = try container.decodeIfPresent(String.self, forKey: .trackName)
+        albumName = try container.decodeIfPresent(String.self, forKey: .albumName)
+        imageUrl = try container.decodeIfPresent(String.self, forKey: .imageUrl)
+        rarityTier = try container.decodeIfPresent(String.self, forKey: .rarityTier)
+        dropWeight = try container.decodeIfPresent(Int.self, forKey: .dropWeight)
+        popularity = try container.decodeIfPresent(Int.self, forKey: .popularity)
+        backgroundColor = try container.decodeIfPresent(String.self, forKey: .backgroundColor)
+        borderColor = try container.decodeIfPresent(String.self, forKey: .borderColor)
+        craftNumber = try container.decodeIfPresent(Int.self, forKey: .craftNumber)
     }
 }
 
@@ -167,7 +195,27 @@ struct PurchasedCrate: Identifiable, Codable {
     let isOpened: Bool
     let openedAt: String?
     let predeterminedDrop: PredeterminedDropData?
+    let predeterminedUserDropId: Int?
+    let generatedCardDesign: GeneratedCardDesign?
     let dropPool: [CrateDrop]
+
+    var isGeneratedCardReady: Bool {
+        generatedCardDesign?.isCompleted == true
+    }
+
+    var isPreparingGeneratedCard: Bool {
+        predeterminedUserDropId != nil && !isGeneratedCardReady
+    }
+
+    var purchaseIdForOpening: Int? {
+        if let originalPurchaseId {
+            return originalPurchaseId
+        }
+        if let parsedId = Int(id) {
+            return parsedId
+        }
+        return id.components(separatedBy: "_").first.flatMap(Int.init)
+    }
 }
 
 // Deezer API Response Models
@@ -299,15 +347,66 @@ struct PrepareCrateDropResponse: Codable {
     }
 }
 
+struct PreparedGeneratedCrateDropResponse: Codable {
+    let success: Bool?
+    let reused: Bool?
+    let reservedUserDropId: Int?
+    let albumKey: String?
+    let albumTemplate: AlbumCardTemplate?
+    let predeterminedDrop: PredeterminedDropData?
+    let dropPool: [AnyCodable]?
+    let remainingQuantity: Int?
+    let design: GeneratedCardDesign?
+    let isReady: Bool?
+    let status: String?
+    let message: String?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case success
+        case reused
+        case reservedUserDropId = "reserved_user_drop_id"
+        case albumKey = "album_key"
+        case albumTemplate = "album_template"
+        case predeterminedDrop = "predetermined_drop"
+        case dropPool = "drop_pool"
+        case remainingQuantity = "remaining_quantity"
+        case design
+        case isReady = "is_ready"
+        case status
+        case message
+        case error
+    }
+
+    var isSuccessful: Bool {
+        success == true && error == nil
+    }
+
+    var completedDesign: GeneratedCardDesign? {
+        guard design?.isCompleted == true else { return nil }
+        return design
+    }
+}
+
 struct FinalizeCrateUnboxResponse: Codable {
     let success: Bool?
     let drop: FinalizedDrop?
+    let dropId: Int?
+    let generatedImageUrl: String?
     let error: String?
+    let dailyLimit: Int?
+    let opensToday: Int?
+    let isPro: Bool?
     
     enum CodingKeys: String, CodingKey {
         case success
         case drop
+        case dropId = "drop_id"
+        case generatedImageUrl = "generated_image_url"
         case error
+        case dailyLimit = "daily_limit"
+        case opensToday = "opens_today"
+        case isPro = "is_pro"
     }
     
     // Computed property to determine if the operation was successful
@@ -321,12 +420,24 @@ struct FinalizeCrateUnboxResponse: Codable {
 }
 
 struct FinalizedDrop: Codable {
+    let id: Int?
     let trackName: String?
     let artistName: String?
+    let albumName: String?
+    let rarityTier: String?
+    let imageUrl: String?
+    let craftNumber: Int?
+    let generatedImageUrl: String?
     
     enum CodingKeys: String, CodingKey {
+        case id
         case trackName = "track_name"
         case artistName = "artist_name"
+        case albumName = "album_name"
+        case rarityTier = "rarity_tier"
+        case imageUrl = "image_url"
+        case craftNumber = "craft_number"
+        case generatedImageUrl = "generated_image_url"
     }
 }
 
