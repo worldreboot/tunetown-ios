@@ -31,8 +31,6 @@ struct TradeView: View {
     @State private var isSearchFocused = false
     @State private var scrollOffset: CGFloat = 0
     @State private var rightSlotWidth: CGFloat = 0
-    @State private var isPro: Bool = false
-    @State private var checkingProStatus: Bool = true
     
     // Alert state management
     @State private var alertMessage: String?
@@ -123,8 +121,7 @@ struct TradeView: View {
                                     likesCount: 0,
                                     commentsCount: 0,
                                     isVisible: visibleListingIds.contains(listing.id),
-                                    currentUserId: userId,
-                                    isPro: isPro
+                                    currentUserId: userId
                                 )
                             }
                         }
@@ -365,42 +362,13 @@ struct TradeView: View {
                 )
                 self.userCurrencyBalance = profile.inGameCurrency
             }
-            
-            // Check pro status
-            await checkProStatus()
         } catch {
             print("Error fetching user: \(error)")
         }
     }
     
-    private func checkProStatus() async {
-        do {
-            let hasPro = try await EntitlementService.shared.hasProAccess()
-            await MainActor.run {
-                self.isPro = hasPro
-                self.checkingProStatus = false
-            }
-        } catch {
-            print("Error checking pro status: \(error)")
-            await MainActor.run {
-                self.isPro = false
-                self.checkingProStatus = false
-            }
-        }
-    }
-    
-    private func showProRequiredAlert() {
-        // Trigger Superwall paywall instead of showing alert
-        SuperwallManager.shared.forcePresentPaywall(placement: "trade_trigger") {
-            // After paywall is dismissed, refresh pro status in case user upgraded
-            Task {
-                await checkProStatus()
-            }
-        }
-    }
-    
     private func fetchListings() async {
-        guard let userId = userId else { return }
+        guard userId != nil else { return }
         
         await MainActor.run {
             loading = true
@@ -750,32 +718,11 @@ struct TradeView: View {
     
     // MARK: - Actions
     private func handleOpenCreateModal() {
-        if isPro {
-            isCreateModalVisible = true
-            // Always fetch inventory when opening create modal to ensure we have latest data
-            if !inventoryLoading {
-                Task {
-                    await fetchInventory()
-                }
-            }
-        } else {
-            // Trigger Superwall paywall for free users
-            SuperwallManager.shared.forcePresentPaywall(placement: "trade_trigger") {
-                // After paywall is dismissed, refresh pro status in case user upgraded
-                Task {
-                    await checkProStatus()
-                    // If user upgraded, open the modal
-                    await MainActor.run {
-                        if self.isPro {
-                            self.isCreateModalVisible = true
-                            if !self.inventoryLoading {
-                                Task {
-                                    await self.fetchInventory()
-                                }
-                            }
-                        }
-                    }
-                }
+        isCreateModalVisible = true
+        // Always fetch inventory when opening create modal to ensure we have latest data
+        if !inventoryLoading {
+            Task {
+                await fetchInventory()
             }
         }
     }
@@ -783,25 +730,6 @@ struct TradeView: View {
     private func handleMakeOfferPress(_ listing: TradeListingBundle) {
         guard listing.listerUserId != userId else {
             showErrorAlert(title: "Cannot Make Offer", message: "You cannot make an offer on your own trade listing.")
-            return
-        }
-        
-        guard isPro else {
-            // Trigger Superwall paywall for free users
-            SuperwallManager.shared.forcePresentPaywall(placement: "trade_trigger") {
-                // After paywall is dismissed, refresh pro status in case user upgraded
-                Task {
-                    await checkProStatus()
-                    // If user upgraded, open the make offer modal
-                    await MainActor.run {
-                        if self.isPro {
-                            self.selectedListingForOffer = listing
-                            self.selectedListingItemIds = listing.tradeListingItems.map { $0.id }
-                            self.isMakeOfferModalVisible = true
-                        }
-                    }
-                }
-            }
             return
         }
         
@@ -823,7 +751,7 @@ struct TradeView: View {
     private func handleRemoveFromMarket(_ listingId: String) {
         Task {
             do {
-                guard let userId = userId else { return }
+                guard userId != nil else { return }
                 
                 // Use the RPC function to properly unlist the trade listing
                 let result: Bool = try await SupabaseManager.client
@@ -845,18 +773,8 @@ struct TradeView: View {
             } catch {
                 print("Error removing listing: \(error)")
                 await MainActor.run {
-                    let errorString = String(describing: error)
-                    if errorString.contains("PRO_REQUIRED") {
-                        // Trigger Superwall paywall for pro-required errors
-                        SuperwallManager.shared.forcePresentPaywall(placement: "trade_trigger") {
-                            Task {
-                                await checkProStatus()
-                            }
-                        }
-                    } else {
-                        let errorMessage = parseErrorMessage(from: error)
-                        showErrorAlert(title: "Error", message: errorMessage)
-                    }
+                    let errorMessage = parseErrorMessage(from: error)
+                    showErrorAlert(title: "Error", message: errorMessage)
                 }
             }
         }
@@ -998,7 +916,7 @@ struct TradeView: View {
                 params["wants_description_in"] = AnyCodable(trimmed)
             }
             
-            let listingId: String = try await SupabaseManager.client
+            let _: String = try await SupabaseManager.client
                 .rpc("create_trade_listing", params: params)
                 .execute()
                 .value
@@ -1016,18 +934,8 @@ struct TradeView: View {
             print("Error publishing trade: \(error)")
             await MainActor.run {
                 isPublishing = false
-                let errorString = String(describing: error)
-                if errorString.contains("PRO_REQUIRED") {
-                    // Trigger Superwall paywall for pro-required errors
-                    SuperwallManager.shared.forcePresentPaywall(placement: "trade_trigger") {
-                        Task {
-                            await checkProStatus()
-                        }
-                    }
-                } else {
-                    let errorMessage = parseErrorMessage(from: error)
-                    showErrorAlert(title: "Error", message: errorMessage)
-                }
+                let errorMessage = parseErrorMessage(from: error)
+                showErrorAlert(title: "Error", message: errorMessage)
             }
         }
     }
@@ -1135,18 +1043,8 @@ struct TradeView: View {
             print("Error submitting offer: \(error)")
             await MainActor.run {
                 isSubmittingOffer = false
-                let errorString = String(describing: error)
-                if errorString.contains("PRO_REQUIRED") {
-                    // Trigger Superwall paywall for pro-required errors
-                    SuperwallManager.shared.forcePresentPaywall(placement: "trade_trigger") {
-                        Task {
-                            await checkProStatus()
-                        }
-                    }
-                } else {
-                    let errorMessage = parseOfferErrorMessage(from: error)
-                    showErrorAlert(title: "Error", message: errorMessage)
-                }
+                let errorMessage = parseOfferErrorMessage(from: error)
+                showErrorAlert(title: "Error", message: errorMessage)
             }
         }
     }
@@ -1177,9 +1075,7 @@ struct TradeView: View {
     
     private func parseErrorMessage(from error: Error) -> String {
         let errorString = String(describing: error)
-        if errorString.contains("PRO_REQUIRED") {
-            return "Trading is a Pro feature. Please upgrade to Pro to create trade listings."
-        } else if errorString.contains("INSUFFICIENT_FUNDS") {
+        if errorString.contains("INSUFFICIENT_FUNDS") {
             return "You do not have enough coins to make this offer."
         } else if errorString.contains("STATE_ERROR") {
             return "Some items are no longer available for trade."
@@ -1194,9 +1090,7 @@ struct TradeView: View {
     
     private func parseOfferErrorMessage(from error: Error) -> String {
         let errorString = String(describing: error)
-        if errorString.contains("PRO_REQUIRED") {
-            return "Trading is a Pro feature. Please upgrade to Pro to make trade offers."
-        } else if errorString.contains("INSUFFICIENT_FUNDS") {
+        if errorString.contains("INSUFFICIENT_FUNDS") {
             return "You do not have enough coins to make this offer."
         } else if errorString.contains("STATE_ERROR") {
             return "Some items are no longer available for trade."

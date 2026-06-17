@@ -35,6 +35,12 @@ import Supabase
 /// ```
 class SuperwallManager {
     static let shared = SuperwallManager()
+
+    private let startupPaywallPlacement = "campaign_trigger"
+    private let startupPaywallLastAttemptKey = "TuneTown_StartupPaywallLastAttemptAt"
+    private let startupPaywallChance = 0.25
+    private let startupPaywallCooldown: TimeInterval = 60 * 60 * 24 * 3
+    private var didAttemptStartupPaywallThisLaunch = false
     
     private init() {}
     
@@ -159,5 +165,26 @@ class SuperwallManager {
         Superwall.shared.identify(userId: supabaseUserId)
         print("✅ Superwall identified user: \(supabaseUserId)")
     }
-}
 
+    @MainActor
+    func maybePresentStartupPaywall() {
+        guard !didAttemptStartupPaywallThisLaunch else { return }
+        didAttemptStartupPaywallThisLaunch = true
+
+        guard !hasActiveSubscription() else { return }
+
+        let now = Date()
+        if let lastAttempt = UserDefaults.standard.object(forKey: startupPaywallLastAttemptKey) as? Date,
+           now.timeIntervalSince(lastAttempt) < startupPaywallCooldown {
+            return
+        }
+
+        guard Double.random(in: 0..<1) < startupPaywallChance else { return }
+
+        UserDefaults.standard.set(now, forKey: startupPaywallLastAttemptKey)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [startupPaywallPlacement] in
+            SuperwallManager.shared.presentPaywall(placement: startupPaywallPlacement) {}
+        }
+    }
+}

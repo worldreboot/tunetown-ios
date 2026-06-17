@@ -877,6 +877,291 @@ struct TextWidthPreferenceKey: PreferenceKey {
     }
 }
 
+struct CardFaceView: View {
+    let card: UserCard
+    let cardWidth: CGFloat
+    let cardHeight: CGFloat
+    var borderWidth: CGFloat = 12
+    var staticBackgroundColor: String? = nil
+
+    private let processedArtistText: ProcessedText
+
+    init(
+        card: UserCard,
+        cardWidth: CGFloat,
+        cardHeight: CGFloat,
+        borderWidth: CGFloat = 12,
+        staticBackgroundColor: String? = nil
+    ) {
+        self.card = card
+        self.cardWidth = cardWidth
+        self.cardHeight = cardHeight
+        self.borderWidth = borderWidth
+        self.staticBackgroundColor = staticBackgroundColor
+
+        let artistSize = max(12, cardWidth / 15 * 1.1)
+        let availableWidth = cardWidth - borderWidth * 2 - 36
+        self.processedArtistText = TextProcessor.processText(
+            text: TextUtilities.getFirstArtistName(card.artistName),
+            initialFontSize: artistSize,
+            minFontSize: max(6, artistSize * 0.4),
+            maxWidth: availableWidth,
+            maxLines: 2,
+            preventEllipsis: false
+        )
+    }
+
+    private var isEpic: Bool {
+        normalizeRarity(card.rarityTier) == "epic"
+    }
+
+    private var isRare: Bool {
+        normalizeRarity(card.rarityTier) == "rare"
+    }
+
+    private var backgroundColor: Color {
+        if let staticBackgroundColor, let color = Color(hex: staticBackgroundColor) { return color }
+        if let paletteBackground = card.albumArtPalettes?.backgroundColor, let color = Color(hex: paletteBackground) { return color }
+        if isEpic { return Color(hex: "#1a1a1a") ?? .black }
+        return Color(hex: RarityBackgroundColors.color(for: card.rarityTier)) ?? Color(red: 35/255, green: 36/255, blue: 58/255)
+    }
+
+    private var borderType: AnimatedBorderView.BorderType {
+        let normalized = normalizeRarity(card.rarityTier)
+        switch normalized {
+        case "epic": return .epic
+        case "rare": return .gold
+        case "uncommon": return .silver
+        case "common": return .bronze
+        case "bronze": return .bronze
+        case "silver": return .silver
+        default: return .bronze
+        }
+    }
+
+    private var titleCalculatedFontSize: CGFloat { max(14, cardWidth / 15 * 1.3) }
+    private var craftCalculatedFontSize: CGFloat { max(16, cardWidth * 0.08) }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.black.opacity(0.3))
+                .blur(radius: 8)
+                .offset(y: 4)
+                .frame(width: cardWidth, height: cardHeight)
+
+            ZStack {
+                VStack(spacing: 0) {
+                    topHalfImage
+                    bottomHalfBackground
+                        .drawingGroup()
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+
+                VStack {
+                    Spacer()
+                    textContentArea
+                        .frame(width: cardWidth, height: cardHeight * 0.4)
+                }
+
+                craftNumberBadge(card.craftNumber ?? 1)
+            }
+            .frame(width: cardWidth, height: cardHeight + (isEpic ? 20 : 0))
+            .padding(.top, 16)
+        }
+    }
+
+    private var topHalfImage: some View {
+        ZStack {
+            AsyncImage(url: URL(string: card.imageUrl), transaction: Transaction(animation: nil)) { phase in
+                if let image = phase.image {
+                    image.resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Color(hex: "#23243A") ?? backgroundColor
+                }
+            }
+            .frame(width: cardWidth, height: cardHeight * 0.6)
+            .clipped()
+            .mask(
+                LinearGradient(
+                    gradient: Gradient(stops: [
+                        .init(color: .black, location: 0.0),
+                        .init(color: .black, location: 0.7),
+                        .init(color: .clear, location: 1.0)
+                    ]),
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+
+            LinearGradient(
+                gradient: Gradient(stops: [
+                    .init(color: .clear, location: 0.5),
+                    .init(color: backgroundColor, location: 1.0)
+                ]),
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .frame(width: cardWidth, height: cardHeight * 0.6)
+        .clipShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: 28,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 28
+            )
+        )
+    }
+
+    private var bottomHalfBackground: some View {
+        ZStack {
+            UnevenRoundedRectangle(
+                topLeadingRadius: 0,
+                bottomLeadingRadius: 28,
+                bottomTrailingRadius: 28,
+                topTrailingRadius: 0
+            )
+            .fill(backgroundColor)
+
+            AnimatedBorderView(
+                borderType: borderType,
+                borderWidth: borderWidth,
+                cornerRadius: 28,
+                customBorderColor: card.albumArtPalettes?.borderColor,
+                topLeadingRadius: 0,
+                topTrailingRadius: 0,
+                bottomLeadingRadius: 28,
+                bottomTrailingRadius: 28,
+                isOpenTop: true,
+                isPaused: true
+            )
+        }
+        .frame(width: cardWidth, height: cardHeight * 0.4)
+    }
+
+    private var textContentArea: some View {
+        VStack(alignment: .center, spacing: 4) {
+            titleText
+
+            VStack(spacing: 0) {
+                ForEach(Array(processedArtistText.lines.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.custom("Satoshi-Regular", size: processedArtistText.fontSize))
+                        .fontWeight(.medium)
+                        .foregroundColor(premiumArtistColor)
+                        .shadow(color: isEpic ? .white.opacity(0.6) : .clear, radius: isEpic ? 5 : 0)
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 16)
+    }
+
+    private var titleText: some View {
+        Text(card.trackName)
+            .font(.monumentExtended(size: titleCalculatedFontSize))
+            .fontWeight(.bold)
+            .foregroundStyle(premiumTextGradient)
+            .shadow(color: isEpic ? .white.opacity(0.8) : .clear, radius: isEpic ? 8 : 0)
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
+            .frame(maxWidth: cardWidth - borderWidth * 2 - 36)
+    }
+
+    private func craftNumberBadge(_ craftNumber: Int) -> some View {
+        VStack {
+            HStack {
+                Spacer()
+                PremiumCraftBadge(craftNumber: craftNumber, fontSize: craftCalculatedFontSize, rarityTier: card.rarityTier)
+                    .overlay(
+                        ZStack {
+                            if isRare {
+                                RoundedRectangle(cornerRadius: craftCalculatedFontSize * 0.65)
+                                    .fill(
+                                        LinearGradient(
+                                            gradient: Gradient(colors: [
+                                                Color(hex: "#FFD700") ?? .yellow,
+                                                Color(hex: "#FFA500") ?? .orange
+                                            ]),
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    .frame(width: craftCalculatedFontSize * 3.2, height: craftCalculatedFontSize * 2.2)
+                                    .blur(radius: 8.0)
+                                    .opacity(0.75)
+                                    .blendMode(.screen)
+                                    .scaleEffect(1.25)
+                            }
+
+                            if !isEpic {
+                                Text("#\(craftNumber)")
+                                    .font(.monumentExtended(size: craftCalculatedFontSize))
+                                    .foregroundColor(.black)
+                                    .minimumScaleFactor(0.7)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, craftCalculatedFontSize * 0.8)
+                                    .padding(.vertical, craftCalculatedFontSize * 0.3)
+                            }
+                        }
+                    )
+                    .offset(x: 12, y: -12)
+            }
+            Spacer()
+        }
+        .frame(width: cardWidth, height: cardHeight)
+    }
+
+    private var premiumTextGradient: LinearGradient {
+        if isEpic {
+            return LinearGradient(
+                gradient: Gradient(colors: [.white, .white]),
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        let normalized = normalizeRarity(card.rarityTier)
+        let badgeStyle: PremiumBadgeVisual?
+
+        switch normalized {
+        case "epic":
+            badgeStyle = PremiumBadgeStyles.epic
+        case "rare":
+            badgeStyle = PremiumBadgeStyles.style(for: 1)
+        case "uncommon":
+            badgeStyle = PremiumBadgeStyles.style(for: 2)
+        case "common":
+            badgeStyle = PremiumBadgeStyles.style(for: 3)
+        default:
+            badgeStyle = PremiumBadgeStyles.style(for: 3)
+        }
+
+        if let style = badgeStyle,
+           let color1 = Color(hex: style.gradient[0]),
+           let color2 = Color(hex: style.gradient[1]) {
+            return LinearGradient(
+                gradient: Gradient(colors: [color1, color2]),
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        let fallbackColor = Color(hex: RarityTextColors.titleColor(for: card.rarityTier)) ?? .white
+        return LinearGradient(
+            gradient: Gradient(colors: [fallbackColor, fallbackColor]),
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private var premiumArtistColor: Color {
+        if isEpic { return .white }
+        return Color(hex: RarityTextColors.artistColor(for: card.rarityTier)) ?? .white.opacity(0.7)
+    }
+}
+
 // MARK: - View Extension for Conditional Modifier
 extension View {
     @ViewBuilder func `if`<Transform: View>(_ condition: Bool, transform: (Self) -> Transform) -> some View {

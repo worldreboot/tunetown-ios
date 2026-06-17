@@ -26,6 +26,7 @@ targets:
       CODE_SIGN_STYLE: Automatic
       CODE_SIGN_ENTITLEMENTS: TuneTown/TuneTown.entitlements
       DEVELOPMENT_TEAM: "9QB979GJ6G"
+      TARGETED_DEVICE_FAMILY: "1"
       SWIFT_DEBUG_DYLIB_ENABLED: NO
       ENABLE_DEBUG_DYLIB: NO
       ENABLE_PREVIEWS: NO
@@ -61,6 +62,7 @@ targets:
       CODE_SIGN_STYLE: Automatic
       CODE_SIGN_ENTITLEMENTS: OneSignalNotificationServiceExtension/OneSignalNotificationServiceExtension.entitlements
       DEVELOPMENT_TEAM: "9QB979GJ6G"
+      TARGETED_DEVICE_FAMILY: "1"
       APPLICATION_EXTENSION_API_ONLY: YES
       SWIFT_DEBUG_DYLIB_ENABLED: NO
       ENABLE_DEBUG_DYLIB: NO

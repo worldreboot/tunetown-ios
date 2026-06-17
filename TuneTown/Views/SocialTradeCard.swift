@@ -11,7 +11,6 @@ struct SocialTradeCard: View {
     let commentsCount: Int
     let isVisible: Bool
     let currentUserId: String?
-    let isPro: Bool
     
     @State private var showDropdown = false
     
@@ -256,8 +255,7 @@ struct SocialTradeCard: View {
         likesCount: 0,
         commentsCount: 0,
         isVisible: true,
-        currentUserId: nil,
-        isPro: true
+        currentUserId: nil
     )
     .padding()
     .background(Color.black)

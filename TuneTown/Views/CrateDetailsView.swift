@@ -274,7 +274,8 @@ class CrateDetailsViewModel: ObservableObject {
             winnerDrop = fallback
         } else {
             drops = parsedDrops
-            winnerDrop = parsedDrops.first(where: { $0.isWinner }) ?? parsedDrops.first
+            randomizeDropDisplayOrder()
+            winnerDrop = drops.first(where: { $0.isWinner }) ?? drops.first
         }
 
         collectedTrackId = winningTrackId
@@ -294,6 +295,17 @@ class CrateDetailsViewModel: ObservableObject {
         if let double = value as? Double { return Int(double) }
         if let string = value as? String { return Int(string) }
         return nil
+    }
+
+    private func randomizeDropDisplayOrder() {
+        guard drops.count > 1 else { return }
+
+        drops.shuffle()
+
+        if drops.first?.isWinner == true,
+           let decoyIndex = drops.indices.dropFirst().first(where: { !drops[$0].isWinner }) {
+            drops.swapAt(0, decoyIndex)
+        }
     }
 
     // FIXED: Centralized animation completion tracking to prevent race conditions
@@ -617,6 +629,7 @@ class CrateDetailsViewModel: ObservableObject {
                     generatedCardDesign: isWinner ? crate.generatedCardDesign : nil
                 )
             }
+            randomizeDropDisplayOrder()
 
             if let winner = self.drops.first(where: { $0.isWinner }) {
                 self.winnerDrop = winner
@@ -1433,6 +1446,8 @@ struct Pack3DRevealView: View {
     @State private var traceProgress: CGFloat = 0
     @State private var hasStartedOpening = false
     @State private var hasCompleted = false
+    @State private var previewOrderSignature = ""
+    @State private var previewOrder: [UUID] = []
 
     private var tilt: CGPoint {
         CGPoint(
@@ -1446,11 +1461,16 @@ struct Pack3DRevealView: View {
     }
 
     private var packCardPreviews: [Pack3DCardPreview] {
-        let winnerId = viewModel.winnerDrop?.id
-        var orderedDrops = viewModel.drops
-        if let winnerId, let winnerIndex = orderedDrops.firstIndex(where: { $0.id == winnerId }) {
-            let winner = orderedDrops.remove(at: winnerIndex)
-            orderedDrops.insert(winner, at: 0)
+        let dropsByUniqueId = Dictionary(uniqueKeysWithValues: viewModel.drops.map { ($0.uniqueId, $0) })
+        var orderedDrops = previewOrder.compactMap { dropsByUniqueId[$0] }
+
+        if orderedDrops.isEmpty, !viewModel.drops.isEmpty {
+            orderedDrops = decoyFirstShuffledDrops(from: viewModel.drops)
+        }
+
+        if orderedDrops.count != viewModel.drops.count {
+            let orderedIds = Set(orderedDrops.map(\.uniqueId))
+            orderedDrops.append(contentsOf: viewModel.drops.filter { !orderedIds.contains($0.uniqueId) })
         }
 
         return orderedDrops.prefix(10).map { drop in
@@ -1465,6 +1485,34 @@ struct Pack3DRevealView: View {
                     borderColor: drop.borderColor
                 )
         }
+    }
+
+    private var currentPreviewSignature: String {
+        viewModel.drops
+            .map { "\($0.uniqueId.uuidString):\($0.id):\($0.isWinner)" }
+            .joined(separator: "|")
+    }
+
+    private func refreshPreviewOrder() {
+        let signature = currentPreviewSignature
+        guard signature != previewOrderSignature else { return }
+
+        previewOrderSignature = signature
+        let shuffledDrops = decoyFirstShuffledDrops(from: viewModel.drops)
+
+        previewOrder = shuffledDrops.map(\.uniqueId)
+    }
+
+    private func decoyFirstShuffledDrops(from drops: [CrateDropUI]) -> [CrateDropUI] {
+        var shuffledDrops = drops.shuffled()
+
+        if shuffledDrops.count > 1,
+           shuffledDrops.first?.isWinner == true,
+           let decoyIndex = shuffledDrops.indices.dropFirst().first(where: { !shuffledDrops[$0].isWinner }) {
+            shuffledDrops.swapAt(0, decoyIndex)
+        }
+
+        return shuffledDrops
     }
 
     var body: some View {
@@ -1534,6 +1582,12 @@ struct Pack3DRevealView: View {
             }
         }
         .transition(.opacity)
+        .onAppear {
+            refreshPreviewOrder()
+        }
+        .onChange(of: viewModel.drops) { _ in
+            refreshPreviewOrder()
+        }
     }
 
     private func packRevealContent(configuration: Pack3DConfiguration) -> some View {
@@ -1640,6 +1694,7 @@ struct Pack3DRevealView: View {
                 traceProgress = 0
                 return
             }
+            refreshPreviewOrder()
             try? await Task.sleep(nanoseconds: 720_000_000)
             beginOpening()
         }

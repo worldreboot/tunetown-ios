@@ -180,7 +180,14 @@ struct SplashScreen: View {
         }
         .onAppear {
             // Use hardcoded cards for immediate loading
+            debugAuth("SplashScreen appeared")
             loadHardcodedCards()
+        }
+        .onChange(of: isLoading) { newValue in
+            debugAuth("local isLoading changed to \(newValue)")
+        }
+        .onChange(of: isAuthenticated) { newValue in
+            debugAuth("binding isAuthenticated changed to \(newValue)")
         }
     }
     
@@ -415,11 +422,18 @@ struct SplashScreen: View {
     
     
     func handleAppleSignInResult(_ result: Result<ASAuthorization, Error>) {
+        debugAuth("handleAppleSignInResult entered")
         switch result {
         case .success(let authResults):
+            debugAuth("Apple authorization succeeded; starting Supabase sign-in")
             isLoading = true
             Task {
+                await logSignInStillRunning(after: 8)
+            }
+
+            Task {
                 do {
+                    debugAuth("extracting Apple credential")
                     guard let credential = authResults.credential as? ASAuthorizationAppleIDCredential,
                           let idToken = credential.identityToken,
                           let idTokenString = String(data: idToken, encoding: .utf8) else {
@@ -427,23 +441,29 @@ struct SplashScreen: View {
                     }
                     
                     // Sign in with Supabase
+                    debugAuth("Supabase signInWithIdToken starting, hasNonce=\(currentNonce != nil)")
                     if let nonce = currentNonce {
                         let _ = try await SupabaseManager.client.auth.signInWithIdToken(credentials: .init(provider: .apple, idToken: idTokenString, nonce: nonce))
                     } else {
                         let _ = try await SupabaseManager.client.auth.signInWithIdToken(credentials: .init(provider: .apple, idToken: idTokenString))
                     }
+                    debugAuth("Supabase signInWithIdToken finished")
                     
                     // Identify user with Superwall for webhook mapping
                     // Reset first to clear any cached user ID (important after account deletion/switching)
+                    debugAuth("fetching Supabase session for Superwall identify")
                     if let user = try? await SupabaseManager.client.auth.session.user {
+                        debugAuth("Superwall identify starting userId=\(user.id.uuidString)")
                         SuperwallManager.shared.identifyUser(supabaseUserId: user.id.uuidString, resetFirst: true)
                     }
                     
                     await MainActor.run {
+                        debugAuth("clearing local sign-in loading and setting authenticated binding")
                         isLoading = false
                         isAuthenticated = true
                     }
                 } catch {
+                    debugAuth("sign-in failed: \(error.localizedDescription)")
                     await MainActor.run {
                         isLoading = false
                         errorMessage = error.localizedDescription
@@ -451,6 +471,7 @@ struct SplashScreen: View {
                 }
             }
         case .failure(let error):
+            debugAuth("Apple authorization failed: \(error.localizedDescription)")
             // Handle user cancellation gracefully
             let nsError = error as NSError
             if nsError.domain == "com.apple.AuthenticationServices.AuthorizationError" && nsError.code == 1000 {
@@ -471,6 +492,19 @@ struct SplashScreen: View {
     
     enum AuthError: Error {
         case missingIdToken
+    }
+
+    @MainActor
+    private func logSignInStillRunning(after seconds: UInt64) async {
+        try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+        guard isLoading else { return }
+        debugAuth("sign-in overlay still loading after \(seconds)s")
+    }
+
+    private func debugAuth(_ message: String) {
+        Task { @MainActor in
+            print("🧭 [SplashScreen] \(message) | localLoading=\(isLoading) bindingAuthenticated=\(isAuthenticated) hasNonce=\(currentNonce != nil) error=\(errorMessage ?? "nil")")
+        }
     }
     
     private func sha256(_ input: String) -> String {

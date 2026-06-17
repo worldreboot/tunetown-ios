@@ -934,15 +934,11 @@ struct SettingsMenu: View {
             let session = try await SupabaseManager.client.auth.session
             let accessToken = session.accessToken
             
-            // Call delete-user edge function through Cloudflare proxy instead of direct Supabase
-            let functionURL = "https://api.lilmomies.app/functions/v1/delete-user"
-            guard let url = URL(string: functionURL) else {
-                await MainActor.run {
-                    deleteAccountErrorMessage = "Invalid server URL. Please contact support."
-                    showDeleteAccountError = true
-                }
-                return
-            }
+            // Call delete-user edge function directly on the configured Supabase project.
+            let url = SupabaseManager.url
+                .appendingPathComponent("functions")
+                .appendingPathComponent("v1")
+                .appendingPathComponent("delete-user")
             
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
