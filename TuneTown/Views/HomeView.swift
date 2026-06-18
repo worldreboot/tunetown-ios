@@ -34,9 +34,9 @@ struct HomeView: View {
                         VStack(spacing: 0) {
                             ZStack(alignment: .top) {
                                 // App Icon Tooltip (Above)
-                                if !viewModel.isAppIconTooltipDismissed {
+                                if viewModel.shouldShowAppIconTooltip {
                                     TooltipView(
-                                        text: "Tap me to earn coins by playing songs",
+                                        text: "Tap to play rhythm games and earn coins",
                                         color: Color(red: 1.0, green: 0.84, blue: 0.0),
                                         isDismissed: $viewModel.isAppIconTooltipDismissed,
                                         arrowDirection: .down,
@@ -354,6 +354,7 @@ struct HomeView: View {
                 if let userId = currentUserId {
                     Task {
                         await viewModel.loadProfile()
+                        await viewModel.loadRhythmGameStatus()
                     }
                 }
             }
@@ -418,12 +419,14 @@ struct HomeView: View {
             async let cratesTask = viewModel.loadCrates()
             async let topArtistsTask = viewModel.loadTopArtists()
             async let lastfmTask = viewModel.checkLastfmConnection()
+            async let rhythmStatusTask = viewModel.loadRhythmGameStatus()
             
             await profileTask
             await dropsTask
             await cratesTask
             await topArtistsTask
             await lastfmTask
+            await rhythmStatusTask
             
             // Load trade wall after profile is loaded
             await viewModel.loadTradeWall(wallWidth: wallWidth, wallHeight: wallHeight)

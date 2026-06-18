@@ -1446,6 +1446,7 @@ struct Pack3DRevealView: View {
     @State private var traceProgress: CGFloat = 0
     @State private var hasStartedOpening = false
     @State private var hasCompleted = false
+    @State private var isPreparingPack = false
     @State private var previewOrderSignature = ""
     @State private var previewOrder: [UUID] = []
 
@@ -1564,18 +1565,27 @@ struct Pack3DRevealView: View {
                 VStack {
                     Spacer()
 
-                    Text("Tap the pack to open")
-                        .font(.monumentExtended(size: 14))
-                        .foregroundColor(.white.opacity(0.86))
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 12)
-                        .background(Color.black.opacity(0.42))
-                        .clipShape(Capsule())
-                        .overlay(
-                            Capsule()
-                                .stroke(Color.white.opacity(0.16), lineWidth: 1)
-                        )
-                        .padding(.bottom, 42)
+                    HStack(spacing: 10) {
+                        if isPreparingPack {
+                            ProgressView()
+                                .progressViewStyle(.circular)
+                                .tint(.white)
+                                .scaleEffect(0.78)
+                        }
+
+                        Text(isPreparingPack ? "Opening pack" : "Tap the pack to open")
+                            .font(.monumentExtended(size: 14))
+                            .foregroundColor(.white.opacity(0.86))
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(Color.black.opacity(0.42))
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.white.opacity(0.16), lineWidth: 1)
+                    )
+                    .padding(.bottom, 42)
                 }
                 .transition(.opacity)
                 .allowsHitTesting(false)
@@ -1621,7 +1631,7 @@ struct Pack3DRevealView: View {
                                 dragOffset = value.translation
                             }
                             .onEnded { _ in
-                                guard phase == .idle else { return }
+                                guard phase == .idle, !isPreparingPack else { return }
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.72)) {
                                     dragOffset = .zero
                                 }
@@ -1667,10 +1677,19 @@ struct Pack3DRevealView: View {
     }
 
     private func beginTearPrompt() {
-        guard phase == .idle else { return }
-        traceProgress = 0
-        phase = .tearPrompt
+        guard phase == .idle, !isPreparingPack else { return }
+        isPreparingPack = true
         UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.55)
+
+        Task { @MainActor in
+            let prepared = await viewModel.preparePackCardsForReveal()
+            isPreparingPack = false
+            guard prepared, phase == .idle else { return }
+
+            refreshPreviewOrder()
+            traceProgress = 0
+            phase = .tearPrompt
+        }
     }
 
     private func updateTraceProgress(_ progress: CGFloat) {
@@ -1688,12 +1707,6 @@ struct Pack3DRevealView: View {
         phase = .tornOff
         UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.85)
         Task { @MainActor in
-            let prepared = await viewModel.preparePackCardsForReveal()
-            guard prepared else {
-                phase = .tearPrompt
-                traceProgress = 0
-                return
-            }
             refreshPreviewOrder()
             try? await Task.sleep(nanoseconds: 720_000_000)
             beginOpening()

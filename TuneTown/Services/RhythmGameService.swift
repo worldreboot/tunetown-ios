@@ -6,6 +6,10 @@ class RhythmGameService {
     static let shared = RhythmGameService()
     
     private init() {}
+
+    private struct RhythmRunProbe: Decodable {
+        let id: Int64
+    }
     
     struct BeatChartResponse: Codable {
         let dropId: Int
@@ -75,6 +79,18 @@ class RhythmGameService {
         
         print("✅ [RhythmGameService] BeatChartResponse received - processing: \(response.beats.isProcessing ?? false), beats: \(response.beats.times.count), notes: \(response.notes?.count ?? 0), source: \(response.beats.source)")
         return response
+    }
+
+    func hasPlayedRhythmGame(userId: String) async throws -> Bool {
+        let runs: [RhythmRunProbe] = try await SupabaseManager.client
+            .from("rhythm_game_runs")
+            .select("id")
+            .eq("user_id", value: userId)
+            .limit(1)
+            .execute()
+            .value
+
+        return !runs.isEmpty
     }
     
     // MARK: - Leaderboard

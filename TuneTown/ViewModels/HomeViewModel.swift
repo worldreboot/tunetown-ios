@@ -19,6 +19,8 @@ class HomeViewModel: ObservableObject {
     @Published var hasActiveBoost: Bool = false
     @Published var isPro: Bool = false
     @Published var coinMultiplier: Double = 0.5 // Default to free user multiplier
+    @Published var hasPlayedRhythmGame = false
+    @Published var hasLoadedRhythmGameStatus = false
     
     // Drops
     @Published var unopenedDrops: [UnopenedDrop] = []
@@ -56,9 +58,13 @@ class HomeViewModel: ObservableObject {
     @Published var isHundredCoinsTooltipDismissed = false
     @Published var isAppIconTooltipDismissed = false {
         didSet {
-            // Persist app icon tooltip dismissal state
-            UserDefaults.standard.set(isAppIconTooltipDismissed, forKey: "isAppIconTooltipDismissed")
+            guard let currentUserId else { return }
+            UserDefaults.standard.set(isAppIconTooltipDismissed, forKey: appIconTooltipDismissedKey(for: currentUserId))
         }
+    }
+
+    var shouldShowAppIconTooltip: Bool {
+        hasLoadedRhythmGameStatus && !hasPlayedRhythmGame && !isAppIconTooltipDismissed
     }
     
     // Modals
@@ -97,12 +103,15 @@ class HomeViewModel: ObservableObject {
         setupSearchDebounce()
         // Load persisted crates tooltip dismissal state
         isCratesTooltipDismissed = UserDefaults.standard.bool(forKey: "isCratesTooltipDismissed")
-        // Load persisted app icon tooltip dismissal state
-        isAppIconTooltipDismissed = UserDefaults.standard.bool(forKey: "isAppIconTooltipDismissed")
     }
     
     func setUserId(_ userId: String?) {
         currentUserId = userId
+        if let userId {
+            isAppIconTooltipDismissed = UserDefaults.standard.bool(forKey: appIconTooltipDismissedKey(for: userId))
+        } else {
+            isAppIconTooltipDismissed = false
+        }
     }
     
     func loadProfile() async {
@@ -209,6 +218,18 @@ class HomeViewModel: ObservableObject {
         } catch {
             print("Error loading top artists: \(error)")
         }
+    }
+
+    func loadRhythmGameStatus() async {
+        guard let userId = currentUserId else { return }
+
+        do {
+            hasPlayedRhythmGame = try await RhythmGameService.shared.hasPlayedRhythmGame(userId: userId)
+        } catch {
+            print("Error loading rhythm game status: \(error)")
+        }
+
+        hasLoadedRhythmGameStatus = true
     }
     
     func checkLastfmConnection() async {
@@ -340,5 +361,9 @@ class HomeViewModel: ObservableObject {
                 isHundredCoinsTooltipDismissed = false
             }
         }
+    }
+
+    private func appIconTooltipDismissedKey(for userId: String) -> String {
+        "isAppIconTooltipDismissed.\(userId)"
     }
 }

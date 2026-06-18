@@ -216,7 +216,7 @@ struct SplashScreen: View {
             ("4sjTEUQidmfdKzJ5YclilU", "Motion Picture Soundtrack", "https://i.scdn.co/image/ab67616d0000b273c1193bd23ab3d5ba57385466", "common", "#6b6b6b", "#565656", "0XZCWjwVhd4avyPV8UydhA", 65.99999676289754, "Cigarettes After Sex"),
             ("3xQgvGwf3KnaYry1bPsQIb", "Silver Sable", "https://i.scdn.co/image/ab67616d0000b273967004d2f641e38309a0b547", "common", "#272727", "#1f1f1f", "2nVPmbiBiR3CrAqDnw1inZ", 65.99963202611887, "Cigarettes After Sex")
         ]
-        
+
         // Convert to UserCard format and arrange so epic is at position 5
         var allCards: [UserCard] = rawCards.map { raw in
             let trackIdHash = abs(raw.trackId.hashValue)
@@ -440,22 +440,19 @@ struct SplashScreen: View {
                         throw AuthError.missingIdToken
                     }
                     
-                    // Sign in with Supabase
+                    // Sign in with Supabase. This call can otherwise leave the UI in a
+                    // permanent loading state if the network/auth request never returns.
                     debugAuth("Supabase signInWithIdToken starting, hasNonce=\(currentNonce != nil)")
-                    if let nonce = currentNonce {
-                        let _ = try await SupabaseManager.client.auth.signInWithIdToken(credentials: .init(provider: .apple, idToken: idTokenString, nonce: nonce))
-                    } else {
-                        let _ = try await SupabaseManager.client.auth.signInWithIdToken(credentials: .init(provider: .apple, idToken: idTokenString))
+                    let session = try await withTimeout(seconds: 12, timeoutError: AuthError.supabaseTokenExchangeTimedOut) {
+                        try await signInWithSupabase(idTokenString: idTokenString, nonce: currentNonce)
                     }
                     debugAuth("Supabase signInWithIdToken finished")
                     
                     // Identify user with Superwall for webhook mapping
                     // Reset first to clear any cached user ID (important after account deletion/switching)
-                    debugAuth("fetching Supabase session for Superwall identify")
-                    if let user = try? await SupabaseManager.client.auth.session.user {
-                        debugAuth("Superwall identify starting userId=\(user.id.uuidString)")
-                        SuperwallManager.shared.identifyUser(supabaseUserId: user.id.uuidString, resetFirst: true)
-                    }
+                    let userId = session.user.id.uuidString
+                    debugAuth("Superwall identify starting userId=\(userId)")
+                    SuperwallManager.shared.identifyUser(supabaseUserId: userId, resetFirst: true)
                     
                     await MainActor.run {
                         debugAuth("clearing local sign-in loading and setting authenticated binding")
@@ -489,9 +486,55 @@ struct SplashScreen: View {
             errorMessage = error.localizedDescription
         }
     }
-    
-    enum AuthError: Error {
+
+    enum AuthError: LocalizedError {
         case missingIdToken
+        case supabaseTokenExchangeTimedOut
+
+        var errorDescription: String? {
+            switch self {
+            case .missingIdToken:
+                return "Apple did not return an identity token. Please try again."
+            case .supabaseTokenExchangeTimedOut:
+                return "Sign in timed out while contacting Supabase. Please check your connection and try again."
+            }
+        }
+    }
+
+    private func signInWithSupabase(idTokenString: String, nonce: String?) async throws -> Session {
+        if let nonce {
+            return try await SupabaseManager.client.auth.signInWithIdToken(
+                credentials: .init(provider: .apple, idToken: idTokenString, nonce: nonce)
+            )
+        }
+
+        return try await SupabaseManager.client.auth.signInWithIdToken(
+            credentials: .init(provider: .apple, idToken: idTokenString)
+        )
+    }
+
+    private func withTimeout<Value>(
+        seconds: UInt64,
+        timeoutError: Error,
+        operation: @escaping () async throws -> Value
+    ) async throws -> Value {
+        try await withThrowingTaskGroup(of: Value.self) { group in
+            group.addTask {
+                try await operation()
+            }
+
+            group.addTask {
+                try await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+                throw timeoutError
+            }
+
+            guard let value = try await group.next() else {
+                throw timeoutError
+            }
+
+            group.cancelAll()
+            return value
+        }
     }
 
     @MainActor
