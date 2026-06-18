@@ -1,0 +1,28 @@
+🧭 [ContentView] loadingView appeared | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🧭 [ContentView] starting initial session check and watchdog | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🧭 [ContentView] initial loading watchdog sleeping 8s | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🧭 [ContentView] initial auth session fetch starting | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🧭 [ContentView] authSessionWithTimeout started seconds=8.0 | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🧭 [ContentView] initial auth session fetch succeeded | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🔑 [ContentView] Auth Token (for stress testing):
+🧭 [ContentView] initial session userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=initialLoading isLoading=true isAuthenticated=true isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] prepared onboarding for userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD, completed=false | route=initialLoading isLoading=true isAuthenticated=true isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] isAuthenticated changed to true | route=initialLoading isLoading=true isAuthenticated=true isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] hasCompletedPreUsernameOnboarding changed to false | route=initialLoading isLoading=true isAuthenticated=true isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] resolvePostAuthRoute starting userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] withTimeout started seconds=8.0 | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] isLoading changed to false | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] isResolvingPostAuthRoute changed to true | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] postAuthResolvingView appeared; starting watchdog | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] ensureProfileExists starting userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] post-auth route watchdog sleeping 8s | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] ensureProfileExists finished userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🔍 [ContentView] Checking username status...
+🔍 [ContentView] Fetching profile for user: 6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] checkUsernameStatus starting userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+⚠️ [ContentView] Profile has no username or username is empty
+📝 [ContentView] Final needsUsername state: true
+🧭 [ContentView] checkUsernameStatus finished userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=true onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] needsUsername changed to true | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=true onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🔐 [ContentView] Device key exists - skipping registration (happy path)
+🧭 [ContentView] resolvePostAuthRoute finished; clearing resolver | route=preUsernameOnboarding isLoading=false isAuthenticated=true isResolvingPostAuthRoute=false needsUsername=true onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD

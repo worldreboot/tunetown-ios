@@ -9,7 +9,7 @@ echo ""
 PROJECT_NAME="TuneTown"
 SCHEME="TuneTown"
 BUNDLE_ID="com.liglius.tunetown"
-TEAM_ID="9QB979GJ6G"
+TEAM_ID="5X83WQBKD2"
 ARCHIVE_PATH="./build/${PROJECT_NAME}.xcarchive"
 EXPORT_PATH="./build/export"
 EXPORT_OPTIONS_PLIST="./ExportOptions.plist"
@@ -232,7 +232,6 @@ echo "4. Add testers and distribute the build"
 echo ""
 echo "Archive location: ${ARCHIVE_PATH}"
 echo "IPA location: ${IPA_PATH}"
-
 
 
 

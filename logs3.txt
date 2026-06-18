@@ -1,0 +1,430 @@
+2026-06-16 17:40:41.549178-0400 TuneTown[4773:2070366] [User Defaults] Couldn't read values in CFPrefsPlistSource<0x2826cdb80> (Domain: group.com.liglius.tunetown.onesignal, User: kCFPreferencesAnyUser, ByHost: Yes, Container: (null), Contents Need Refresh: Yes): Using kCFPreferencesAnyUser with a container is only allowed for System Containers, detaching from cfprefsd
+✅ Superwall SDK configured successfully
+2026-06-16 17:40:41.828629-0400 TuneTown[4773:2070613] [AppsFlyerSDK] [com.apple.main-thread] AppsFlyer SDK version 6.17.7 started build (6)
+2026-06-16 17:40:41.828841-0400 TuneTown[4773:2070612] [AppsFlyerSDK] [com.apple.main-thread] Keychain reinstall counter items migration status: 0
+✅ [AppsFlyerService] OneLink template ID configured: ZHxo
+✅ [AppsFlyerService] AppsFlyerShareInviteHelper will now generate proper OneLink URLs
+✅ [AppsFlyerService] AppsFlyer SDK initialized
+📱 [AppsFlyerService] Dev Key: RRX94sE6M8cESRJAKuQ9x
+📱 [AppsFlyerService] App ID: 6745362633
+2026-06-16 17:40:41.830079-0400 TuneTown[4773:2070613] [AppsFlyerSDK] [com.apple.main-thread] Keychain reinstall items migration status: 0
+2026-06-16 17:40:41.831551-0400 TuneTown[4773:2070612] [AppsFlyerSDK] [com.apple.main-thread] * AppsFlyer is set to debug mode. This should only be used in development environment! *
+2026-06-16 17:40:41.831916-0400 TuneTown[4773:2070612] [AppsFlyerSDK] [com.appsflyer.serial] [HTTP] Operation start: `Config-1`
+2026-06-16 17:40:41.832446-0400 TuneTown[4773:2070609] [AppsFlyerSDK] [com.appsflyer.serial] [CFG] Initializing `RemoteControl`
+2026-06-16 17:40:41.832552-0400 TuneTown[4773:2070612] [AppsFlyerSDK] [com.appsflyer.serial] [CFG] isSandbox: false
+2026-06-16 17:40:41.833885-0400 TuneTown[4773:2070610] [AppsFlyerSDK] [com.appsflyer.serial] [CFG] No update needed
+2026-06-16 17:40:41.834144-0400 TuneTown[4773:2070612] [AppsFlyerSDK] [com.appsflyer.serial] [CFG] Applied new configuration with version: default.v1.1637149529, of type: Default from: Cache
+2026-06-16 17:40:41.835203-0400 TuneTown[4773:2070610] [AppsFlyerSDK] [com.appsflyer.serial] [EXM] Configuration is invalid and will not be applied
+2026-06-16 17:40:41.835305-0400 TuneTown[4773:2070612] [AppsFlyerSDK] [afsdk-buffer-serial] [HTTP] Dealloc. Time elapsed for: `Config-1` - 0.004775047302246094
+🧭 [ContentView] loadingView appeared | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🧭 [ContentView] starting initial session check and watchdog | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🧭 [ContentView] initial loading watchdog sleeping 8s | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🧭 [ContentView] initial auth session fetch starting | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🧭 [ContentView] authSessionWithTimeout started seconds=8.0 | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+2026-06-16 17:40:42.083448-0400 TuneTown[4773:2070623] [AppsFlyerSDK] [com.appsflyer.serial] Dynamically loaded library: AppTrackingTransparency
+🧭 [ContentView] initial auth session fetch succeeded | route=initialLoading isLoading=true isAuthenticated=false isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=true currentUserId=nil
+🔑 [ContentView] Auth Token (for stress testing):
+   eyJhbGciOiJIUzI1NiIsImtpZCI6Ikx6UHdrQ3JybFUyUDJxTzMiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL3RweXRiYmxxcWlienB4ZGhreWF0LnN1cGFiYXNlLmNvL2F1dGgvdjEiLCJzdWIiOiI2YWFhNGI0ZS0wY2ZhLTQyNGMtYjUxYi02NmJhNGY1YWE0ZmQiLCJhdWQiOiJhdXRoZW50aWNhdGVkIiwiZXhwIjoxNzgxNjQ3ODExLCJpYXQiOjE3ODE2NDQyMTEsImVtYWlsIjoiNnY2N3BrZngyY0Bwcml2YXRlcmVsYXkuYXBwbGVpZC5jb20iLCJwaG9uZSI6IiIsImFwcF9tZXRhZGF0YSI6eyJwcm92aWRlciI6ImFwcGxlIiwicHJvdmlkZXJzIjpbImFwcGxlIl19LCJ1c2VyX21ldGFkYXRhIjp7ImN1c3RvbV9jbGFpbXMiOnsiYXV0aF90aW1lIjoxNzgxNjM5ODQxLCJpc19wcml2YXRlX2VtYWlsIjp0cnVlfSwiZW1haWwiOiI2djY3cGtmeDJjQHByaXZhdGVyZWxheS5hcHBsZWlkLmNvbSIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJpc3MiOiJodHRwczovL2FwcGxlaWQuYXBwbGUuY29tIiwicGhvbmVfdmVyaWZpZWQiOmZhbHNlLCJwcm92aWRlcl9pZCI6IjAwMDE2NC4yNjAyZmM3MmVlNmM0YTE0OTliZjQ5MzczMDBhNTUzYi4xNzMyIiwic3ViIjoiMDAwMTY0LjI2MDJmYzcyZWU2YzRhMTQ5OWJmNDkzNzMwMGE1NTNiLjE3MzIifSwicm9sZSI6ImF1dGhlbnRpY2F0ZWQiLCJhYWwiOiJhYWwxIiwiYW1yIjpbeyJtZXRob2QiOiJvYXV0aCIsInRpbWVzdGFtcCI6MTc4MTYzOTg0MX1dLCJzZXNzaW9uX2lkIjoiNjcyNzg5NjAtMmIwZS00ZDZhLThjOTItMzAyMWY5YTg3ZTdiIiwiaXNfYW5vbnltb3VzIjpmYWxzZX0.eQYqmoxp6mqzXy9REQxzFfxPRZDMi6-5KmCAzxqZVBs
+   Use: export TEST_AUTH_TOKEN='eyJhbGciOiJIUzI1NiIsImtpZCI6Ikx6UHdrQ3JybFUyUDJxTzMiLCJ0eXAiOiJKV1QifQ.eyJpc3MiOiJodHRwczovL3RweXRiYmxxcWlienB4ZGhreWF0LnN1cGFiYXNlLmNvL2F1dGgvdjEiLCJzdWIiOiI2YWFhNGI0ZS0wY2ZhLTQyNGMtYjUxYi02NmJhNGY1YWE0ZmQiLCJhdWQiOiJhdXRoZW50aWNhdGVkIiwiZXhwIjoxNzgxNjQ3ODExLCJpYXQiOjE3ODE2NDQyMTEsImVtYWlsIjoiNnY2N3BrZngyY0Bwcml2YXRlcmVsYXkuYXBwbGVpZC5jb20iLCJwaG9uZSI6IiIsImFwcF9tZXRhZGF0YSI6eyJwcm92aWRlciI6ImFwcGxlIiwicHJvdmlkZXJzIjpbImFwcGxlIl19LCJ1c2VyX21ldGFkYXRhIjp7ImN1c3RvbV9jbGFpbXMiOnsiYXV0aF90aW1lIjoxNzgxNjM5ODQxLCJpc19wcml2YXRlX2VtYWlsIjp0cnVlfSwiZW1haWwiOiI2djY3cGtmeDJjQHByaXZhdGVyZWxheS5hcHBsZWlkLmNvbSIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJpc3MiOiJodHRwczovL2FwcGxlaWQuYXBwbGUuY29tIiwicGhvbmVfdmVyaWZpZWQiOmZhbHNlLCJwcm92aWRlcl9pZCI6IjAwMDE2NC4yNjAyZmM3MmVlNmM0YTE0OTliZjQ5MzczMDBhNTUzYi4xNzMyIiwic3ViIjoiMDAwMTY0LjI2MDJmYzcyZWU2YzRhMTQ5OWJmNDkzNzMwMGE1NTNiLjE3MzIifSwicm9sZSI6ImF1dGhlbnRpY2F0ZWQiLCJhYWwiOiJhYWwxIiwiYW1yIjpbeyJtZXRob2QiOiJvYXV0aCIsInRpbWVzdGFtcCI6MTc4MTYzOTg0MX1dLCJzZXNzaW9uX2lkIjoiNjcyNzg5NjAtMmIwZS00ZDZhLThjOTItMzAyMWY5YTg3ZTdiIiwiaXNfYW5vbnltb3VzIjpmYWxzZX0.eQYqmoxp6mqzXy9REQxzFfxPRZDMi6-5KmCAzxqZVBs'
+🧭 [ContentView] initial session userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=initialLoading isLoading=true isAuthenticated=true isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] prepared onboarding for userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD, completed=false | route=initialLoading isLoading=true isAuthenticated=true isResolvingPostAuthRoute=false needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+✅ Superwall identified user: 6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🔔 [PushNotificationService] OneSignal not initialized yet - queuing login for user: 6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] isAuthenticated changed to true | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] hasCompletedPreUsernameOnboarding changed to false | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] resolvePostAuthRoute starting userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] withTimeout started seconds=8.0 | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] isLoading changed to false | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] isResolvingPostAuthRoute changed to true | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] postAuthResolvingView appeared; starting watchdog | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] ensureProfileExists starting userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] post-auth route watchdog sleeping 8s | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] ensureProfileExists finished userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🔍 [ContentView] Checking username status...
+🔍 [ContentView] Fetching profile for user: 6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] checkUsernameStatus starting userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=false onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+⚠️ [ContentView] Profile has no username or username is empty
+📝 [ContentView] Final needsUsername state: true
+🧭 [ContentView] checkUsernameStatus finished userId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=true onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🧭 [ContentView] needsUsername changed to true | route=postAuthResolving isLoading=false isAuthenticated=true isResolvingPostAuthRoute=true needsUsername=true onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+📱 [AppDelegate] Current ATT status: 3 (0=notDetermined, 1=restricted, 2=denied, 3=authorized)
+ℹ️ [AppDelegate] ATT already determined, skipping request
+✅ [AppsFlyerService] AppsFlyer SDK started
+🔔 [AppDelegate] Initializing OneSignal after ATT...
+2026-06-16 17:40:43.400795-0400 TuneTown[4773:2070366] VERBOSE: setAppId called with appId: e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a!
+2026-06-16 17:40:43.400919-0400 TuneTown[4773:2070366] VERBOSE: setLaunchOptions() called with launchOptions: (null)!
+2026-06-16 17:40:43.400954-0400 TuneTown[4773:2070366] VERBOSE: launchOptions is set and appId of e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a is set, initializing OneSignal...
+2026-06-16 17:40:43.401161-0400 TuneTown[4773:2070622] [AppsFlyerSDK] [AppsFlyer Exception Client] [EXM] Flush called not on didEnterBackground. Exceptions will not be sent
+2026-06-16 17:40:43.401227-0400 TuneTown[4773:2070622] [AppsFlyerSDK] [com.appsflyer.serial] Start
+2026-06-16 17:40:43.401270-0400 TuneTown[4773:2070615] [AppsFlyerSDK] [com.appsflyer.serial] [CLS] ASIdentifierManager loaded
+2026-06-16 17:40:43.401311-0400 TuneTown[4773:2070622] [AppsFlyerSDK] [com.appsflyer.serial] [CLS] ADClient not found
+2026-06-16 17:40:43.401348-0400 TuneTown[4773:2070615] [AppsFlyerSDK] [com.appsflyer.serial] [CLS] FBSDKAppEventsUtility not found
+2026-06-16 17:40:43.401386-0400 TuneTown[4773:2070605] [AppsFlyerSDK] [com.appsflyer.serial] [START] isFirstLaunch: No, timestamp: 1766085869.296104
+2026-06-16 17:40:43.401470-0400 TuneTown[4773:2070605] [AppsFlyerSDK] [com.appsflyer.serial] [START] Initial start of the application
+2026-06-16 17:40:43.405119-0400 TuneTown[4773:2070366] VERBOSE: requestPermission Called
+2026-06-16 17:40:43.405265-0400 TuneTown[4773:2070366] VERBOSE: Firing registerForRemoteNotifications
+2026-06-16 17:40:43.405317-0400 TuneTown[4773:2070366] DEBUG: Downloading iOS parameters for this application
+2026-06-16 17:40:43.406197-0400 TuneTown[4773:2070366] DEBUG: OneSignal SessionManager initSessionFromCache
+2026-06-16 17:40:43.406292-0400 TuneTown[4773:2070366] DEBUG: InAppMessageTracker initInfluencedTypeFromCache: OSChannelTracker tag: iam_id influenceType: UNATTRIBUTED indirectIds: (null) directIds: (null)
+2026-06-16 17:40:43.406349-0400 TuneTown[4773:2070366] DEBUG: NotificationTracker initInfluencedTypeFromCache: OSChannelTracker tag: notification_id influenceType: UNATTRIBUTED indirectIds: (null) directIds: (null)
+2026-06-16 17:40:43.406508-0400 TuneTown[4773:2070366] DEBUG: SessionManager restored from cache with influences: (
+    "OSInfluence channel: IN_APP_MESSAGE influenceType: DISABLED ids:(null)",
+    "OSInfluence channel: NOTIFICATION influenceType: DISABLED ids:(null)"
+)
+2026-06-16 17:40:43.407458-0400 TuneTown[4773:2070615] [AppsFlyerSDK] [com.appsflyer.serial] Looking for previous version date
+2026-06-16 17:40:43.407662-0400 TuneTown[4773:2070615] [AppsFlyerSDK] [com.appsflyer.serial] Current cached application version: 1.0.5, new version: 1.0.5
+2026-06-16 17:40:43.408118-0400 TuneTown[4773:2070614] [AppsFlyerSDK] [com.appsflyer.serial] Use date3 from storage
+2026-06-16 17:40:43.408244-0400 TuneTown[4773:2070623] [AppsFlyerSDK] [com.appsflyer.serial] date1: 2025-12-18_142405-0500
+2026-06-16 17:40:43.408307-0400 TuneTown[4773:2070614] [AppsFlyerSDK] [com.appsflyer.serial] date2: 2026-06-16_174042-0400
+2026-06-16 17:40:43.408782-0400 TuneTown[4773:2070614] [AppsFlyerSDK] [com.appsflyer.serial] date3: 2026-06-15_131350-0400
+2026-06-16 17:40:43.408999-0400 TuneTown[4773:2070610] [AppsFlyerSDK] [com.appsflyer.serial] First launch date: 2025-12-18_142429-0500
+2026-06-16 17:40:43.412546-0400 TuneTown[4773:2070366] <SKPaymentQueue: 0x280ad69d0>: No observers found that respond to "paymentQueue:shouldAddStorePayment:forProduct:", will not check for purchase intents
+2026-06-16 17:40:43.412646-0400 TuneTown[4773:2070366] VERBOSE: registering for Scene Lifecycle notifications
+2026-06-16 17:40:43.415566-0400 TuneTown[4773:2070366] DEBUG: provision: {
+    AppIDName = "ligliuseggplant f2694fbd5de843146570082db63266d4";
+    ApplicationIdentifierPrefix =     (
+        5X83WQBKD2
+    );
+    CreationDate = "2025-12-06 02:03:12 +0000";
+    "DER-Encoded-Profile" = {length = 3898, bytes = 0x30820f36 06092a86 4886f70d 010702a0 ... 8c9dadaf 6dc7f491 };
+    DeveloperCertificates =     (
+        {length = 1463, bytes = 0x308205b3 3082049b a0030201 02021033 ... ac34ba76 819da0c4 },
+        {length = 1482, bytes = 0x308205c6 308204ae a0030201 0202105f ... 87d830f8 500773b6 },
+        {length = 1482, bytes = 0x308205c6 308204ae a0030201 02021024 ... e27339b9 89e956ab }
+    );
+    Entitlements =     {
+        "application-identifier" = "5X83WQBKD2.com.liglius.tunetown";
+        "aps-environment" = development;
+        "com.apple.developer.applesignin" =         (
+            Default
+        );
+        "com.apple.developer.associated-domains" = "*";
+        "com.apple.developer.devicecheck.appattest-environment" =         (
+            development,
+            production
+        );
+        "com.apple.developer.team-identifier" = 5X83WQBKD2;
+        "com.apple.security.application-groups" =         (
+            "group.com.liglius.tunetown.onesignal"
+        );
+        "get-task-allow" = 1;
+        "keychain-access-groups" =         (
+            "5X83WQBKD2.*",
+            "com.apple.token"
+        );
+    };
+    ExpirationDate = "2026-12-06 02:03:12 +0000";
+    IsXcodeManaged = 1;
+    Name = "iOS Team Provisioning Profile: com.liglius.tunetown";
+    PPQCheck = 1;
+    Platform =     (
+        iOS,
+        xrOS,
+        visionOS
+    );
+    ProvisionedDevices =     (
+        fb6bcb43a494a94adc1ec139fdd4ae0e5d4e94e8,
+        0d7be46bca3131242e635b79ecd2dc6ddd9c99c1,
+        "00008110-0004751814B9801E"
+    );
+    TeamIdentifier =     (
+        5X83WQBKD2
+    );
+    TeamName = "Naween Ahsan";
+    TimeToLive = 365;
+    UUID = "94be8d56-735b-40b1-8ae6-60229a01ea17";
+    Version = 1;
+}
+2026-06-16 17:40:43.417681-0400 TuneTown[4773:2070366] VERBOSE: OneSignalUserManager calling start
+2026-06-16 17:40:43.417881-0400 TuneTown[4773:2070366] VERBOSE: OneSignalUserManager.start called, loaded the user from cache.
+2026-06-16 17:40:43.418238-0400 TuneTown[4773:2070611] [AppsFlyerSDK] [com.appsflyer.serial] [HTTP] Operation start: `Config-1`
+2026-06-16 17:40:43.418669-0400 TuneTown[4773:2070366] VERBOSE: OSOperationRepo calling start()
+2026-06-16 17:40:43.418791-0400 TuneTown[4773:2070623] [AppsFlyerSDK] [com.appsflyer.serial] [CFG] No update needed
+2026-06-16 17:40:43.418820-0400 TuneTown[4773:2070623] VERBOSE: OSUserExecutor.executePendingRequests called with queue []
+2026-06-16 17:40:43.418902-0400 TuneTown[4773:2070366] VERBOSE: OSOperationRepo.start() with deltaQueue: []
+2026-06-16 17:40:43.418975-0400 TuneTown[4773:2070611] [AppsFlyerSDK] [afsdk-buffer-serial] [HTTP] Dealloc. Time elapsed for: `Config-1` - 0.0004600286483764648
+2026-06-16 17:40:43.419983-0400 TuneTown[4773:2070623] [AppsFlyerSDK] [com.appsflyer.serial] [HTTP] Operation start: `SKAD-s2s-launch`
+2026-06-16 17:40:43.420249-0400 TuneTown[4773:2070366] DEBUG: provision: {
+    AppIDName = "ligliuseggplant f2694fbd5de843146570082db63266d4";
+    ApplicationIdentifierPrefix =     (
+        5X83WQBKD2
+    );
+    CreationDate = "2025-12-06 02:03:12 +0000";
+    "DER-Encoded-Profile" = {length = 3898, bytes = 0x30820f36 06092a86 4886f70d 010702a0 ... 8c9dadaf 6dc7f491 };
+    DeveloperCertificates =     (
+        {length = 1463, bytes = 0x308205b3 3082049b a0030201 02021033 ... ac34ba76 819da0c4 },
+        {length = 1482, bytes = 0x308205c6 308204ae a0030201 0202105f ... 87d830f8 500773b6 },
+        {length = 1482, bytes = 0x308205c6 308204ae a0030201 02021024 ... e27339b9 89e956ab }
+    );
+    Entitlements =     {
+        "application-identifier" = "5X83WQBKD2.com.liglius.tunetown";
+        "aps-environment" = development;
+        "com.apple.developer.applesignin" =         (
+            Default
+        );
+        "com.apple.developer.associated-domains" = "*";
+        "com.apple.developer.devicecheck.appattest-environment" =         (
+            development,
+            production
+        );
+        "com.apple.developer.team-identifier" = 5X83WQBKD2;
+        "com.apple.security.application-groups" =         (
+            "group.com.liglius.tunetown.onesignal"
+        );
+        "get-task-allow" = 1;
+        "keychain-access-groups" =         (
+            "5X83WQBKD2.*",
+            "com.apple.token"
+        );
+    };
+    ExpirationDate = "2026-12-06 02:03:12 +0000";
+    IsXcodeManaged = 1;
+    Name = "iOS Team Provisioning Profile: com.liglius.tunetown";
+    PPQCheck = 1;
+    Platform =     (
+        iOS,
+        xrOS,
+        visionOS
+    );
+    ProvisionedDevices =     (
+        fb6bcb43a494a94adc1ec139fdd4ae0e5d4e94e8,
+        0d7be46bca3131242e635b79ecd2dc6ddd9c99c1,
+        "00008110-0004751814B9801E"
+    );
+    TeamIdentifier =     (
+        5X83WQBKD2
+    );
+    TeamName = "Naween Ahsan";
+    TimeToLive = 365;
+    UUID = "94be8d56-735b-40b1-8ae6-60229a01ea17";
+    Version = 1;
+}
+2026-06-16 17:40:43.421123-0400 TuneTown[4773:2070615] [AppsFlyerSDK] [afsdk-buffer-serial] [HTTP] Dealloc. Time elapsed for: `SKAD-s2s-launch` - 0.0004290342330932617
+2026-06-16 17:40:43.428457-0400 TuneTown[4773:2070366] VERBOSE: OneSignal.LiveActivities initialized token cache OneSignalLiveActivities.UpdateRequestCache: [:]
+2026-06-16 17:40:43.430747-0400 TuneTown[4773:2070366] VERBOSE: OneSignal.LiveActivities initialized token cache OneSignalLiveActivities.StartRequestCache: [:]
+2026-06-16 17:40:43.432756-0400 TuneTown[4773:2070366] VERBOSE: OneSignal.LiveActivities initialized token cache OneSignalLiveActivities.ReceiveReceiptsRequestCache: [:]
+2026-06-16 17:40:43.432809-0400 TuneTown[4773:2070366] VERBOSE: OneSignal.LiveActivities starting executor
+2026-06-16 17:40:43.432855-0400 TuneTown[4773:2070366] VERBOSE: OneSignal.LiveActivities pollPendingRequests
+2026-06-16 17:40:43.432929-0400 TuneTown[4773:2070366] VERBOSE: OneSignal.startNewSession
+✅ [PushNotificationService] OneSignal initialized with App ID: e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a
+2026-06-16 17:40:43.433008-0400 TuneTown[4773:2070366] VERBOSE: ForegroundLifecycleListener added successfully
+2026-06-16 17:40:43.433192-0400 TuneTown[4773:2070366] VERBOSE: Notification click listener added successfully
+🔔 [PushNotificationService] Processing pending login for user: 6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+2026-06-16 17:40:43.433381-0400 TuneTown[4773:2070366] VERBOSE: OneSignal.User login called with externalId: 6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+2026-06-16 17:40:43.433524-0400 TuneTown[4773:2070366] VERBOSE: OneSignalUserManager.createNewUser: not creating new user due to logging into the same user.)
+🔔 [PushNotificationService] Linked device to User ID: 6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+🔐 [ContentView] Device key exists - skipping registration (happy path)
+🧭 [ContentView] resolvePostAuthRoute finished; clearing resolver | route=preUsernameOnboarding isLoading=false isAuthenticated=true isResolvingPostAuthRoute=false needsUsername=true onboardingCompleted=false currentUserId=6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+2026-06-16 17:40:43.435114-0400 TuneTown[4773:2070366] VERBOSE: updateNotificationTypes called: 15
+2026-06-16 17:40:43.435192-0400 TuneTown[4773:2070366] VERBOSE: startedRegister: 1
+2026-06-16 17:40:43.435235-0400 TuneTown[4773:2070366] VERBOSE: getNotificationTypes:mSubscriptionStatus: -1
+2026-06-16 17:40:43.436445-0400 TuneTown[4773:2070611] [AppsFlyerSDK] [com.appsflyer.serial] [CACHE] Caching request...(cache size: 0)
+2026-06-16 17:40:43.438358-0400 TuneTown[4773:2070366] VERBOSE: OneSignal.startNewSessionInternal
+2026-06-16 17:40:43.438429-0400 TuneTown[4773:2070366] DEBUG: Outcomes cleared for current session
+2026-06-16 17:40:43.438573-0400 TuneTown[4773:2070366] DEBUG: OneSignal SessionManager restartSessionIfNeeded with entryAction:: 2 channelTrackers: (
+)
+2026-06-16 17:40:43.438669-0400 TuneTown[4773:2070366] DEBUG: OneSignal SessionManager sendSessionEndingWithInfluences with influences: (
+)
+2026-06-16 17:40:43.438787-0400 TuneTown[4773:2070366] VERBOSE: getNotificationTypes:mSubscriptionStatus: -1
+2026-06-16 17:40:43.442210-0400 TuneTown[4773:2070366] VERBOSE: OneSignalUserManagerImpl starting new session
+2026-06-16 17:40:43.442519-0400 TuneTown[4773:2070624] VERBOSE: OSUserExecutor.executePendingRequests called with queue []
+✅ [AppsFlyerService] Customer User ID set: 6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+📊 [AppsFlyerService] Event logged: user_identified
+2026-06-16 17:40:43.442884-0400 TuneTown[4773:2070615] [AppsFlyerSDK] [com.apple.main-thread] [SET] CustomerUserID: 6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD
+📱 [InviteTrackingService] No pending referrer ID from AppsFlyer attribution
+2026-06-16 17:40:43.444689-0400 TuneTown[4773:2070623] VERBOSE: OSOperationRepo enqueueDelta: <OSDelta OS_UPDATE_PROPERTIES_DELTA with property: session_count value: 1>
+2026-06-16 17:40:43.451806-0400 TuneTown[4773:2070624] VERBOSE: OSUserExecutor.executePendingRequests called with queue [<OSRequestFetchUser with onesignal_id: e5e1d466-9768-4f9b-b5ea-689d7b7bdbf1>]
+2026-06-16 17:40:43.451809-0400 TuneTown[4773:2070623] VERBOSE: OSOperationRepo flushDeltaQueue in background: false with queue: [<OSDelta OS_UPDATE_PROPERTIES_DELTA with property: session_count value: 1>]
+2026-06-16 17:40:43.452623-0400 TuneTown[4773:2070610] VERBOSE: OSPropertyOperationExecutor enqueue delta <OSDelta OS_UPDATE_PROPERTIES_DELTA with property: session_count value: 1>
+2026-06-16 17:40:43.456484-0400 TuneTown[4773:2070605] [AppsFlyerSDK] [com.appsflyer.serial] [HTTP] Operation start: `9216-1781646043.407391`
+2026-06-16 17:40:43.457921-0400 TuneTown[4773:2070610] VERBOSE: OSPropertyOperationExecutor processDeltaQueue with queue: [<OSDelta OS_UPDATE_PROPERTIES_DELTA with property: session_count value: 1>]
+2026-06-16 17:40:43.464786-0400 TuneTown[4773:2070610] VERBOSE: HTTP Request (OneSignalUser.OSRequestUpdateProperties) with URL: https://api.onesignal.com/apps/e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a/users/by/onesignal_id/e5e1d466-9768-4f9b-b5ea-689d7b7bdbf1, with parameters: {
+  "refresh_device_metadata" : true,
+  "deltas" : {
+    "session_count" : 1
+  }
+} and headers: {
+    "OneSignal-Subscription-Id" = "15f66136-cd7c-4673-993e-e87a4adfecf6";
+}
+2026-06-16 17:40:43.467094-0400 TuneTown[4773:2070622] [AppsFlyerSDK] [com.appsflyer.serial] 
+
+<~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~~+~>
+<~+~   SEND Start:   https://z90boq.launches.appsflyersdk.com/api/v6.17/iosevent?app_id=6745362633&buildnumber=6.17.7
+<~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~~+~>
+
+{"advertiserIdEnabled":false,"platform_extension_v2":{"platform":"ios_native","version":"6.17.7"},"firstLaunchDate":"2025-12-18_142429-0500","event":"Launched","cell":{"mcc":"999","mnc":"99","ra":"af_restricted"},"timepassedsincelastlaunch":"501","ref":"db7329eef4753e02f2f61ae54182f260365b4da62dc7cab86fc41cde012bd3f8;0;0;0;0;0","systemversion":"16.7.16","platform":"iPhone10,4","prev_session_dur":214,"disk":"999\/9999","af_timestamp":"1781646043407","platformextension":"ios_native","date1":"2025-12-18_142405-0500","cksm_v2":"eb5b050d712fb940591b0c4f1b0d401b0c481b0d4e1a","wifi":false,"gcd_timing":2604,"serverApiVersion":"6.17","att_status":3,"currentLanguage":"","JBDevice":false,"localizedmodel":"iPhone","eventvalue":"","bundleIdentifier":"com.liglius.tunetown","deviceData":{"cpu_type":"ARM64","cpu_speed":"-1","osVersion":"99.9 (Build 99999)","ram_size":"999","cpu_64bits":"true","dim":{"y_px":1334,"x_px":750},"brightness":"0.400000","device_model":"iPhone10,4","cpu_count":"9"},"date2":"2026-06-16_174042-0400","currentCountrycode":"US","sk_rules":{"sk_exp":1769109853.714375,"sk_rules":{"wi":840,"s2s":true,"frequency":10}},"shortbundleversion":"1.0.5","systemname":"iOS","iaecounter":"332","af_iad_data":{"error":"ADClientErrorTrackingRestrictedOrDenied"},"af_events_api":"1","sc_o":"unknown","onelink_ver":"3","onelink_id":"ZHxo","open_referrer":"","dev_key":"RR*****9x","uid":"1766085845486-5217295","vendorId":"115A1A1E-7001-4C01-A9AB-9175E9B10355","counter":"206","ivc":false,"date1_2":"2025-12-18_142405-0500","reinstallCounter":"35","timestamp":"1781646043.407391","sessioncounter":"70","date3":"2026-06-15_131350-0400","originalAppsflyerId":"1766085845486-5217295","model":"iPhone","bundlename":"Tune64","advertiserId":"8327135F-952B-4AA1-A188-FA872E4F4A22","eventName":"Launched","bundleversion":"3","meta":{"host":{"name":"appsflyersdk.com","prefix":"z90boq."}}}
+
+<~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~+~~+~>
+No symbol named 'music.note.circle.fill' found in system symbol set
+🧭 [NewUserOnboardingView] NewUserOnboardingView appeared | selectedPage=0 hasAppeared=false
+2026-06-16 17:40:43.858741-0400 TuneTown[4773:2070622] [AppsFlyerSDK] [com.appsflyer.serial] Looking for previous version date
+2026-06-16 17:40:43.860245-0400 TuneTown[4773:2070615] [AppsFlyerSDK] [com.appsflyer.serial] Current cached application version: 1.0.5, new version: 1.0.5
+2026-06-16 17:40:43.860714-0400 TuneTown[4773:2070622] [AppsFlyerSDK] [com.appsflyer.serial] Use date3 from storage
+2026-06-16 17:40:43.862505-0400 TuneTown[4773:2070610] [AppsFlyerSDK] [com.appsflyer.serial] date1: 2025-12-18_142405-0500
+2026-06-16 17:40:43.863629-0400 TuneTown[4773:2070615] [AppsFlyerSDK] [com.appsflyer.serial] date2: 2026-06-16_174042-0400
+2026-06-16 17:40:43.864078-0400 TuneTown[4773:2070610] [AppsFlyerSDK] [com.appsflyer.serial] date3: 2026-06-15_131350-0400
+2026-06-16 17:40:43.864151-0400 TuneTown[4773:2070615] [AppsFlyerSDK] [com.appsflyer.serial] First launch date: 2025-12-18_142429-0500
+2026-06-16 17:40:43.880688-0400 TuneTown[4773:2070623] VERBOSE: network request (OSRequestGetIosParams) with URL https://api.onesignal.com/apps/e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a/ios_params.js and headers: (null)
+2026-06-16 17:40:43.881031-0400 TuneTown[4773:2070623] VERBOSE: network response (OSRequestGetIosParams) with URL https://api.onesignal.com/apps/e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a/ios_params.js: {
+    headers =     {
+        "Access-Control-Allow-Origin" = "*";
+        Age = 1831;
+        "Alt-Svc" = "h3=\":443\"; ma=86400";
+        "Cache-Control" = "public, max-age=3600";
+        "Content-Encoding" = br;
+        "Content-Type" = "application/json; charset=utf-8";
+        Date = "Tue, 16 Jun 2026 21:40:43 GMT";
+        Etag = "W/\"fd93bac882d2a15bd63885211e728cde\"";
+        Expires = "Tue, 16 Jun 2026 22:40:43 GMT";
+        Priority = "u=3,i=?0";
+        Server = cloudflare;
+        "Set-Cookie" = "__cf_bm=fQbmo816JEnEAVSCZ1tjAUkNMZDOFI8IA1ksnaIm4IA-1781646043.7835171-1.0.1.1-GLwm9DaTPqaojPB1b4agNcQ1ml5lgKjpnfrLCW49igJ7u6PiNy3sq.aS4_OIs35ZyHVJWScJWqDPGy3VLtG_OEsUypFULthJ4u2MwJp1Y9tmawak7.u_q5ZyfU5P0Ski; HttpOnly; SameSite=None; Secure; Path=/; Domain=onesignal.com; Expires=Tue, 16 Jun 2026 22:10:43 GMT";
+        "Strict-Transport-Security" = "max-age=15552000; includeSubDomains";
+        Vary = "Origin, accept-encoding";
+        Via = "1.1 google";
+        "access-control-allow-headers" = "SDK-Version";
+        "cf-cache-status" = HIT;
+        "cf-ray" = "a0ccf97dab63c65d-YYZ";
+        "referrer-policy" = "strict-origin-when-cross-origin";
+        "server-timing" = cfExtPri;
+        "x-content-type-options" = nosniff;
+        "x-download-options" = noopen;
+        "x-frame-options" = SAMEORIGIN;
+        "x-permitted-cross-domain-policies" = none;
+        "x-request-id" = "0410464d-127b-4b9f-a280-748156f83545";
+        "x-runtime" = "0.011778";
+        "x-xss-protection" = "1; mode=block";
+    };
+    httpStatusCode = 200;
+    "logging_config" =     {
+        "log_level" = ERROR;
+    };
+    outcomes =     {
+        direct =         {
+            enabled = 0;
+        };
+        indirect =         {
+            enabled = 0;
+            "notification_attribution" =             {
+                limit = 10;
+                "minutes_since_displayed" = 60;
+            };
+        };
+        unattributed =         {
+            enabled = 0;
+        };
+    };
+    "receive_receipts_enable" = 0;
+    "uses_provisional_auth" = 0;
+}
+2026-06-16 17:40:44.043866-0400 TuneTown[4773:2070622] VERBOSE: network request (OneSignalUser.OSRequestFetchUser) with URL https://api.onesignal.com/apps/e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a/users/by/onesignal_id/e5e1d466-9768-4f9b-b5ea-689d7b7bdbf1 and headers: (null)
+2026-06-16 17:40:44.044179-0400 TuneTown[4773:2070622] VERBOSE: network response (OneSignalUser.OSRequestFetchUser) with URL https://api.onesignal.com/apps/e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a/users/by/onesignal_id/e5e1d466-9768-4f9b-b5ea-689d7b7bdbf1: {
+    headers =     {
+        "Access-Control-Allow-Origin" = "*";
+        "Alt-Svc" = "h3=\":443\"; ma=86400";
+        "Content-Encoding" = br;
+        "Content-Type" = "application/json; charset=utf-8";
+        Date = "Tue, 16 Jun 2026 21:40:43 GMT";
+        Priority = "u=3,i=?0";
+        Server = cloudflare;
+        "Set-Cookie" = "__cf_bm=Kw5Y4o7MOwVfV3JY.yP8Csn2GPqPGTw4fWdJozqE4kI-1781646043.8463795-1.0.1.1-Qw_GHPo0.9qfwnHb_OtBhoKz4V5W451Zsp3n3saJSsHYL.NWZgjAoNrD0qdEvXXXrz6pi4R6_HhcoMSIesrXOJQ1pScGGcXCKrH9LHAPTmOtjCcwJcvHWHp.1phQo4j8; HttpOnly; SameSite=None; Secure; Path=/; Domain=onesignal.com; Expires=Tue, 16 Jun 2026 22:10:43 GMT";
+        "Strict-Transport-Security" = "max-age=15552000; includeSubDomains";
+        Via = "1.1 google";
+        "access-control-allow-headers" = "SDK-Version,Content-Type,Origin,Authorization,OneSignal-Subscription-Id";
+        "cf-cache-status" = DYNAMIC;
+        "cf-ray" = "a0ccf97e0e4752e6-YYZ";
+        "server-timing" = cfExtPri;
+    };
+    httpStatusCode = 200;
+    identity =     {
+        "external_id" = "6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD";
+        "onesignal_id" = "e5e1d466-9768-4f9b-b5ea-689d7b7bdbf1";
+    };
+    properties =     {
+        country = CA;
+        "first_active" = 1766085869;
+        ip = "2607:fea8:5460:c500:d948:1018:967f:5fde";
+        language = en;
+        "last_active" = 1781645542;
+        "timezone_id" = "America/Toronto";
+    };
+    subscriptions =     (
+                {
+            "app_id" = "e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a";
+            "app_version" = "";
+            carrier = "";
+            "device_model" = "iPhone10,4";
+            "device_os" = "16.7.16";
+            enabled = 1;
+            id = "15f66136-cd7c-4673-993e-e87a4adfecf6";
+            "net_type" = 0;
+            "notification_types" = 31;
+            rooted = 0;
+            sdk = 050215;
+            "session_count" = 21;
+            "session_time" = 0;
+            "test_type" = 1;
+            token = 815f6e9cb7ab3466f0d6afda9bcc35f0606efc10aa768508857611d7909cb77b;
+            type = iOSPush;
+            "web_auth" = "";
+            "web_p256" = "";
+        }
+    );
+}
+2026-06-16 17:40:44.044626-0400 TuneTown[4773:2070622] VERBOSE: OSIdentityModel hydrateModel with aliases: ["onesignal_id": "e5e1d466-9768-4f9b-b5ea-689d7b7bdbf1", "external_id": "6AAA4B4E-0CFA-424C-B51B-66BA4F5AA4FD"]
+2026-06-16 17:40:44.048427-0400 TuneTown[4773:2070622] DEBUG: Not hydrating properties model for property: (key: "last_active", value: 1781645542)
+2026-06-16 17:40:44.048631-0400 TuneTown[4773:2070622] DEBUG: Not hydrating properties model for property: (key: "country", value: CA)
+2026-06-16 17:40:44.048702-0400 TuneTown[4773:2070622] DEBUG: Not hydrating properties model for property: (key: "timezone_id", value: America/Toronto)
+2026-06-16 17:40:44.048753-0400 TuneTown[4773:2070622] DEBUG: Not hydrating properties model for property: (key: "first_active", value: 1766085869)
+2026-06-16 17:40:44.048806-0400 TuneTown[4773:2070622] DEBUG: Not hydrating properties model for property: (key: "ip", value: 2607:fea8:5460:c500:d948:1018:967f:5fde)
+2026-06-16 17:40:44.048990-0400 TuneTown[4773:2070622] VERBOSE: OSUserExecutor.executePendingRequests called with queue []
+2026-06-16 17:40:44.054965-0400 TuneTown[4773:2070622] VERBOSE: network request (OneSignalUser.OSRequestUpdateProperties) with URL https://api.onesignal.com/apps/e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a/users/by/onesignal_id/e5e1d466-9768-4f9b-b5ea-689d7b7bdbf1 and headers: {
+    "OneSignal-Subscription-Id" = "15f66136-cd7c-4673-993e-e87a4adfecf6";
+}
+2026-06-16 17:40:44.055202-0400 TuneTown[4773:2070622] VERBOSE: network response (OneSignalUser.OSRequestUpdateProperties) with URL https://api.onesignal.com/apps/e2d38bfb-fa04-4c14-a8ac-1f568fe51d4a/users/by/onesignal_id/e5e1d466-9768-4f9b-b5ea-689d7b7bdbf1: {
+    headers =     {
+        "Access-Control-Allow-Origin" = "*";
+        "Alt-Svc" = "h3=\":443\"; ma=86400";
+        "Content-Length" = 154;
+        "Content-Type" = "application/json; charset=utf-8";
+        Date = "Tue, 16 Jun 2026 21:40:43 GMT";
+        Priority = "u=3,i=?0";
+        Server = cloudflare;
+        "Set-Cookie" = "__cf_bm=_40pUOP.in6FL_naJrmWBcBQw_2CviekZRVJVtcYwWQ-1781646043.8467247-1.0.1.1-x09GWmM_OJlehRAadNgdTbNlhcCA_krvdQEv5RXFUYFnJCAtJnISbK4MZv7KbUjNe_cJXQH9brJYuARVzG_LdikUhzV_Zk6hpQREmEOS4YF_2mmqUiLQw9ElCjOw6HUx; HttpOnly; SameSite=None; Secure; Path=/; Domain=onesignal.com; Expires=Tue, 16 Jun 2026 22:10:43 GMT";
+        "Strict-Transport-Security" = "max-age=15552000; includeSubDomains";
+        Via = "1.1 google";
+
+        "access-control-allow-headers" = "SDK-Version,Content-Type,Origin,Authorization,OneSignal-Subscription-Id";
+        "cf-cache-status" = DYNAMIC;
+        "cf-ray" = "a0ccf97e0e4a52e6-YYZ";
+        "server-timing" = cfExtPri;
+    };
+    httpStatusCode = 202;
+    properties =     {
+        country = CA;
+        ip = "2607:fea8:5460:c500:d948:1018:967f:5fde";
+        "last_active" = 1781646043;
+    };
+    "ryw_delay" = 500;
+    "ryw_token" = 10000000019470845650;
+}
+2026-06-16 17:40:44.235704-0400 TuneTown[4773:2070624] [AppsFlyerSDK] [com.appsflyer.serial] [HTTP] 
+Result: {
+    data = {length = 2, bytes = 0x6f6b};
+    dataStr = ok;
+    retries = 2;
+    statusCode = 200;
+    taskIdentifier = 3;
+}                
+Error: (null)
+2026-06-16 17:40:44.236095-0400 TuneTown[4773:2070615] [AppsFlyerSDK] [com.appsflyer.serial] Loading conversion data
+2026-06-16 17:40:44.236379-0400 TuneTown[4773:2070623] [AppsFlyerSDK] [com.appsflyer.serial] [GCD-A02] -[TuneTown.AppsFlyerService onConversionDataSuccess:]:
+{
+    "af_message" = "organic install";
+    "af_status" = Organic;
+    "install_time" = "2025-12-18 19:24:29.936";
+    "is_first_launch" = 0;
+}
+2026-06-16 17:40:44.236691-0400 TuneTown[4773:2070624] [AppsFlyerSDK] [afsdk-buffer-serial] [CACHE] Deleting file: /var/mobile/Containers/Data/Application/B84CDA83-DEB4-42BF-A6E1-A47DA940A4D0/Library/Caches/appsflyer-v1/803338843.4359.plist
+2026-06-16 17:40:44.237134-0400 TuneTown[4773:2070624] [AppsFlyerSDK] [afsdk-buffer-serial] [HTTP] Dealloc. Time elapsed for: `9216-1781646043.407391` - 0.7821609973907471
+2026-06-16 17:41:14.877959-0400 TuneTown[4773:2070623] VERBOSE: OneSignal.LiveActivities executing outstanding requests
