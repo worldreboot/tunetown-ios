@@ -172,6 +172,7 @@ struct RhythmGameSelectionView: View {
                             }
                         },
                         onPlay: {
+                            AppDelegate.setOrientationLock(.landscape)
                             showLeaderboard = false
                             showGame = true
                         }
@@ -222,6 +223,7 @@ struct RhythmGameSelectionView: View {
                     image_url,
                     spotify_popularity,
                     rarity_tier,
+                    craft_number,
                     source_data,
                     dropped_at,
                     user_id,
@@ -276,6 +278,7 @@ struct RhythmGameSelectionView: View {
                     imageUrl: responseItem.imageUrl,
                     spotifyPopularity: responseItem.spotifyPopularity,
                     rarityTier: responseItem.rarityTier,
+                    craftNumber: responseItem.craftNumber,
                     sourceData: responseItem.sourceData,
                     droppedAt: responseItem.droppedAt,
                     openedAt: nil // Column doesn't exist in database
@@ -368,7 +371,7 @@ struct RhythmGameSelectionView: View {
             trackName: drop.trackName,
             artistName: drop.artistName,
             rarityTier: drop.rarityTier,
-            craftNumber: extractCraftNumber(from: drop.sourceData),
+            craftNumber: drop.craftNumber ?? extractCraftNumber(from: drop.sourceData),
             paletteAlbumSpotifyId: drop.sourceData?["palette_album_spotify_id"]?.value as? String,
             albumArtPalettes: albumArtPalettes,
             droppedAt: drop.droppedAt
@@ -395,6 +398,7 @@ private struct DropResponse: Codable {
     let imageUrl: String?
     let spotifyPopularity: Int?
     let rarityTier: String
+    let craftNumber: Int?
     let sourceData: [String: AnyCodable]?
     let droppedAt: String
     let paletteAlbumSpotifyId: String?
@@ -412,6 +416,7 @@ private struct DropResponse: Codable {
         case imageUrl = "image_url"
         case spotifyPopularity = "spotify_popularity"
         case rarityTier = "rarity_tier"
+        case craftNumber = "craft_number"
         case sourceData = "source_data"
         case droppedAt = "dropped_at"
         case paletteAlbumSpotifyId = "palette_album_spotify_id"
@@ -432,6 +437,7 @@ private struct DropResponse: Codable {
         imageUrl = try container.decodeIfPresent(String.self, forKey: .imageUrl)
         spotifyPopularity = try container.decodeIfPresent(Int.self, forKey: .spotifyPopularity)
         rarityTier = try container.decode(String.self, forKey: .rarityTier)
+        craftNumber = try container.decodeIfPresent(Int.self, forKey: .craftNumber)
         sourceData = try container.decodeIfPresent([String: AnyCodable].self, forKey: .sourceData)
         droppedAt = try container.decode(String.self, forKey: .droppedAt)
         paletteAlbumSpotifyId = try container.decodeIfPresent(String.self, forKey: .paletteAlbumSpotifyId)

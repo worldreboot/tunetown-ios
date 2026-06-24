@@ -28,12 +28,12 @@ I've created a test script for you:
 
 ```bash
 cd /Users/liggles/Desktop/tunetown-ios
-./test-send-push.sh YOUR_SERVICE_ROLE_KEY YOUR_USER_UUID
+scripts/backend/test-send-push.sh YOUR_SERVICE_ROLE_KEY YOUR_USER_UUID
 ```
 
 **Example:**
 ```bash
-./test-send-push.sh eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9... 03fd23fd-9952-4b82-9c97-b09413cf5f5f
+scripts/backend/test-send-push.sh eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9... 03fd23fd-9952-4b82-9c97-b09413cf5f5f
 ```
 
 ### Method 2: Using curl Directly

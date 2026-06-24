@@ -1,4 +1,7 @@
 #!/bin/bash
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
 set -e
 
 echo "🚀 CLI Deployment Script for TuneTown"
@@ -73,4 +76,3 @@ echo "Alternatively, if you have ios-deploy installed:"
 echo "   brew install ios-deploy"
 echo "   ios-deploy --bundle \"$APP_PATH\" --debug --no-wifi"
 echo ""
-

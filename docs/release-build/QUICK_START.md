@@ -44,7 +44,7 @@ See **[GIT_SETUP.md](./GIT_SETUP.md)** for instructions on creating and pushing 
 
 ```bash
 chmod +x setup_xcode.sh
-./setup_xcode.sh
+scripts/ios/setup_xcode.sh
 ```
 
 This will:
@@ -105,5 +105,4 @@ brew install xcodegen
 
 - **[XCODE_SETUP.md](./XCODE_SETUP.md)** - Detailed Xcode setup instructions
 - **[GIT_SETUP.md](./GIT_SETUP.md)** - Git repository workflow
-- **[README.md](./README.md)** - Project overview
-
+- **[README.md](../../README.md)** - Project overview

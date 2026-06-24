@@ -2,6 +2,9 @@
 # Xcode Project Setup Script for TuneTown iOS
 # This script helps automate the creation of the Xcode project
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
 set -e  # Exit on error
 
 echo "🎵 TuneTown iOS - Xcode Project Setup"
@@ -59,4 +62,3 @@ else
     echo ""
     exit 1
 fi
-

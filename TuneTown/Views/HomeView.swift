@@ -189,6 +189,8 @@ struct HomeView: View {
                                 .cornerRadius(25)
                             }
                             
+                            rhythmGameButton
+                            
                             if isAlbumdleEnabled {
                                 Button(action: {
                                     showSongdle = true
@@ -404,6 +406,57 @@ struct HomeView: View {
                 }
             )
         }
+    }
+    
+    private var rhythmGameButton: some View {
+        Button(action: {
+            print("🎮 [HomeView] Play rhythm game button tapped, setting showRhythmGameSelection = true")
+            showRhythmGameSelection = true
+        }) {
+            ZStack(alignment: .topTrailing) {
+                HStack(spacing: 10) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 15, weight: .bold))
+                    
+                    Text("Play Rhythm Game")
+                        .font(.monumentExtended(size: 15))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .foregroundColor(.black)
+                .padding(.vertical, 14)
+                .padding(.horizontal, 28)
+                .frame(maxWidth: 310)
+                .background(
+                    LinearGradient(
+                        gradient: Gradient(colors: [
+                            Color(red: 0.98, green: 0.90, blue: 0.18),
+                            Color(red: 0.18, green: 0.95, blue: 0.66),
+                            Color(red: 0.24, green: 0.70, blue: 1.0)
+                        ]),
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .cornerRadius(25)
+                .shadow(color: Color(red: 0.24, green: 0.70, blue: 1.0).opacity(0.28), radius: 14, x: 0, y: 8)
+                
+                Text("Earn coins")
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .foregroundColor(.black)
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, 9)
+                    .background(Color.white)
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.black.opacity(0.12), lineWidth: 1)
+                    )
+                    .offset(x: 6, y: -10)
+            }
+            .padding(.top, 10)
+        }
+        .buttonStyle(PlainButtonStyle())
     }
     
     private func loadInitialData() async {

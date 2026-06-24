@@ -1,6 +1,9 @@
 #!/bin/bash
 # Script to set StoreKit Configuration to "None" in Xcode scheme
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
 SCHEME_NAME="TuneTown"
 PROJECT_NAME="TuneTown"
 

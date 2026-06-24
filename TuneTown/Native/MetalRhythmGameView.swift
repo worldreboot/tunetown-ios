@@ -18,6 +18,7 @@ struct RhythmSessionSnapshot: Equatable {
     let state: RhythmSessionState
     let countdownText: String?
     let latestJudgement: JudgementType?
+    let latestDeltaSeconds: Double?
     let judgementID: Int
 }
 
@@ -27,6 +28,7 @@ private extension RhythmSessionSnapshot {
         countdownText != previous.countdownText ||
         combo != previous.combo ||
         latestJudgement != previous.latestJudgement ||
+        latestDeltaSeconds != previous.latestDeltaSeconds ||
         judgementID != previous.judgementID
     }
 }
@@ -55,6 +57,7 @@ struct RhythmRunSummary {
 
 private struct RhythmChart {
     let notes: [ChartNote]
+    let endTimes: [Double]
     let lanes: [[Int]]
     let durationSeconds: Double
 
@@ -100,9 +103,12 @@ private struct RhythmChart {
             laneIndexes[note.lane].append(index)
         }
 
+        let computedEndTimes = sorted.map { $0.timeSeconds + max(0, $0.durationSeconds) }
+
         self.notes = sorted
+        self.endTimes = computedEndTimes
         self.lanes = laneIndexes
-        self.durationSeconds = sorted.map { $0.timeSeconds + max(0, $0.durationSeconds) }.max() ?? 0
+        self.durationSeconds = computedEndTimes.max() ?? 0
     }
 }
 
@@ -146,6 +152,208 @@ private enum RhythmRules {
         case .good, .okay: return 0.5
         case .miss: return 0
         }
+    }
+}
+
+private enum RhythmHostClock {
+    private static let timebase: mach_timebase_info_data_t = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return info
+    }()
+
+    static func now() -> UInt64 {
+        mach_absolute_time()
+    }
+
+    static func seconds(from: UInt64, to: UInt64) -> Double {
+        guard to >= from else {
+            return -seconds(from: to, to: from)
+        }
+        let nanos = Double(to - from) * Double(timebase.numer) / Double(timebase.denom)
+        return nanos / 1_000_000_000
+    }
+
+    static func ticks(forSeconds seconds: Double) -> UInt64 {
+        let nanos = max(0, seconds) * 1_000_000_000
+        return UInt64(nanos * Double(timebase.denom) / Double(timebase.numer))
+    }
+}
+
+private struct RhythmLatencyCalibration {
+    private static let inputOffsetKey = "rhythm.inputOffsetSeconds"
+    private static let visualOffsetKey = "rhythm.visualOffsetSeconds"
+    private static let compensateSystemLatencyKey = "rhythm.compensateSystemOutputLatency"
+
+    var inputOffsetSeconds: Double
+    var visualOffsetSeconds: Double
+    var compensatesSystemOutputLatency: Bool
+
+    static var current: RhythmLatencyCalibration {
+        let defaults = UserDefaults.standard
+        let compensatesSystemLatency: Bool
+        if defaults.object(forKey: compensateSystemLatencyKey) == nil {
+            compensatesSystemLatency = true
+        } else {
+            compensatesSystemLatency = defaults.bool(forKey: compensateSystemLatencyKey)
+        }
+        return RhythmLatencyCalibration(
+            inputOffsetSeconds: defaults.double(forKey: inputOffsetKey),
+            visualOffsetSeconds: defaults.double(forKey: visualOffsetKey),
+            compensatesSystemOutputLatency: compensatesSystemLatency
+        )
+    }
+}
+
+private struct RhythmAudioClock {
+    private var scheduledStartHostTime: UInt64?
+    private var lastRenderHostTime: UInt64?
+    private var lastRawSongTime = 0.0
+    private var lastCorrectedSongTime = 0.0
+    private var pauseStartedHostTime: UInt64?
+    private var accumulatedPauseSeconds = 0.0
+    private var calibration = RhythmLatencyCalibration.current
+    private var systemOutputLatencySeconds = 0.0
+
+    mutating func refreshCalibration() {
+        calibration = RhythmLatencyCalibration.current
+        systemOutputLatencySeconds = calibration.compensatesSystemOutputLatency ? Self.currentSystemOutputLatencySeconds() : 0
+    }
+
+    mutating func start(at hostTime: UInt64) {
+        scheduledStartHostTime = hostTime
+        lastRenderHostTime = nil
+        lastRawSongTime = 0
+        lastCorrectedSongTime = 0
+        pauseStartedHostTime = nil
+        accumulatedPauseSeconds = 0
+        refreshCalibration()
+    }
+
+    mutating func pause(at hostTime: UInt64) {
+        guard pauseStartedHostTime == nil else { return }
+        pauseStartedHostTime = hostTime
+    }
+
+    mutating func resume(at hostTime: UInt64) {
+        guard let pauseStartedHostTime else { return }
+        accumulatedPauseSeconds += RhythmHostClock.seconds(from: pauseStartedHostTime, to: hostTime)
+        self.pauseStartedHostTime = nil
+    }
+
+    mutating func stop() {
+        scheduledStartHostTime = nil
+        lastRenderHostTime = nil
+        lastRawSongTime = 0
+        lastCorrectedSongTime = 0
+        pauseStartedHostTime = nil
+        accumulatedPauseSeconds = 0
+    }
+
+    mutating func resetForReplay() {
+        lastRenderHostTime = nil
+        lastRawSongTime = 0
+        lastCorrectedSongTime = 0
+        pauseStartedHostTime = nil
+        accumulatedPauseSeconds = 0
+        refreshCalibration()
+    }
+
+    mutating func songTime(playerTime: AVAudioTime, renderHostTime: UInt64?) -> Double {
+        let rawSongTime = Double(playerTime.sampleTime) / playerTime.sampleRate
+        guard rawSongTime.isFinite else {
+            return lastCorrectedSongTime
+        }
+        lastRawSongTime = max(0, rawSongTime)
+        if let renderHostTime {
+            lastRenderHostTime = renderHostTime
+        }
+        lastCorrectedSongTime = correctedGameplaySongTime(rawSongTime: lastRawSongTime)
+        return lastCorrectedSongTime
+    }
+
+    mutating func fallbackSongTime(hostTime: UInt64) -> Double {
+        guard let scheduledStartHostTime else {
+            return lastCorrectedSongTime
+        }
+        let activeElapsed = activeElapsedSeconds(from: scheduledStartHostTime, to: hostTime)
+        lastRawSongTime = max(lastRawSongTime, activeElapsed)
+        lastCorrectedSongTime = correctedGameplaySongTime(rawSongTime: activeElapsed)
+        return lastCorrectedSongTime
+    }
+
+    func songTime(forInputHostTime hostTime: UInt64, fallbackSongTime: Double) -> Double {
+        if let lastRenderHostTime {
+            let rawAtInput = lastRawSongTime - RhythmHostClock.seconds(from: hostTime, to: lastRenderHostTime)
+            return correctedInputSongTime(rawSongTime: rawAtInput)
+        }
+
+        guard let scheduledStartHostTime else {
+            return fallbackSongTime
+        }
+
+        let rawAtInput = activeElapsedSeconds(from: scheduledStartHostTime, to: hostTime)
+        return correctedInputSongTime(rawSongTime: rawAtInput)
+    }
+
+    func visualSongTime(forGameplaySongTime gameplaySongTime: Double) -> Double {
+        max(0, gameplaySongTime - calibration.inputOffsetSeconds + calibration.visualOffsetSeconds)
+    }
+
+    private func activeElapsedSeconds(from start: UInt64, to hostTime: UInt64) -> Double {
+        guard hostTime > start else { return 0 }
+        var elapsed = RhythmHostClock.seconds(from: start, to: hostTime) - accumulatedPauseSeconds
+        if let pauseStartedHostTime, hostTime > pauseStartedHostTime {
+            elapsed -= RhythmHostClock.seconds(from: pauseStartedHostTime, to: hostTime)
+        }
+        return max(0, elapsed)
+    }
+
+    private func correctedGameplaySongTime(rawSongTime: Double) -> Double {
+        guard rawSongTime.isFinite else { return lastCorrectedSongTime }
+        return max(0, rawSongTime - systemOutputLatencySeconds + calibration.inputOffsetSeconds)
+    }
+
+    private func correctedInputSongTime(rawSongTime: Double) -> Double {
+        guard rawSongTime.isFinite else { return lastCorrectedSongTime }
+        return max(0, rawSongTime - systemOutputLatencySeconds + calibration.inputOffsetSeconds)
+    }
+
+    private static func currentSystemOutputLatencySeconds() -> Double {
+        let session = AVAudioSession.sharedInstance()
+        return max(0, session.outputLatency + session.ioBufferDuration)
+    }
+}
+
+private struct RhythmInputRingBuffer {
+    private var storage: [RhythmInputEvent?]
+    private var readIndex = 0
+    private var writeIndex = 0
+    private(set) var count = 0
+
+    init(capacity: Int) {
+        storage = Array(repeating: nil, count: max(1, capacity))
+    }
+
+    mutating func push(_ event: RhythmInputEvent) -> Bool {
+        guard count < storage.count else { return false }
+        storage[writeIndex] = event
+        writeIndex = (writeIndex + 1) % storage.count
+        count += 1
+        return true
+    }
+
+    mutating func pop() -> RhythmInputEvent? {
+        guard count > 0 else { return nil }
+        let event = storage[readIndex]
+        storage[readIndex] = nil
+        readIndex = (readIndex + 1) % storage.count
+        count -= 1
+        return event
+    }
+
+    mutating func removeAll() {
+        while pop() != nil {}
     }
 }
 
@@ -266,6 +474,7 @@ final class MetalRhythmSession: ObservableObject {
         state: .idle,
         countdownText: nil,
         latestJudgement: nil,
+        latestDeltaSeconds: nil,
         judgementID: 0
     )
 
@@ -276,12 +485,14 @@ final class MetalRhythmSession: ObservableObject {
     private var activeTouches: [Int: (lane: Int, noteIndex: Int?)] = [:]
     private var lanePresses = Array(repeating: 0.0, count: 4)
     private var effects: [RhythmEffect] = []
-    private var inputEvents: [RhythmInputEvent] = []
+    private var inputEvents = RhythmInputRingBuffer(capacity: 96)
     private var replayEvents: [JudgementEvent] = []
     private var completedRun: RhythmRunSummary?
     private var countdownText: String?
     private var latestJudgement: JudgementType?
+    private var latestDeltaSeconds: Double?
     private var judgementID = 0
+    private var shouldPrewarmHitEffects = false
 
     private var state: RhythmSessionState = .idle
     private var score = 0
@@ -301,11 +512,12 @@ final class MetalRhythmSession: ObservableObject {
     private let playerNode = AVAudioPlayerNode()
     private var audioFile: AVAudioFile?
     private var preparedAudioURL: URL?
-    private var scheduledStartHostTime: UInt64?
     private var countdownPreviewStartHostTime: UInt64?
     private var audioDurationSeconds: Double?
     private var audioPrepared = false
     private var lastAudioTime = 0.0
+    private var audioClock = RhythmAudioClock()
+    private var audioRouteChangeObserver: NSObjectProtocol?
 #if DEBUG
     private let signposter = OSSignposter(subsystem: "TuneTown", category: "RhythmSession")
     private var perfStats = RhythmSessionPerfStats()
@@ -314,6 +526,19 @@ final class MetalRhythmSession: ObservableObject {
     init() {
         audioEngine.attach(playerNode)
         audioEngine.connect(playerNode, to: audioEngine.mainMixerNode, format: nil)
+        audioRouteChangeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.audioClock.refreshCalibration()
+        }
+    }
+
+    deinit {
+        if let audioRouteChangeObserver {
+            NotificationCenter.default.removeObserver(audioRouteChangeObserver)
+        }
     }
 
     func loadChart(notes: [ChartNote]) async throws {
@@ -334,12 +559,17 @@ final class MetalRhythmSession: ObservableObject {
         laneCursors = Array(repeating: 0, count: 4)
         visibleCursors = Array(repeating: 0, count: 4)
         activeTouches.removeAll(keepingCapacity: true)
+        activeTouches.reserveCapacity(8)
         effects.removeAll(keepingCapacity: true)
-        inputEvents.removeAll(keepingCapacity: true)
+        effects.reserveCapacity(32)
+        inputEvents.removeAll()
         replayEvents.removeAll(keepingCapacity: true)
+        replayEvents.reserveCapacity(chart.notes.count)
         completedRun = nil
         countdownText = nil
         latestJudgement = nil
+        latestDeltaSeconds = nil
+        shouldPrewarmHitEffects = false
         countdownPreviewStartHostTime = nil
         resetScore()
         state = .prepared
@@ -403,10 +633,12 @@ final class MetalRhythmSession: ObservableObject {
         state = .running
         countdownText = nil
         latestJudgement = nil
+        latestDeltaSeconds = nil
+        shouldPrewarmHitEffects = false
         countdownPreviewStartHostTime = nil
-        let startHostTime = mach_absolute_time() + hostTicks(forSeconds: 0.05)
+        let startHostTime = RhythmHostClock.now() + RhythmHostClock.ticks(forSeconds: 0.05)
         runStartHostTime = startHostTime
-        scheduledStartHostTime = startHostTime
+        audioClock.start(at: startHostTime)
         lastAudioTime = 0
 
         playerNode.stop()
@@ -418,6 +650,7 @@ final class MetalRhythmSession: ObservableObject {
 
     func pause() {
         guard case .running = state else { return }
+        audioClock.pause(at: RhythmHostClock.now())
         playerNode.pause()
         state = .paused
         updateHUDSnapshot()
@@ -425,6 +658,7 @@ final class MetalRhythmSession: ObservableObject {
 
     func resume() {
         guard case .paused = state else { return }
+        audioClock.resume(at: RhythmHostClock.now())
         playerNode.play()
         state = .running
         updateHUDSnapshot()
@@ -433,15 +667,19 @@ final class MetalRhythmSession: ObservableObject {
     func stop() {
         playerNode.stop()
         countdownText = nil
-        inputEvents.removeAll(keepingCapacity: true)
+        inputEvents.removeAll()
         state = .idle
         latestJudgement = nil
+        latestDeltaSeconds = nil
+        shouldPrewarmHitEffects = false
         countdownPreviewStartHostTime = nil
+        audioClock.stop()
         updateHUDSnapshot()
     }
 
     func restart() {
         playerNode.stop()
+        audioClock.resetForReplay()
         resetForRun()
         state = audioPrepared ? .prepared : .idle
         updateHUDSnapshot()
@@ -449,7 +687,8 @@ final class MetalRhythmSession: ObservableObject {
 
     func setCountdownText(_ text: String?) {
         if text != nil && countdownText == nil {
-            countdownPreviewStartHostTime = mach_absolute_time()
+            countdownPreviewStartHostTime = RhythmHostClock.now()
+            shouldPrewarmHitEffects = true
         } else if text == nil {
             countdownPreviewStartHostTime = nil
         }
@@ -478,10 +717,13 @@ final class MetalRhythmSession: ObservableObject {
         themeTint = tint
     }
 
+    func refreshCalibration() {
+        audioClock.refreshCalibration()
+    }
+
     fileprivate func queueInput(_ event: RhythmInputEvent) {
         guard case .running = state else { return }
-        guard inputEvents.count < 64 else { return }
-        inputEvents.append(event)
+        _ = inputEvents.push(event)
     }
 
     private func handleTouchDown(pointerId: Int, x: Float, y: Float, audioTime: Double) {
@@ -497,8 +739,8 @@ final class MetalRhythmSession: ObservableObject {
         let judgement = RhythmRules.judgement(delta: delta)
         if judgement == .miss {
             noteStates[noteIndex].missed = true
-            let judgementTime = judgementTime(for: note)
-            enqueue(.miss, lane: lane, noteTime: judgementTime, inputTime: audioTime, delta: audioTime - judgementTime, coverage: 0)
+            let judgementTime = note.type == .hold ? chart.endTimes[noteIndex] : note.timeSeconds
+            enqueue(.miss, lane: lane, noteTime: judgementTime, inputTime: audioTime, delta: audioTime - judgementTime, coverage: 0, isHoldNote: note.type == .hold)
             advanceLaneCursor(lane)
             return
         }
@@ -548,6 +790,7 @@ final class MetalRhythmSession: ObservableObject {
             state: state,
             countdownText: countdownText,
             latestJudgement: latestJudgement,
+            latestDeltaSeconds: latestDeltaSeconds,
             judgementID: judgementID
         )
     }
@@ -570,23 +813,24 @@ final class MetalRhythmSession: ObservableObject {
         effects.removeAll { audioTime - $0.startTime > $0.duration }
         if effects.isEmpty, latestJudgement != nil {
             latestJudgement = nil
+            latestDeltaSeconds = nil
         }
 
         writeRenderModel(into: model, audioTime: renderTime)
         updateHUDSnapshot()
 #if DEBUG
-        perfStats.recordFrame(audioTime: audioTime, hostTime: mach_absolute_time(), pendingInputCount: inputEvents.count)
+        perfStats.recordFrame(audioTime: audioTime, hostTime: RhythmHostClock.now(), pendingInputCount: inputEvents.count)
 #endif
     }
 
     private func drainInputEvents(audioTime: Double) {
-        guard !inputEvents.isEmpty else { return }
-        let frameHostTime = mach_absolute_time()
-        for event in inputEvents {
+        guard inputEvents.count > 0 else { return }
+        let frameHostTime = RhythmHostClock.now()
+        while let event = inputEvents.pop() {
             let eventAudioTime = songTime(forInputHostTime: event.hostTime, fallbackAudioTime: audioTime)
 #if DEBUG
             perfStats.recordInputLatency(
-                processLatency: hostTimeDeltaSeconds(from: event.hostTime, to: frameHostTime),
+                processLatency: RhythmHostClock.seconds(from: event.hostTime, to: frameHostTime),
                 audioLatency: audioTime - eventAudioTime
             )
 #endif
@@ -599,7 +843,6 @@ final class MetalRhythmSession: ObservableObject {
                 handleTouchUp(pointerId: event.pointerId, x: event.x, y: event.y, audioTime: eventAudioTime)
             }
         }
-        inputEvents.removeAll(keepingCapacity: true)
     }
 
     private func writeRenderModel(into model: RhythmRenderModel, audioTime: Double) {
@@ -613,6 +856,8 @@ final class MetalRhythmSession: ObservableObject {
         )
 
         model.themeTint = themeTint
+        model.shouldPrewarmHitEffects = shouldPrewarmHitEffects
+        shouldPrewarmHitEffects = false
         if let chart {
             model.songDuration = max(chart.durationSeconds, audioDurationSeconds ?? chart.durationSeconds)
         } else {
@@ -631,7 +876,7 @@ final class MetalRhythmSession: ObservableObject {
                 while visibleCursors[lane] < laneIndexes.count {
                     let index = laneIndexes[visibleCursors[lane]]
                     let note = chart.notes[index]
-                    let endTime = note.timeSeconds + max(0, note.durationSeconds)
+                    let endTime = chart.endTimes[index]
                     if endTime >= minTime { break }
                     visibleCursors[lane] += 1
                 }
@@ -642,7 +887,7 @@ final class MetalRhythmSession: ObservableObject {
                     let note = chart.notes[index]
                     if note.timeSeconds > maxTime { break }
 
-                    let endTime = note.timeSeconds + max(0, note.durationSeconds)
+                    let endTime = chart.endTimes[index]
                     let noteState = noteStates[index]
                     let activeHitHold = note.type == .hold && noteState.holdStarted && !noteState.hit && !noteState.missed && audioTime <= endTime
                     if !noteState.missed && (!noteState.hit || activeHitHold) {
@@ -652,6 +897,7 @@ final class MetalRhythmSession: ObservableObject {
                                 timeSeconds: note.timeSeconds,
                                 durationSeconds: max(0, note.durationSeconds),
                                 type: note.type,
+                                swipeDirection: note.swipeDirection,
                                 activeHitHold: activeHitHold
                             )
                         )
@@ -680,7 +926,7 @@ final class MetalRhythmSession: ObservableObject {
 
                 if note.type == .hold {
                     if noteStates[noteIndex].holdStarted {
-                        let releaseTarget = note.timeSeconds + max(0, note.durationSeconds)
+                        let releaseTarget = chart.endTimes[noteIndex]
                         if let pointerId = noteStates[noteIndex].holdingPointerId,
                            activeTouches[pointerId] != nil,
                            audioTime >= releaseTarget {
@@ -691,14 +937,14 @@ final class MetalRhythmSession: ObservableObject {
                             noteStates[noteIndex].holdStarted = false
                             noteStates[noteIndex].holdingPointerId = nil
                             noteStates[noteIndex].missed = true
-                            enqueue(.miss, lane: lane, noteTime: releaseTarget, inputTime: audioTime, delta: audioTime - releaseTarget, coverage: 0)
+                            enqueue(.miss, lane: lane, noteTime: releaseTarget, inputTime: audioTime, delta: audioTime - releaseTarget, coverage: 0, isHoldNote: true)
                             laneCursors[lane] += 1
                             continue
                         }
                     } else if audioTime > note.timeSeconds + RhythmRules.missWindow {
                         noteStates[noteIndex].missed = true
-                        let noteTime = judgementTime(for: note)
-                        enqueue(.miss, lane: lane, noteTime: noteTime, inputTime: audioTime, delta: audioTime - noteTime, coverage: 0)
+                        let noteTime = chart.endTimes[noteIndex]
+                        enqueue(.miss, lane: lane, noteTime: noteTime, inputTime: audioTime, delta: audioTime - noteTime, coverage: 0, isHoldNote: true)
                         laneCursors[lane] += 1
                         continue
                     }
@@ -727,7 +973,7 @@ final class MetalRhythmSession: ObservableObject {
         playerNode.stop()
         let durationMs: Int?
         if let runStartHostTime {
-            durationMs = Int(hostTimeDeltaSeconds(from: runStartHostTime, to: mach_absolute_time()) * 1000)
+            durationMs = Int(RhythmHostClock.seconds(from: runStartHostTime, to: RhythmHostClock.now()) * 1000)
         } else {
             durationMs = nil
         }
@@ -769,19 +1015,12 @@ final class MetalRhythmSession: ObservableObject {
         return best?.index
     }
 
-    private func judgementTime(for note: ChartNote) -> Double {
-        if note.type == .hold {
-            return note.timeSeconds + max(0, note.durationSeconds)
-        }
-        return note.timeSeconds
-    }
-
     private func completeHold(noteIndex: Int, audioTime: Double) {
         guard let chart, chart.notes.indices.contains(noteIndex) else { return }
         guard noteStates[noteIndex].holdStarted, !noteStates[noteIndex].hit, !noteStates[noteIndex].missed else { return }
 
         let note = chart.notes[noteIndex]
-        let releaseTarget = note.timeSeconds + max(0, note.durationSeconds)
+        let releaseTarget = chart.endTimes[noteIndex]
         let delta = audioTime - releaseTarget
         let judgement = RhythmRules.judgement(delta: delta)
         let startAccuracy = noteStates[noteIndex].holdStartAccuracy
@@ -792,11 +1031,11 @@ final class MetalRhythmSession: ObservableObject {
 
         if judgement == .miss {
             noteStates[noteIndex].missed = true
-            enqueue(.miss, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: delta, coverage: 0)
+            enqueue(.miss, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: delta, coverage: 0, isHoldNote: true)
         } else {
             noteStates[noteIndex].hit = true
             let finalAccuracy = min(startAccuracy, RhythmRules.accuracy(judgement))
-            enqueue(judgement, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: delta, coverage: finalAccuracy)
+            enqueue(judgement, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: delta, coverage: finalAccuracy, isHoldNote: true)
         }
 
         if let pointerId, var touch = activeTouches[pointerId], touch.noteIndex == noteIndex {
@@ -818,7 +1057,7 @@ final class MetalRhythmSession: ObservableObject {
         }
     }
 
-    private func enqueue(_ judgement: JudgementType, lane: Int, noteTime: Double, inputTime: Double, delta: Double, coverage: Float) {
+    private func enqueue(_ judgement: JudgementType, lane: Int, noteTime: Double, inputTime: Double, delta: Double, coverage: Float, isHoldNote: Bool = false) {
         let comboBeforeHit = combo
         switch judgement {
         case .perfect:
@@ -849,8 +1088,9 @@ final class MetalRhythmSession: ObservableObject {
             detectedDirection: .none
         )
         replayEvents.append(event)
-        effects.append(RhythmEffect(type: judgement, lane: lane, startTime: inputTime, duration: 0.65))
+        effects.append(RhythmEffect(type: judgement, lane: lane, startTime: inputTime, duration: 0.65, isHoldNote: isHoldNote))
         latestJudgement = judgement
+        latestDeltaSeconds = delta
         judgementID += 1
         updateHUDSnapshot()
     }
@@ -877,13 +1117,18 @@ final class MetalRhythmSession: ObservableObject {
         laneCursors = Array(repeating: 0, count: 4)
         visibleCursors = Array(repeating: 0, count: 4)
         activeTouches.removeAll(keepingCapacity: true)
+        activeTouches.reserveCapacity(8)
         lanePresses = Array(repeating: 0, count: 4)
         effects.removeAll(keepingCapacity: true)
-        inputEvents.removeAll(keepingCapacity: true)
+        effects.reserveCapacity(32)
+        inputEvents.removeAll()
         replayEvents.removeAll(keepingCapacity: true)
+        replayEvents.reserveCapacity(chart.notes.count)
         completedRun = nil
         countdownText = nil
         latestJudgement = nil
+        latestDeltaSeconds = nil
+        shouldPrewarmHitEffects = false
         countdownPreviewStartHostTime = nil
         resetScore()
         updateHUDSnapshot()
@@ -893,13 +1138,13 @@ final class MetalRhythmSession: ObservableObject {
         let snapshot = self.snapshot()
         guard snapshot != hudSnapshot else { return }
         if !force, case .running = state, !snapshot.requiresImmediateHUDPublish(comparedTo: hudSnapshot) {
-            let now = mach_absolute_time()
+            let now = RhythmHostClock.now()
             if lastHUDSnapshotPublishHostTime != 0,
-               hostTimeDeltaSeconds(from: lastHUDSnapshotPublishHostTime, to: now) < RhythmRules.hudPublishInterval {
+               RhythmHostClock.seconds(from: lastHUDSnapshotPublishHostTime, to: now) < RhythmRules.hudPublishInterval {
                 return
             }
         }
-        lastHUDSnapshotPublishHostTime = mach_absolute_time()
+        lastHUDSnapshotPublishHostTime = RhythmHostClock.now()
 #if DEBUG
         perfStats.recordHUDPublish()
 #endif
@@ -920,12 +1165,13 @@ final class MetalRhythmSession: ObservableObject {
     private func currentSongTime() -> Double {
         guard let nodeTime = playerNode.lastRenderTime,
               let playerTime = playerNode.playerTime(forNodeTime: nodeTime) else {
-            if case .running = state, let runStartHostTime {
-                return max(0, hostTimeDeltaSeconds(from: runStartHostTime, to: mach_absolute_time()))
+            if case .running = state {
+                lastAudioTime = audioClock.fallbackSongTime(hostTime: RhythmHostClock.now())
+                return lastAudioTime
             }
             return lastAudioTime
         }
-        let audioTime = Double(playerTime.sampleTime) / playerTime.sampleRate
+        let audioTime = audioClock.songTime(playerTime: playerTime, renderHostTime: nodeTime.hostTime)
         if audioTime.isFinite {
             lastAudioTime = max(0, audioTime)
         }
@@ -933,21 +1179,14 @@ final class MetalRhythmSession: ObservableObject {
     }
 
     private func songTime(forInputHostTime hostTime: UInt64, fallbackAudioTime: Double) -> Double {
-        guard let scheduledStartHostTime else {
-            return fallbackAudioTime
-        }
-        if hostTime <= scheduledStartHostTime {
-            return 0
-        }
-        let songTime = hostTimeDeltaSeconds(from: scheduledStartHostTime, to: hostTime)
-        return songTime.isFinite ? max(0, songTime) : fallbackAudioTime
+        audioClock.songTime(forInputHostTime: hostTime, fallbackSongTime: fallbackAudioTime)
     }
 
     private func visualSongTime(audioTime: Double) -> Double {
         guard countdownText != nil, let countdownPreviewStartHostTime else {
-            return audioTime
+            return audioClock.visualSongTime(forGameplaySongTime: audioTime)
         }
-        let elapsed = hostTimeDeltaSeconds(from: countdownPreviewStartHostTime, to: mach_absolute_time())
+        let elapsed = RhythmHostClock.seconds(from: countdownPreviewStartHostTime, to: RhythmHostClock.now())
         return min(0, elapsed - RhythmRules.countdownPreviewSeconds)
     }
 
@@ -984,19 +1223,6 @@ final class MetalRhythmSession: ObservableObject {
         return destination
     }
 
-    private func hostTimeDeltaSeconds(from: UInt64, to: UInt64) -> Double {
-        var timebase = mach_timebase_info_data_t()
-        mach_timebase_info(&timebase)
-        let nanos = Double(to - from) * Double(timebase.numer) / Double(timebase.denom)
-        return nanos / 1_000_000_000
-    }
-
-    private func hostTicks(forSeconds seconds: Double) -> UInt64 {
-        var timebase = mach_timebase_info_data_t()
-        mach_timebase_info(&timebase)
-        let nanos = seconds * 1_000_000_000
-        return UInt64(nanos * Double(timebase.denom) / Double(timebase.numer))
-    }
 }
 
 private struct RhythmEffect {
@@ -1004,6 +1230,7 @@ private struct RhythmEffect {
     let lane: Int
     let startTime: Double
     let duration: Double
+    let isHoldNote: Bool
 }
 
 private struct RhythmRenderNote {
@@ -1011,6 +1238,7 @@ private struct RhythmRenderNote {
     let timeSeconds: Double
     let durationSeconds: Double
     let type: NoteType
+    let swipeDirection: SwipeDirection
     let activeHitHold: Bool
 }
 
@@ -1026,6 +1254,7 @@ private final class RhythmRenderModel {
     var effects: [RhythmEffect] = []
     var themeTint = SIMD3<Float>(0.45, 0.55, 1)
     var songDuration = 0.0
+    var shouldPrewarmHitEffects = false
 
     init() {
         notes.reserveCapacity(128)
@@ -1041,6 +1270,7 @@ private final class RhythmRenderModel {
         self.countdownText = countdownText
         notes.removeAll(keepingCapacity: true)
         effects.removeAll(keepingCapacity: true)
+        shouldPrewarmHitEffects = false
     }
 }
 
@@ -1056,7 +1286,10 @@ struct MetalRhythmGameView: UIViewRepresentable {
         let view = RhythmMTKView()
         view.device = MTLCreateSystemDefaultDevice()
         view.colorPixelFormat = .bgra8Unorm
-        view.clearColor = MTLClearColor(red: 0.02, green: 0.02, blue: 0.04, alpha: 1)
+        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        view.layer.isOpaque = false
         view.preferredFramesPerSecond = min(120, max(1, UIScreen.main.maximumFramesPerSecond))
         view.isPaused = false
         view.enableSetNeedsDisplay = false
@@ -1070,11 +1303,31 @@ struct MetalRhythmGameView: UIViewRepresentable {
 
     func updateUIView(_ uiView: MTKView, context: Context) {
         context.coordinator.onRunCompleted = onRunCompleted
+        context.coordinator.recoverRendererIfNeeded(view: uiView)
     }
 
     final class Coordinator: NSObject, MTKViewDelegate {
+        private enum RendererBuildState {
+            case idle
+            case building(UInt64)
+            case ready
+
+            var traceName: String {
+                switch self {
+                case .idle:
+                    return "idle"
+                case .building(let buildID):
+                    return "building:\(buildID)"
+                case .ready:
+                    return "ready"
+                }
+            }
+        }
+
         private let session: MetalRhythmSession
         private var renderer: RhythmMetalRenderer?
+        private var rendererBuildState = RendererBuildState.idle
+        private var rendererBuildID: UInt64 = 0
         private let renderModel = RhythmRenderModel()
         var onRunCompleted: (RhythmRunSummary) -> Void
 
@@ -1086,16 +1339,69 @@ struct MetalRhythmGameView: UIViewRepresentable {
         func configure(view: MTKView) {
             guard let device = view.device else { return }
             let pixelFormat = view.colorPixelFormat
+            let maximumFPS = UIScreen.main.maximumFramesPerSecond
+#if DEBUG
+            RhythmLifecycleTelemetry.shared.configureCalled(buildID: rendererBuildID, state: rendererBuildState.traceName)
+#endif
+            switch rendererBuildState {
+            case .ready:
+#if DEBUG
+                RhythmLifecycleTelemetry.shared.configureSkipped(buildID: rendererBuildID, reason: "ready")
+#endif
+                return
+            case .building(let buildID):
+#if DEBUG
+                RhythmLifecycleTelemetry.shared.configureSkipped(buildID: buildID, reason: "building")
+#endif
+                return
+            case .idle:
+                break
+            }
+
+            rendererBuildID += 1
+            let buildID = rendererBuildID
+            rendererBuildState = .building(buildID)
+#if DEBUG
+            RhythmLifecycleTelemetry.shared.buildStarted(buildID: buildID, pixelFormat: pixelFormat, maximumFPS: maximumFPS)
+#endif
             // Shader compilation + pipeline creation can take 100ms+ on older
             // devices; build the renderer off the main thread so presenting
             // the game doesn't hang the UI. draw(in:) no-ops until it's ready
             // (the view just shows its clear color, behind the loading state).
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let buildStart = CACurrentMediaTime()
                 let renderer = RhythmMetalRenderer(device: device, colorPixelFormat: pixelFormat)
+                let durationMs = (CACurrentMediaTime() - buildStart) * 1000
+#if DEBUG
+                RhythmLifecycleTelemetry.shared.buildFinished(buildID: buildID, durationMs: durationMs, success: renderer != nil)
+#endif
                 DispatchQueue.main.async {
-                    self?.renderer = renderer
+                    guard let self else { return }
+                    guard case .building(let currentBuildID) = self.rendererBuildState,
+                          currentBuildID == buildID else {
+#if DEBUG
+                        RhythmLifecycleTelemetry.shared.buildDiscarded(buildID: buildID, currentBuildID: self.rendererBuildID)
+#endif
+                        return
+                    }
+
+                    if let renderer {
+                        self.renderer = renderer
+                        self.rendererBuildState = .ready
+                    } else {
+                        self.renderer = nil
+                        self.rendererBuildState = .idle
+                    }
+#if DEBUG
+                    RhythmLifecycleTelemetry.shared.buildApplied(buildID: buildID, durationMs: durationMs, success: renderer != nil)
+#endif
                 }
             }
+        }
+
+        func recoverRendererIfNeeded(view: MTKView) {
+            guard case .idle = rendererBuildState else { return }
+            configure(view: view)
         }
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -1117,6 +1423,7 @@ private final class RhythmMTKView: MTKView {
     weak var session: MetalRhythmSession?
     private var touchPointerIds: [UITouch: Int] = [:]
     private var nextPointerId = 0
+    private let landscapeHighwayOverscan: CGFloat = 1.02
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         handle(touches, phase: 0)
@@ -1147,9 +1454,9 @@ private final class RhythmMTKView: MTKView {
             }
 
             let point = touch.location(in: self)
-            let normalizedX = Float(point.x / max(1, bounds.width))
+            let normalizedX = highwayNormalizedX(for: point.x)
             let normalizedY = Float(point.y / max(1, bounds.height))
-            let hostTime = mach_absolute_time()
+            let hostTime = RhythmHostClock.now()
 
             if phase == 0 {
                 session.queueInput(RhythmInputEvent(phase: .down, pointerId: pointerId, x: normalizedX, y: normalizedY, hostTime: hostTime))
@@ -1161,11 +1468,24 @@ private final class RhythmMTKView: MTKView {
             }
         }
     }
+
+    private func highwayNormalizedX(for screenX: CGFloat) -> Float {
+        let width = max(1, bounds.width)
+        let height = max(1, bounds.height)
+        guard width > height else {
+            return Float(screenX / width)
+        }
+
+        let activeWidth = min(width, height * landscapeHighwayOverscan)
+        let activeLeft = (width - activeWidth) * 0.5
+        return Float((screenX - activeLeft) / activeWidth)
+    }
 }
 
 private struct RhythmVertex {
     var position: SIMD2<Float>
     var color: SIMD4<Float>
+    var emissive: Float = 0
 }
 
 private struct RhythmFrameProfile {
@@ -1173,6 +1493,9 @@ private struct RhythmFrameProfile {
     var buildMs: Double = 0
     var drawableWaitMs: Double = 0
     var encodeMs: Double = 0
+    var sceneEncodeMs: Double = 0
+    var bloomEncodeMs: Double = 0
+    var compositeEncodeMs: Double = 0
     var frameMs: Double = 0
     var visibleNotes: Int = 0
     var vertices: Int = 0
@@ -1227,6 +1550,12 @@ private final class RhythmFrameProfiler {
         current.encodeMs = (CACurrentMediaTime() - encodeStart) * 1000
     }
 
+    func setEncodeBreakdown(sceneMs: Double, bloomMs: Double, compositeMs: Double) {
+        current.sceneEncodeMs = sceneMs
+        current.bloomEncodeMs = bloomMs
+        current.compositeEncodeMs = compositeMs
+    }
+
     func endFrame() -> RhythmFrameProfile {
         current.frameMs = (CACurrentMediaTime() - frameStart) * 1000
         frames[frameIndex] = current
@@ -1244,6 +1573,192 @@ private final class RhythmFrameProfiler {
     }
 }
 
+#if DEBUG
+private struct RhythmTraceTelemetry {
+    let frameID: UInt64
+    let profile: RhythmFrameProfile
+    let commitTime: CFTimeInterval
+    let bloomEnabled: Bool
+}
+
+private final class RhythmLifecycleTelemetry {
+    static let shared = RhythmLifecycleTelemetry()
+
+    private let logger = Logger(subsystem: "TuneTown", category: "RhythmLifecycle")
+    private let signposter = OSSignposter(subsystem: "TuneTown", category: "PointsOfInterest")
+
+    private init() {}
+
+    func configureCalled(buildID: UInt64, state: String) {
+        signposter.emitEvent("RhythmRendererConfigure", "build=\(buildID) state=\(state)")
+        logger.notice("RhythmRendererConfigure build=\(buildID, privacy: .public) state=\(state, privacy: .public)")
+    }
+
+    func configureSkipped(buildID: UInt64, reason: String) {
+        signposter.emitEvent("RhythmRendererConfigureSkipped", "build=\(buildID) reason=\(reason)")
+        logger.notice("RhythmRendererConfigureSkipped build=\(buildID, privacy: .public) reason=\(reason, privacy: .public)")
+    }
+
+    func buildStarted(buildID: UInt64, pixelFormat: MTLPixelFormat, maximumFPS: Int) {
+        signposter.emitEvent("RhythmRendererBuildStarted", "build=\(buildID) pixel_format=\(pixelFormat.rawValue) maximum_fps=\(maximumFPS)")
+        logger.notice("RhythmRendererBuildStarted build=\(buildID, privacy: .public) pixel_format=\(pixelFormat.rawValue, privacy: .public) maximum_fps=\(maximumFPS, privacy: .public)")
+    }
+
+    func buildFinished(buildID: UInt64, durationMs: Double, success: Bool) {
+        signposter.emitEvent("RhythmRendererBuildFinished", "build=\(buildID) duration_ms=\(durationMs) success=\(success ? 1 : 0)")
+        logger.notice("RhythmRendererBuildFinished build=\(buildID, privacy: .public) duration_ms=\(durationMs, privacy: .public) success=\(success ? 1 : 0, privacy: .public)")
+    }
+
+    func buildApplied(buildID: UInt64, durationMs: Double, success: Bool) {
+        signposter.emitEvent("RhythmRendererBuildApplied", "build=\(buildID) duration_ms=\(durationMs) success=\(success ? 1 : 0)")
+        logger.notice("RhythmRendererBuildApplied build=\(buildID, privacy: .public) duration_ms=\(durationMs, privacy: .public) success=\(success ? 1 : 0, privacy: .public)")
+    }
+
+    func buildDiscarded(buildID: UInt64, currentBuildID: UInt64) {
+        signposter.emitEvent("RhythmRendererBuildDiscarded", "build=\(buildID) current_build=\(currentBuildID)")
+        logger.notice("RhythmRendererBuildDiscarded build=\(buildID, privacy: .public) current_build=\(currentBuildID, privacy: .public)")
+    }
+
+    func rendererInit(durationMs: Double, shaderMs: Double, pipelineMs: Double, bufferMs: Double, success: Bool) {
+        signposter.emitEvent("RhythmRendererInit", "duration_ms=\(durationMs) shader_ms=\(shaderMs) pipeline_ms=\(pipelineMs) buffer_ms=\(bufferMs) success=\(success ? 1 : 0)")
+        logger.notice("RhythmRendererInit duration_ms=\(durationMs, privacy: .public) shader_ms=\(shaderMs, privacy: .public) pipeline_ms=\(pipelineMs, privacy: .public) buffer_ms=\(bufferMs, privacy: .public) success=\(success ? 1 : 0, privacy: .public)")
+    }
+
+    func targetResize(width: Int, height: Int, bloomWidth: Int, bloomHeight: Int, pixelFormat: MTLPixelFormat, success: Bool) {
+        signposter.emitEvent("RhythmRenderTargetResize", "width=\(width) height=\(height) bloom_width=\(bloomWidth) bloom_height=\(bloomHeight) pixel_format=\(pixelFormat.rawValue) success=\(success ? 1 : 0)")
+        logger.notice("RhythmRenderTargetResize width=\(width, privacy: .public) height=\(height, privacy: .public) bloom_width=\(bloomWidth, privacy: .public) bloom_height=\(bloomHeight, privacy: .public) pixel_format=\(pixelFormat.rawValue, privacy: .public) success=\(success ? 1 : 0, privacy: .public)")
+    }
+}
+
+private final class RhythmTraceLogger {
+    private let logger = Logger(subsystem: "TuneTown", category: "RhythmTrace")
+    private let signposter = OSSignposter(subsystem: "TuneTown", category: "PointsOfInterest")
+    private var lastSummaryTime = CACurrentMediaTime()
+    private var frameCount = 0
+    private var completedCount = 0
+    private var slowFrameCount = 0
+    private var totalCPUFrameMs = 0.0
+    private var totalAdvanceMs = 0.0
+    private var totalBuildMs = 0.0
+    private var totalEncodeMs = 0.0
+    private var totalSceneEncodeMs = 0.0
+    private var totalBloomEncodeMs = 0.0
+    private var totalCompositeEncodeMs = 0.0
+    private var totalDrawableWaitMs = 0.0
+    private var totalCommandBufferMs = 0.0
+    private var totalGPUMs = 0.0
+    private var maxCPUFrameMs = 0.0
+    private var maxCommandBufferMs = 0.0
+    private var maxGPUMs = 0.0
+    private var maxVisibleNotes = 0
+    private var maxVertices = 0
+
+    func recordCompletion(_ telemetry: RhythmTraceTelemetry, commandBuffer: MTLCommandBuffer) {
+        let completionTime = CACurrentMediaTime()
+        let commandBufferMs = max(0, (completionTime - telemetry.commitTime) * 1000)
+        let gpuMs: Double
+        if commandBuffer.gpuEndTime >= commandBuffer.gpuStartTime, commandBuffer.gpuEndTime > 0 {
+            gpuMs = (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000
+        } else {
+            gpuMs = 0
+        }
+        let status = Self.statusName(commandBuffer.status)
+        let errorCode = (commandBuffer.error as NSError?)?.code ?? 0
+        let profile = telemetry.profile
+
+        signposter.emitEvent(
+            "RhythmTraceFrame",
+            "frame=\(telemetry.frameID) cpu_ms=\(profile.frameMs) advance_ms=\(profile.advanceMs) build_ms=\(profile.buildMs) encode_ms=\(profile.encodeMs) scene_encode_ms=\(profile.sceneEncodeMs) bloom_encode_ms=\(profile.bloomEncodeMs) composite_encode_ms=\(profile.compositeEncodeMs) drawable_wait_ms=\(profile.drawableWaitMs) command_buffer_ms=\(commandBufferMs) gpu_ms=\(gpuMs) notes=\(profile.visibleNotes) vertices=\(profile.vertices) bloom=\(telemetry.bloomEnabled ? 1 : 0) status=\(status) error=\(errorCode)"
+        )
+        logger.info("RhythmTraceFrame frame=\(telemetry.frameID, privacy: .public) cpu_ms=\(profile.frameMs, privacy: .public) advance_ms=\(profile.advanceMs, privacy: .public) build_ms=\(profile.buildMs, privacy: .public) encode_ms=\(profile.encodeMs, privacy: .public) scene_encode_ms=\(profile.sceneEncodeMs, privacy: .public) bloom_encode_ms=\(profile.bloomEncodeMs, privacy: .public) composite_encode_ms=\(profile.compositeEncodeMs, privacy: .public) drawable_wait_ms=\(profile.drawableWaitMs, privacy: .public) command_buffer_ms=\(commandBufferMs, privacy: .public) gpu_ms=\(gpuMs, privacy: .public) notes=\(profile.visibleNotes, privacy: .public) vertices=\(profile.vertices, privacy: .public) bloom=\(telemetry.bloomEnabled ? 1 : 0, privacy: .public) status=\(status, privacy: .public) error=\(errorCode, privacy: .public)")
+
+        frameCount += 1
+        completedCount += commandBuffer.status == .completed ? 1 : 0
+        totalCPUFrameMs += profile.frameMs
+        totalAdvanceMs += profile.advanceMs
+        totalBuildMs += profile.buildMs
+        totalEncodeMs += profile.encodeMs
+        totalSceneEncodeMs += profile.sceneEncodeMs
+        totalBloomEncodeMs += profile.bloomEncodeMs
+        totalCompositeEncodeMs += profile.compositeEncodeMs
+        totalDrawableWaitMs += profile.drawableWaitMs
+        totalCommandBufferMs += commandBufferMs
+        totalGPUMs += gpuMs
+        maxCPUFrameMs = max(maxCPUFrameMs, profile.frameMs)
+        maxCommandBufferMs = max(maxCommandBufferMs, commandBufferMs)
+        maxGPUMs = max(maxGPUMs, gpuMs)
+        maxVisibleNotes = max(maxVisibleNotes, profile.visibleNotes)
+        maxVertices = max(maxVertices, profile.vertices)
+
+        if profile.frameMs > 16.67 {
+            slowFrameCount += 1
+        }
+
+        let now = CACurrentMediaTime()
+        guard now - lastSummaryTime >= 1 else { return }
+        let samples = max(1, frameCount)
+        let summaryFrameCount = frameCount
+        let summaryCompletedCount = completedCount
+        let summarySlowFrameCount = slowFrameCount
+        let summaryMaxCPUFrameMs = maxCPUFrameMs
+        let summaryMaxCommandBufferMs = maxCommandBufferMs
+        let summaryMaxGPUMs = maxGPUMs
+        let summaryMaxVisibleNotes = maxVisibleNotes
+        let summaryMaxVertices = maxVertices
+        let avgCPUFrameMs = totalCPUFrameMs / Double(samples)
+        let avgAdvanceMs = totalAdvanceMs / Double(samples)
+        let avgBuildMs = totalBuildMs / Double(samples)
+        let avgEncodeMs = totalEncodeMs / Double(samples)
+        let avgSceneEncodeMs = totalSceneEncodeMs / Double(samples)
+        let avgBloomEncodeMs = totalBloomEncodeMs / Double(samples)
+        let avgCompositeEncodeMs = totalCompositeEncodeMs / Double(samples)
+        let avgDrawableWaitMs = totalDrawableWaitMs / Double(samples)
+        let avgCommandBufferMs = totalCommandBufferMs / Double(samples)
+        let avgGPUMs = totalGPUMs / Double(samples)
+        signposter.emitEvent(
+            "RhythmTraceSummary",
+            "frames=\(summaryFrameCount) completed=\(summaryCompletedCount) slow_60hz=\(summarySlowFrameCount) avg_cpu_ms=\(avgCPUFrameMs) max_cpu_ms=\(summaryMaxCPUFrameMs) avg_advance_ms=\(avgAdvanceMs) avg_build_ms=\(avgBuildMs) avg_encode_ms=\(avgEncodeMs) avg_scene_encode_ms=\(avgSceneEncodeMs) avg_bloom_encode_ms=\(avgBloomEncodeMs) avg_composite_encode_ms=\(avgCompositeEncodeMs) avg_drawable_wait_ms=\(avgDrawableWaitMs) avg_command_buffer_ms=\(avgCommandBufferMs) max_command_buffer_ms=\(summaryMaxCommandBufferMs) avg_gpu_ms=\(avgGPUMs) max_gpu_ms=\(summaryMaxGPUMs) max_notes=\(summaryMaxVisibleNotes) max_vertices=\(summaryMaxVertices)"
+        )
+        logger.info("RhythmTraceSummary frames=\(self.frameCount, privacy: .public) completed=\(self.completedCount, privacy: .public) slow_60hz=\(self.slowFrameCount, privacy: .public) avg_cpu_ms=\(self.totalCPUFrameMs / Double(samples), privacy: .public) max_cpu_ms=\(self.maxCPUFrameMs, privacy: .public) avg_advance_ms=\(self.totalAdvanceMs / Double(samples), privacy: .public) avg_build_ms=\(self.totalBuildMs / Double(samples), privacy: .public) avg_encode_ms=\(self.totalEncodeMs / Double(samples), privacy: .public) avg_scene_encode_ms=\(self.totalSceneEncodeMs / Double(samples), privacy: .public) avg_bloom_encode_ms=\(self.totalBloomEncodeMs / Double(samples), privacy: .public) avg_composite_encode_ms=\(self.totalCompositeEncodeMs / Double(samples), privacy: .public) avg_drawable_wait_ms=\(self.totalDrawableWaitMs / Double(samples), privacy: .public) avg_command_buffer_ms=\(self.totalCommandBufferMs / Double(samples), privacy: .public) max_command_buffer_ms=\(self.maxCommandBufferMs, privacy: .public) avg_gpu_ms=\(self.totalGPUMs / Double(samples), privacy: .public) max_gpu_ms=\(self.maxGPUMs, privacy: .public) max_notes=\(self.maxVisibleNotes, privacy: .public) max_vertices=\(self.maxVertices, privacy: .public)")
+        resetSummary(now: now)
+    }
+
+    private func resetSummary(now: CFTimeInterval) {
+        lastSummaryTime = now
+        frameCount = 0
+        completedCount = 0
+        slowFrameCount = 0
+        totalCPUFrameMs = 0
+        totalAdvanceMs = 0
+        totalBuildMs = 0
+        totalEncodeMs = 0
+        totalSceneEncodeMs = 0
+        totalBloomEncodeMs = 0
+        totalCompositeEncodeMs = 0
+        totalDrawableWaitMs = 0
+        totalCommandBufferMs = 0
+        totalGPUMs = 0
+        maxCPUFrameMs = 0
+        maxCommandBufferMs = 0
+        maxGPUMs = 0
+        maxVisibleNotes = 0
+        maxVertices = 0
+    }
+
+    private static func statusName(_ status: MTLCommandBufferStatus) -> String {
+        switch status {
+        case .notEnqueued: return "notEnqueued"
+        case .enqueued: return "enqueued"
+        case .committed: return "committed"
+        case .scheduled: return "scheduled"
+        case .completed: return "completed"
+        case .error: return "error"
+        @unknown default: return "unknown"
+        }
+    }
+}
+#endif
+
 private struct RhythmTextKey: Hashable {
     let text: String
     let xBits: Int
@@ -1253,8 +1768,9 @@ private struct RhythmTextKey: Hashable {
     let gBits: Int
     let bBits: Int
     let aBits: Int
+    let emissiveBits: Int
 
-    init(_ text: String, x: Float, y: Float, scale: Float, color: SIMD4<Float>) {
+    init(_ text: String, x: Float, y: Float, scale: Float, color: SIMD4<Float>, emissive: Float) {
         self.text = text.uppercased()
         self.xBits = Int((x * 10_000).rounded())
         self.yBits = Int((y * 10_000).rounded())
@@ -1263,6 +1779,7 @@ private struct RhythmTextKey: Hashable {
         self.gBits = Int((color.y * 1_000).rounded())
         self.bBits = Int((color.z * 1_000).rounded())
         self.aBits = Int((color.w * 1_000).rounded())
+        self.emissiveBits = Int((emissive * 1_000).rounded())
     }
 }
 
@@ -1286,11 +1803,12 @@ private final class RhythmTextMeshCache {
         y: Float,
         scale: Float,
         color: SIMD4<Float>,
+        emissive: Float,
         glyphs: [Character: [Int]],
         vertices: inout [RhythmVertex],
-        makeQuad: (inout [RhythmVertex], Float, Float, Float, Float, SIMD4<Float>) -> Void
+        makeQuad: (inout [RhythmVertex], Float, Float, Float, Float, SIMD4<Float>, Float) -> Void
     ) {
-        let key = RhythmTextKey(text, x: x, y: y, scale: scale, color: color)
+        let key = RhythmTextKey(text, x: x, y: y, scale: scale, color: color, emissive: emissive)
         if let mesh = meshes[key] {
             vertices.append(contentsOf: mesh)
             return
@@ -1327,7 +1845,8 @@ private final class RhythmTextMeshCache {
                         glyphY - scale * RhythmTextStyle.shadowOffset,
                         scale * RhythmTextStyle.cellWidth,
                         scale * RhythmTextStyle.cellHeight,
-                        shadowColor
+                        shadowColor,
+                        0
                     )
                     makeQuad(
                         &mesh,
@@ -1335,7 +1854,8 @@ private final class RhythmTextMeshCache {
                         glyphY,
                         scale * RhythmTextStyle.cellWidth,
                         scale * RhythmTextStyle.cellHeight,
-                        faceColor
+                        faceColor,
+                        emissive
                     )
                 }
             }
@@ -1352,50 +1872,294 @@ private final class RhythmTextMeshCache {
     }
 }
 
+private enum RhythmVisualTuning {
+    static let maxVertices = 24_000
+    static let bloomEnabled = true
+    static let bloomScale = 4
+    static let bloomBlurIterations = 2
+    static let bloomThreshold: Float = 0.035
+    static let bloomIntensity: Float = 1.12
+    static let noteBorderScale: Float = 1.045
+    static let noteEmissiveScale: Float = 0.58
+    static let swipeMarkerAlpha: Float = 0.92
+    static let holdScanStripeCount = 3
+    static let holdScanStripesEnabled = false
+    static let stageMotionEnabled = false
+    static let missReceptorFeedbackEnabled = false
+    static let holdMissReceptorFeedbackEnabled = false
+    static let stageScanBandCount = 8
+    static let stageScanSpeed: Float = 0.64
+    static let judgementTextBaseScale: Float = 0.030
+    static let vertexCapLogInterval: CFTimeInterval = 1.0
+}
+
+private struct RhythmBloomUniforms {
+    var texelSize: SIMD2<Float>
+    var direction: SIMD2<Float>
+    var intensity: Float
+    var threshold: Float
+}
+
+private struct RhythmShaderFunctions {
+    let rhythmVertex: MTLFunction
+    let rhythmFragment: MTLFunction
+    let fullscreenVertex: MTLFunction
+    let bloomDownsample: MTLFunction
+    let bloomBlur: MTLFunction
+    let bloomComposite: MTLFunction
+
+    init?(library: MTLLibrary) {
+        guard let rhythmVertex = library.makeFunction(name: "rhythm_vertex"),
+              let rhythmFragment = library.makeFunction(name: "rhythm_fragment"),
+              let fullscreenVertex = library.makeFunction(name: "rhythm_fullscreen_vertex"),
+              let bloomDownsample = library.makeFunction(name: "rhythm_bloom_downsample"),
+              let bloomBlur = library.makeFunction(name: "rhythm_bloom_blur"),
+              let bloomComposite = library.makeFunction(name: "rhythm_bloom_composite") else {
+            return nil
+        }
+
+        self.rhythmVertex = rhythmVertex
+        self.rhythmFragment = rhythmFragment
+        self.fullscreenVertex = fullscreenVertex
+        self.bloomDownsample = bloomDownsample
+        self.bloomBlur = bloomBlur
+        self.bloomComposite = bloomComposite
+    }
+}
+
+private final class RhythmPostProcessTargets {
+    private(set) var width = 0
+    private(set) var height = 0
+    private(set) var bloomWidth = 0
+    private(set) var bloomHeight = 0
+    private var scenePixelFormat: MTLPixelFormat = .bgra8Unorm
+
+    var sceneTexture: MTLTexture?
+    var brightTexture: MTLTexture?
+    var bloomA: MTLTexture?
+    var bloomB: MTLTexture?
+
+    func resizeIfNeeded(device: MTLDevice, drawableSize: CGSize, scenePixelFormat: MTLPixelFormat) -> Bool {
+        let nextWidth = max(1, Int(drawableSize.width.rounded(.toNearestOrAwayFromZero)))
+        let nextHeight = max(1, Int(drawableSize.height.rounded(.toNearestOrAwayFromZero)))
+        let nextBloomWidth = max(1, nextWidth / RhythmVisualTuning.bloomScale)
+        let nextBloomHeight = max(1, nextHeight / RhythmVisualTuning.bloomScale)
+
+        guard nextWidth != width ||
+              nextHeight != height ||
+              nextBloomWidth != bloomWidth ||
+              nextBloomHeight != bloomHeight ||
+              scenePixelFormat != self.scenePixelFormat else {
+            return sceneTexture != nil && brightTexture != nil && bloomA != nil && bloomB != nil
+        }
+
+        width = nextWidth
+        height = nextHeight
+        bloomWidth = nextBloomWidth
+        bloomHeight = nextBloomHeight
+        self.scenePixelFormat = scenePixelFormat
+
+        sceneTexture = makeTexture(
+            device: device,
+            width: width,
+            height: height,
+            pixelFormat: scenePixelFormat,
+            label: "Rhythm Scene"
+        )
+        brightTexture = makeTexture(
+            device: device,
+            width: width,
+            height: height,
+            pixelFormat: .rgba16Float,
+            label: "Rhythm Bright"
+        )
+        bloomA = makeTexture(
+            device: device,
+            width: bloomWidth,
+            height: bloomHeight,
+            pixelFormat: .rgba16Float,
+            label: "Rhythm Bloom A"
+        )
+        bloomB = makeTexture(
+            device: device,
+            width: bloomWidth,
+            height: bloomHeight,
+            pixelFormat: .rgba16Float,
+            label: "Rhythm Bloom B"
+        )
+
+        let success = sceneTexture != nil && brightTexture != nil && bloomA != nil && bloomB != nil
+#if DEBUG
+        RhythmLifecycleTelemetry.shared.targetResize(
+            width: width,
+            height: height,
+            bloomWidth: bloomWidth,
+            bloomHeight: bloomHeight,
+            pixelFormat: scenePixelFormat,
+            success: success
+        )
+#endif
+        return success
+    }
+
+    func makeScenePassDescriptor() -> MTLRenderPassDescriptor? {
+        guard let sceneTexture, let brightTexture else { return nil }
+        let descriptor = MTLRenderPassDescriptor()
+        descriptor.colorAttachments[0].texture = sceneTexture
+        descriptor.colorAttachments[0].loadAction = .clear
+        descriptor.colorAttachments[0].storeAction = .store
+        descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        descriptor.colorAttachments[1].texture = brightTexture
+        descriptor.colorAttachments[1].loadAction = .clear
+        descriptor.colorAttachments[1].storeAction = .store
+        descriptor.colorAttachments[1].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        return descriptor
+    }
+
+    func makePassDescriptor(texture: MTLTexture) -> MTLRenderPassDescriptor {
+        let descriptor = MTLRenderPassDescriptor()
+        descriptor.colorAttachments[0].texture = texture
+        descriptor.colorAttachments[0].loadAction = .clear
+        descriptor.colorAttachments[0].storeAction = .store
+        descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        return descriptor
+    }
+
+    private func makeTexture(device: MTLDevice, width: Int, height: Int, pixelFormat: MTLPixelFormat, label: String) -> MTLTexture? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: pixelFormat,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        descriptor.storageMode = .private
+        descriptor.usage = [.renderTarget, .shaderRead]
+        let texture = device.makeTexture(descriptor: descriptor)
+        texture?.label = label
+        return texture
+    }
+}
+
 private final class RhythmMetalRenderer {
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
-    private let pipeline: MTLRenderPipelineState
+    private let scenePipeline: MTLRenderPipelineState
+    private let downsamplePipeline: MTLRenderPipelineState
+    private let blurPipeline: MTLRenderPipelineState
+    private let compositePipeline: MTLRenderPipelineState
+    private let targets = RhythmPostProcessTargets()
     private var dynamicBuffers: [MTLBuffer] = []
     private var bufferIndex = 0
-    private let maxVertices = 24_000
+    private let maxVertices = RhythmVisualTuning.maxVertices
     private var vertices: [RhythmVertex] = []
+    private var viewportAspect: Float = 1
+    private var didPrewarmHitEffects = false
     let profiler = RhythmFrameProfiler()
     private let textCache = RhythmTextMeshCache()
 #if DEBUG
     private let signposter = OSSignposter(subsystem: "TuneTown", category: "RhythmRenderer")
+    private let traceLogger = RhythmTraceLogger()
+    private var lastVertexCapLog = CACurrentMediaTime()
+    private var frameID: UInt64 = 0
 #endif
 
     init?(device: MTLDevice, colorPixelFormat: MTLPixelFormat) {
+#if DEBUG
+        let initStart = CACurrentMediaTime()
+        var shaderMs = 0.0
+        var pipelineMs = 0.0
+        var bufferMs = 0.0
+        func recordInit(success: Bool) {
+            RhythmLifecycleTelemetry.shared.rendererInit(
+                durationMs: (CACurrentMediaTime() - initStart) * 1000,
+                shaderMs: shaderMs,
+                pipelineMs: pipelineMs,
+                bufferMs: bufferMs,
+                success: success
+            )
+        }
+#endif
         self.device = device
         guard let commandQueue = device.makeCommandQueue() else { return nil }
         self.commandQueue = commandQueue
 
-        let shaderSource = """
-        #include <metal_stdlib>
-        using namespace metal;
-        struct VertexIn { float2 position; float4 color; };
-        struct VertexOut { float4 position [[position]]; float4 color; };
-        vertex VertexOut rhythm_vertex(uint vertexID [[vertex_id]], constant VertexIn *vertices [[buffer(0)]]) {
-            VertexOut out;
-            out.position = float4(vertices[vertexID].position, 0.0, 1.0);
-            out.color = vertices[vertexID].color;
-            return out;
-        }
-        fragment float4 rhythm_fragment(VertexOut in [[stage_in]]) {
-            return in.color;
-        }
-        """
-
-        guard let library = try? device.makeLibrary(source: shaderSource, options: nil),
-              let vertex = library.makeFunction(name: "rhythm_vertex"),
-              let fragment = library.makeFunction(name: "rhythm_fragment") else {
+#if DEBUG
+        let shaderStart = CACurrentMediaTime()
+#endif
+        guard let shaderFunctions = Self.makeShaderFunctions(device: device) else {
+#if DEBUG
+            shaderMs = (CACurrentMediaTime() - shaderStart) * 1000
+            recordInit(success: false)
+#endif
             return nil
         }
+#if DEBUG
+        shaderMs = (CACurrentMediaTime() - shaderStart) * 1000
+        let pipelineStart = CACurrentMediaTime()
+#endif
 
+        guard let scenePipeline = Self.makeScenePipeline(
+            device: device,
+            functions: shaderFunctions,
+            colorPixelFormat: colorPixelFormat
+        ),
+              let downsamplePipeline = Self.makeFullscreenPipeline(
+                device: device,
+                vertex: shaderFunctions.fullscreenVertex,
+                fragment: shaderFunctions.bloomDownsample,
+                colorPixelFormat: .rgba16Float,
+                label: "Rhythm Bloom Downsample"
+              ),
+              let blurPipeline = Self.makeFullscreenPipeline(
+                device: device,
+                vertex: shaderFunctions.fullscreenVertex,
+                fragment: shaderFunctions.bloomBlur,
+                colorPixelFormat: .rgba16Float,
+                label: "Rhythm Bloom Blur"
+              ),
+              let compositePipeline = Self.makeFullscreenPipeline(
+                device: device,
+                vertex: shaderFunctions.fullscreenVertex,
+                fragment: shaderFunctions.bloomComposite,
+                colorPixelFormat: colorPixelFormat,
+                label: "Rhythm Bloom Composite"
+              ) else {
+#if DEBUG
+            pipelineMs = (CACurrentMediaTime() - pipelineStart) * 1000
+            recordInit(success: false)
+#endif
+            return nil
+        }
+#if DEBUG
+        pipelineMs = (CACurrentMediaTime() - pipelineStart) * 1000
+#endif
+
+        self.scenePipeline = scenePipeline
+        self.downsamplePipeline = downsamplePipeline
+        self.blurPipeline = blurPipeline
+        self.compositePipeline = compositePipeline
+
+#if DEBUG
+        let bufferStart = CACurrentMediaTime()
+#endif
+        let bytes = maxVertices * MemoryLayout<RhythmVertex>.stride
+        for _ in 0..<3 {
+            if let buffer = device.makeBuffer(length: bytes, options: .storageModeShared) {
+                dynamicBuffers.append(buffer)
+            }
+        }
+        vertices.reserveCapacity(8_000)
+#if DEBUG
+        bufferMs = (CACurrentMediaTime() - bufferStart) * 1000
+        recordInit(success: !dynamicBuffers.isEmpty)
+#endif
+    }
+
+    private static func makeScenePipeline(device: MTLDevice, functions: RhythmShaderFunctions, colorPixelFormat: MTLPixelFormat) -> MTLRenderPipelineState? {
         let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.vertexFunction = vertex
-        descriptor.fragmentFunction = fragment
+        descriptor.label = "Rhythm Scene"
+        descriptor.vertexFunction = functions.rhythmVertex
+        descriptor.fragmentFunction = functions.rhythmFragment
         descriptor.colorAttachments[0].pixelFormat = colorPixelFormat
         descriptor.colorAttachments[0].isBlendingEnabled = true
         descriptor.colorAttachments[0].rgbBlendOperation = .add
@@ -1404,17 +2168,116 @@ private final class RhythmMetalRenderer {
         descriptor.colorAttachments[0].sourceAlphaBlendFactor = .sourceAlpha
         descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
         descriptor.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        descriptor.colorAttachments[1].pixelFormat = .rgba16Float
+        descriptor.colorAttachments[1].isBlendingEnabled = true
+        descriptor.colorAttachments[1].rgbBlendOperation = .add
+        descriptor.colorAttachments[1].alphaBlendOperation = .add
+        descriptor.colorAttachments[1].sourceRGBBlendFactor = .one
+        descriptor.colorAttachments[1].sourceAlphaBlendFactor = .one
+        descriptor.colorAttachments[1].destinationRGBBlendFactor = .one
+        descriptor.colorAttachments[1].destinationAlphaBlendFactor = .one
 
-        guard let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor) else { return nil }
-        self.pipeline = pipeline
+        return try? device.makeRenderPipelineState(descriptor: descriptor)
+    }
 
-        let bytes = maxVertices * MemoryLayout<RhythmVertex>.stride
-        for _ in 0..<3 {
-            if let buffer = device.makeBuffer(length: bytes, options: .storageModeShared) {
-                dynamicBuffers.append(buffer)
-            }
+    private static func makeFullscreenPipeline(
+        device: MTLDevice,
+        vertex: MTLFunction,
+        fragment: MTLFunction,
+        colorPixelFormat: MTLPixelFormat,
+        label: String
+    ) -> MTLRenderPipelineState? {
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.label = label
+        descriptor.vertexFunction = vertex
+        descriptor.fragmentFunction = fragment
+        descriptor.colorAttachments[0].pixelFormat = colorPixelFormat
+        descriptor.colorAttachments[0].isBlendingEnabled = false
+        return try? device.makeRenderPipelineState(descriptor: descriptor)
+    }
+
+    private static func makeShaderFunctions(device: MTLDevice) -> RhythmShaderFunctions? {
+        if let library = device.makeDefaultLibrary(),
+           let functions = RhythmShaderFunctions(library: library) {
+            return functions
         }
-        vertices.reserveCapacity(8_000)
+
+        let fallbackSource = """
+        #include <metal_stdlib>
+        using namespace metal;
+
+        struct RhythmVertexIn { float2 position; float4 color; float emissive; };
+        struct RhythmVertexOut { float4 position [[position]]; float4 color; float emissive; };
+        struct RhythmFragmentOut { float4 scene [[color(0)]]; float4 bright [[color(1)]]; };
+        struct RhythmFullscreenOut { float4 position [[position]]; float2 uv; };
+        struct RhythmBloomUniforms { float2 texelSize; float2 direction; float intensity; float threshold; };
+
+        constexpr sampler rhythmPostSampler(coord::normalized, address::clamp_to_edge, filter::linear);
+
+        vertex RhythmVertexOut rhythm_vertex(uint vertexID [[vertex_id]], constant RhythmVertexIn *vertices [[buffer(0)]]) {
+            RhythmVertexIn inputVertex = vertices[vertexID];
+            RhythmVertexOut out;
+            out.position = float4(inputVertex.position, 0.0, 1.0);
+            out.color = inputVertex.color;
+            out.emissive = inputVertex.emissive;
+            return out;
+        }
+
+        fragment RhythmFragmentOut rhythm_fragment(RhythmVertexOut in [[stage_in]]) {
+            RhythmFragmentOut out;
+            float alpha = saturate(in.color.a);
+            float emission = max(0.0, in.emissive);
+            float brightAlpha = saturate(alpha * emission);
+            out.scene = in.color;
+            out.bright = float4(in.color.rgb * brightAlpha, brightAlpha);
+            return out;
+        }
+
+        vertex RhythmFullscreenOut rhythm_fullscreen_vertex(uint vertexID [[vertex_id]]) {
+            float2 positions[3] = { float2(-1.0, -1.0), float2(3.0, -1.0), float2(-1.0, 3.0) };
+            float2 position = positions[vertexID];
+            RhythmFullscreenOut out;
+            out.position = float4(position, 0.0, 1.0);
+            out.uv = float2((position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
+            return out;
+        }
+
+        fragment float4 rhythm_bloom_downsample(RhythmFullscreenOut in [[stage_in]], texture2d<float> sourceTexture [[texture(0)]], constant RhythmBloomUniforms &uniforms [[buffer(0)]]) {
+            float2 d = uniforms.texelSize;
+            float4 color = sourceTexture.sample(rhythmPostSampler, in.uv) * 0.40;
+            color += sourceTexture.sample(rhythmPostSampler, in.uv + float2(d.x, d.y)) * 0.15;
+            color += sourceTexture.sample(rhythmPostSampler, in.uv + float2(-d.x, d.y)) * 0.15;
+            color += sourceTexture.sample(rhythmPostSampler, in.uv + float2(d.x, -d.y)) * 0.15;
+            color += sourceTexture.sample(rhythmPostSampler, in.uv + float2(-d.x, -d.y)) * 0.15;
+            float luma = dot(color.rgb, float3(0.2126, 0.7152, 0.0722));
+            float gate = smoothstep(uniforms.threshold, uniforms.threshold + 0.18, max(luma, color.a));
+            return float4(color.rgb * gate, color.a * gate);
+        }
+
+        fragment float4 rhythm_bloom_blur(RhythmFullscreenOut in [[stage_in]], texture2d<float> sourceTexture [[texture(0)]], constant RhythmBloomUniforms &uniforms [[buffer(0)]]) {
+            float2 offset = uniforms.direction * uniforms.texelSize;
+            float4 color = sourceTexture.sample(rhythmPostSampler, in.uv) * 0.22702703;
+            color += sourceTexture.sample(rhythmPostSampler, in.uv + offset * 1.38461538) * 0.31621622;
+            color += sourceTexture.sample(rhythmPostSampler, in.uv - offset * 1.38461538) * 0.31621622;
+            color += sourceTexture.sample(rhythmPostSampler, in.uv + offset * 3.23076923) * 0.07027027;
+            color += sourceTexture.sample(rhythmPostSampler, in.uv - offset * 3.23076923) * 0.07027027;
+            return color;
+        }
+
+        fragment float4 rhythm_bloom_composite(RhythmFullscreenOut in [[stage_in]], texture2d<float> sceneTexture [[texture(0)]], texture2d<float> bloomTexture [[texture(1)]], constant RhythmBloomUniforms &uniforms [[buffer(0)]]) {
+            float4 scene = sceneTexture.sample(rhythmPostSampler, in.uv);
+            float4 bloom = bloomTexture.sample(rhythmPostSampler, in.uv);
+            float3 color = scene.rgb + bloom.rgb * uniforms.intensity;
+            float alpha = saturate(max(scene.a, bloom.a * uniforms.intensity * 0.72));
+            return float4(color, alpha);
+        }
+        """
+
+        guard let library = try? device.makeLibrary(source: fallbackSource, options: nil),
+              let functions = RhythmShaderFunctions(library: library) else {
+            return nil
+        }
+        return functions
     }
 
     func draw(model: RhythmRenderModel, in view: MTKView) {
@@ -1429,14 +2292,36 @@ private final class RhythmMetalRenderer {
 #endif
         profiler.beginBuild()
         vertices.removeAll(keepingCapacity: true)
+        viewportAspect = Float(view.drawableSize.width / max(1, view.drawableSize.height))
         var visibleNoteCount = 0
         buildScene(model: model, vertices: &vertices, visibleNoteCount: &visibleNoteCount)
         profiler.endBuild(visibleNotes: visibleNoteCount, vertices: vertices.count)
 #if DEBUG
         signposter.endInterval("BuildScene", buildSignpost)
+        if vertices.count > maxVertices {
+            let now = CACurrentMediaTime()
+            if now - lastVertexCapLog > RhythmVisualTuning.vertexCapLogInterval {
+                lastVertexCapLog = now
+                print("[RhythmFrame] vertex cap clipped \(vertices.count) to \(maxVertices)")
+            }
+        }
 #endif
 
         let vertexCount = min(vertices.count, maxVertices)
+        guard targets.resizeIfNeeded(
+            device: device,
+            drawableSize: view.drawableSize,
+            scenePixelFormat: view.colorPixelFormat
+        ),
+              let scenePassDescriptor = targets.makeScenePassDescriptor(),
+              let sceneTexture = targets.sceneTexture,
+              let brightTexture = targets.brightTexture,
+              let bloomA = targets.bloomA,
+              let bloomB = targets.bloomB,
+              let commandBuffer = commandQueue.makeCommandBuffer() else {
+            return
+        }
+
         let buffer = dynamicBuffers[bufferIndex]
         bufferIndex = (bufferIndex + 1) % dynamicBuffers.count
         vertices.withUnsafeBytes { rawBuffer in
@@ -1445,25 +2330,140 @@ private final class RhythmMetalRenderer {
             }
         }
 
+        profiler.beginEncode()
+        let sceneEncodeStart = CACurrentMediaTime()
+        if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: scenePassDescriptor) {
+            encoder.label = "Rhythm Scene Pass"
+            encoder.setRenderPipelineState(scenePipeline)
+            encoder.setVertexBuffer(buffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertexCount)
+            encoder.endEncoding()
+        }
+        let sceneEncodeMs = (CACurrentMediaTime() - sceneEncodeStart) * 1000
+
+        let bloomEncodeMs = encodeBloomPasses(commandBuffer: commandBuffer, brightTexture: brightTexture, bloomA: bloomA, bloomB: bloomB)
+
         profiler.beginDrawableWait()
         guard let descriptor = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
-              let commandBuffer = commandQueue.makeCommandBuffer(),
               let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
         profiler.endDrawableWait()
 
-        profiler.beginEncode()
-        encoder.setRenderPipelineState(pipeline)
-        encoder.setVertexBuffer(buffer, offset: 0, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertexCount)
+        var uniforms = makeBloomUniforms(
+            width: max(1, bloomA.width),
+            height: max(1, bloomA.height),
+            direction: SIMD2<Float>(0, 0)
+        )
+        let compositeEncodeStart = CACurrentMediaTime()
+        encoder.label = "Rhythm Composite Pass"
+        encoder.setRenderPipelineState(compositePipeline)
+        encoder.setFragmentTexture(sceneTexture, index: 0)
+        encoder.setFragmentTexture(bloomA, index: 1)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<RhythmBloomUniforms>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
+        let compositeEncodeMs = (CACurrentMediaTime() - compositeEncodeStart) * 1000
         commandBuffer.present(drawable)
+        profiler.setEncodeBreakdown(sceneMs: sceneEncodeMs, bloomMs: bloomEncodeMs, compositeMs: compositeEncodeMs)
+        profiler.endEncode()
+        let profile = profiler.endFrame()
 #if DEBUG
         signposter.emitEvent("CommandBufferCommit")
+        frameID += 1
+        let telemetry = RhythmTraceTelemetry(
+            frameID: frameID,
+            profile: profile,
+            commitTime: CACurrentMediaTime(),
+            bloomEnabled: RhythmVisualTuning.bloomEnabled
+        )
+        commandBuffer.addCompletedHandler { [traceLogger] completedBuffer in
+            traceLogger.recordCompletion(telemetry, commandBuffer: completedBuffer)
+        }
 #endif
         commandBuffer.commit()
-        profiler.endEncode()
-        _ = profiler.endFrame()
+    }
+
+    private func encodeBloomPasses(commandBuffer: MTLCommandBuffer, brightTexture: MTLTexture, bloomA: MTLTexture, bloomB: MTLTexture) -> Double {
+        guard RhythmVisualTuning.bloomEnabled else { return 0 }
+        let start = CACurrentMediaTime()
+
+        var downsampleUniforms = makeBloomUniforms(
+            width: max(1, brightTexture.width),
+            height: max(1, brightTexture.height),
+            direction: SIMD2<Float>(0, 0)
+        )
+        encodeFullscreenPass(
+            commandBuffer: commandBuffer,
+            descriptor: targets.makePassDescriptor(texture: bloomA),
+            pipeline: downsamplePipeline,
+            texture0: brightTexture,
+            texture1: nil,
+            uniforms: &downsampleUniforms,
+            label: "Rhythm Bloom Downsample"
+        )
+
+        for _ in 0..<RhythmVisualTuning.bloomBlurIterations {
+            var horizontalUniforms = makeBloomUniforms(
+                width: max(1, bloomA.width),
+                height: max(1, bloomA.height),
+                direction: SIMD2<Float>(1, 0)
+            )
+            encodeFullscreenPass(
+                commandBuffer: commandBuffer,
+                descriptor: targets.makePassDescriptor(texture: bloomB),
+                pipeline: blurPipeline,
+                texture0: bloomA,
+                texture1: nil,
+                uniforms: &horizontalUniforms,
+                label: "Rhythm Bloom Blur H"
+            )
+
+            var verticalUniforms = makeBloomUniforms(
+                width: max(1, bloomB.width),
+                height: max(1, bloomB.height),
+                direction: SIMD2<Float>(0, 1)
+            )
+            encodeFullscreenPass(
+                commandBuffer: commandBuffer,
+                descriptor: targets.makePassDescriptor(texture: bloomA),
+                pipeline: blurPipeline,
+                texture0: bloomB,
+                texture1: nil,
+                uniforms: &verticalUniforms,
+                label: "Rhythm Bloom Blur V"
+            )
+        }
+        return (CACurrentMediaTime() - start) * 1000
+    }
+
+    private func encodeFullscreenPass(
+        commandBuffer: MTLCommandBuffer,
+        descriptor: MTLRenderPassDescriptor,
+        pipeline: MTLRenderPipelineState,
+        texture0: MTLTexture,
+        texture1: MTLTexture?,
+        uniforms: inout RhythmBloomUniforms,
+        label: String
+    ) {
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
+        encoder.label = label
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentTexture(texture0, index: 0)
+        if let texture1 {
+            encoder.setFragmentTexture(texture1, index: 1)
+        }
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<RhythmBloomUniforms>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
+    private func makeBloomUniforms(width: Int, height: Int, direction: SIMD2<Float>) -> RhythmBloomUniforms {
+        RhythmBloomUniforms(
+            texelSize: SIMD2<Float>(1 / Float(max(1, width)), 1 / Float(max(1, height))),
+            direction: direction,
+            intensity: RhythmVisualTuning.bloomIntensity,
+            threshold: RhythmVisualTuning.bloomThreshold
+        )
     }
 
     // MARK: Perspective highway
@@ -1471,12 +2471,12 @@ private final class RhythmMetalRenderer {
     /// Pseudo-3D stage layout. `p` is normalized track distance: 0 at the
     /// judgment line, 1 at the spawn horizon, slightly negative below the line.
     private enum Stage {
-        static let hitY: Float = -0.62
-        static let topY: Float = 0.82
-        static let bottomHalfWidth: Float = 0.94
-        static let depth: Float = 3.0
+        static let hitY: Float = -0.56
+        static let topY: Float = 0.88
+        static let bottomHalfWidth: Float = 1.02
+        static let depth: Float = 4.25
         /// p value where the highway reaches the bottom edge of the screen.
-        static let bottomP: Float = -0.055
+        static let bottomP: Float = -0.075
         /// Lateral lane width in stage fraction space ([-1, 1] across 4 lanes).
         static let laneFracWidth: Float = 0.5
     }
@@ -1485,27 +2485,58 @@ private final class RhythmMetalRenderer {
         1 / (1 + Stage.depth * max(p, Stage.bottomP))
     }
 
+    /// Clip-space X distances are physically wider on a landscape viewport.
+    /// Keep the whole highway close to its portrait physical width in landscape.
+    private var highwayXScale: Float {
+        min(1, 1 / max(1, viewportAspect))
+    }
+
+    /// Keep note gems and particles close to the same physical proportions as
+    /// the scaled highway.
+    private var visualXScale: Float {
+        highwayXScale
+    }
+
+    private var beatNoteHalfFrac: Float {
+        Stage.laneFracWidth * 0.40
+    }
+
     /// Maps a lateral stage fraction (-1 left edge ... 1 right edge) and track
     /// distance p to screen space, foreshortening toward the vanishing point.
     private func project(frac: Float, p: Float) -> SIMD2<Float> {
         let s = perspectiveScale(p)
         let norm = Stage.depth / (1 + Stage.depth)
         let y = Stage.hitY + (Stage.topY - Stage.hitY) * ((1 - s) / norm)
-        return SIMD2(frac * Stage.bottomHalfWidth * s, y)
+        return SIMD2(frac * Stage.bottomHalfWidth * s * highwayXScale, y)
     }
 
     private func buildScene(model: RhythmRenderModel, vertices: inout [RhythmVertex], visibleNoteCount: inout Int) {
         let tint = model.themeTint
         let audioTime = model.audioTime
+        if model.shouldPrewarmHitEffects {
+            prewarmHitEffectPaths(audioTime: audioTime)
+        }
 
-        // Background: dark vertical gradient pulled toward the track's theme color.
-        let backgroundBottom = SIMD4<Float>(0.015 + tint.x * 0.085, 0.015 + tint.y * 0.085, 0.03 + tint.z * 0.10, 1)
-        let backgroundTop = SIMD4<Float>(0.01, 0.01, 0.025, 1)
+        // Background: translucent stage wash, leaving SwiftUI album art visible.
+        let backgroundBottom = SIMD4<Float>(0.010 + tint.x * 0.050, 0.010 + tint.y * 0.050, 0.022 + tint.z * 0.062, 0.70)
+        let backgroundTop = SIMD4<Float>(0.004, 0.004, 0.014, 0.58)
         quadCorners(
             &vertices,
             bl: SIMD2(-1, -1), br: SIMD2(1, -1), tl: SIMD2(-1, 1), tr: SIMD2(1, 1),
             colorBL: backgroundBottom, colorBR: backgroundBottom,
             colorTL: backgroundTop, colorTR: backgroundTop
+        )
+        quadCorners(
+            &vertices,
+            bl: SIMD2(-1, -1), br: SIMD2(-0.58, -1), tl: SIMD2(-1, 1), tr: SIMD2(-0.70, 1),
+            colorBL: SIMD4(0, 0, 0, 0.64), colorBR: SIMD4(0, 0, 0, 0),
+            colorTL: SIMD4(0, 0, 0, 0.74), colorTR: SIMD4(0, 0, 0, 0)
+        )
+        quadCorners(
+            &vertices,
+            bl: SIMD2(0.58, -1), br: SIMD2(1, -1), tl: SIMD2(0.70, 1), tr: SIMD2(1, 1),
+            colorBL: SIMD4(0, 0, 0, 0), colorBR: SIMD4(0, 0, 0, 0.64),
+            colorTL: SIMD4(0, 0, 0, 0), colorTR: SIMD4(0, 0, 0, 0.74)
         )
 
         // Highway lanes (trapezoids converging on the vanishing point).
@@ -1513,12 +2544,12 @@ private final class RhythmMetalRenderer {
             let fracL = -1 + Float(lane) * Stage.laneFracWidth
             let press = model.lanePresses[lane]
             let bottom = SIMD4<Float>(
-                0.09 + press * 0.16 + tint.x * 0.06,
-                0.09 + press * 0.16 + tint.y * 0.06,
-                0.14 + press * 0.20 + tint.z * 0.08,
-                0.90
+                0.030 + press * 0.075 + tint.x * 0.035,
+                0.035 + press * 0.075 + tint.y * 0.035,
+                0.055 + press * 0.105 + tint.z * 0.050,
+                0.54
             )
-            let top = SIMD4<Float>(0.03 + press * 0.05, 0.03 + press * 0.05, 0.06 + press * 0.07, 0.92)
+            let top = SIMD4<Float>(0.012 + press * 0.025, 0.012 + press * 0.025, 0.026 + press * 0.035, 0.28)
             stageQuad(&vertices, fracLeft: fracL, fracRight: fracL + Stage.laneFracWidth, pBottom: Stage.bottomP, pTop: 1, colorBottom: bottom, colorTop: top)
         }
 
@@ -1529,55 +2560,48 @@ private final class RhythmMetalRenderer {
                 &vertices,
                 fracLeft: frac - 0.005, fracRight: frac + 0.005,
                 pBottom: Stage.bottomP, pTop: 1,
-                colorBottom: SIMD4(0.55, 0.58, 0.72, 0.42),
-                colorTop: SIMD4(0.55, 0.58, 0.72, 0.10)
+                colorBottom: SIMD4(0.92, 0.94, 1, 0.48),
+                colorTop: SIMD4(0.78, 0.88, 1, 0.10)
             )
         }
 
-        // Stage frame: bright inner edge plus a soft theme-colored outer glow.
+        if RhythmVisualTuning.stageMotionEnabled {
+            drawStageMotion(audioTime: audioTime, tint: tint, vertices: &vertices)
+        }
+
+        // Stage frame: crisp bright source edges; bloom supplies the spread.
         for side in [Float(-1), Float(1)] {
             stageQuad(
                 &vertices,
                 fracLeft: side - 0.011, fracRight: side + 0.011,
                 pBottom: Stage.bottomP, pTop: 1,
-                colorBottom: SIMD4(0.95, 0.96, 1, 0.85),
-                colorTop: SIMD4(0.95, 0.96, 1, 0.22)
-            )
-            let glowInner = SIMD4<Float>(tint.x, tint.y, tint.z, 0.45)
-            let glowOuter = SIMD4<Float>(tint.x, tint.y, tint.z, 0)
-            let glowInnerTop = SIMD4<Float>(tint.x, tint.y, tint.z, 0.10)
-            stageQuadCorners(
-                &vertices,
-                fracLeft: side < 0 ? side - 0.09 : side + 0.011,
-                fracRight: side < 0 ? side - 0.011 : side + 0.09,
-                pBottom: Stage.bottomP, pTop: 1,
-                colorBL: side < 0 ? glowOuter : glowInner,
-                colorBR: side < 0 ? glowInner : glowOuter,
-                colorTL: side < 0 ? glowOuter : glowInnerTop,
-                colorTR: side < 0 ? glowInnerTop : glowOuter
+                colorBottom: SIMD4(0.98, 0.98, 1, 0.92),
+                colorTop: SIMD4(0.88, 0.94, 1, 0.28),
+                emissive: 0.42
             )
         }
 
-        // Glowing judgment line.
+        // Warm judgment rail with lane boundary gems.
         let lineLeft = project(frac: -1, p: 0).x
         let lineRight = project(frac: 1, p: 0).x
         let lineWidth = lineRight - lineLeft
-        quad(&vertices, x: lineLeft, y: Stage.hitY - 0.055, w: lineWidth, h: 0.11, color: SIMD4(tint.x, tint.y, tint.z, 0.20))
-        quad(&vertices, x: lineLeft, y: Stage.hitY - 0.024, w: lineWidth, h: 0.048, color: SIMD4(tint.x * 0.5 + 0.5, tint.y * 0.5 + 0.5, tint.z * 0.5 + 0.5, 0.30))
-        quad(&vertices, x: lineLeft, y: Stage.hitY - 0.009, w: lineWidth, h: 0.018, color: SIMD4(1, 1, 1, 0.92))
+        quad(&vertices, x: lineLeft, y: Stage.hitY - 0.078, w: lineWidth, h: 0.156, color: SIMD4(1.00, 0.28, 0.03, 0.14), emissive: 0.15)
+        quad(&vertices, x: lineLeft, y: Stage.hitY - 0.038, w: lineWidth, h: 0.076, color: SIMD4(1.00, 0.54, 0.08, 0.30), emissive: 0.30)
+        quad(&vertices, x: lineLeft, y: Stage.hitY - 0.014, w: lineWidth, h: 0.028, color: SIMD4(1.00, 0.86, 0.42, 0.64), emissive: 0.72)
+        quad(&vertices, x: lineLeft, y: Stage.hitY - 0.004, w: lineWidth, h: 0.008, color: SIMD4(1, 1, 1, 0.92), emissive: 1.15)
 
-        // Receptors: lane-width markers on the judgment line that flash on press.
-        for lane in 0..<4 {
-            let centerFrac = -1 + (Float(lane) + 0.5) * Stage.laneFracWidth
-            let press = model.lanePresses[lane]
-            let pos = project(frac: centerFrac, p: 0)
-            capsule(
+        for marker in 0...4 {
+            let frac = -1 + Float(marker) * Stage.laneFracWidth
+            let pos = project(frac: frac, p: 0)
+            gemDiamond(
                 &vertices,
-                cx: pos.x, cy: pos.y,
-                halfWidth: Stage.laneFracWidth * 0.5 * Stage.bottomHalfWidth * 0.74,
-                halfHeight: 0.022,
-                topColor: SIMD4(1, 1, 1, 0.10 + press * 0.42),
-                bottomColor: SIMD4(1, 1, 1, 0.05 + press * 0.30)
+                cx: pos.x,
+                cy: pos.y,
+                halfWidth: 0.023,
+                halfHeight: 0.020,
+                topColor: SIMD4(1, 0.92, 0.55, 0.82),
+                bottomColor: SIMD4(1, 0.34, 0.06, 0.62),
+                emissive: 0.55
             )
         }
 
@@ -1595,45 +2619,36 @@ private final class RhythmMetalRenderer {
                 let tailP = max(Stage.bottomP, min(1, endProgress))
                 let tailFade = noteFade(progress: endProgress)
                 if tailP > headP {
-                    let bodyHalfFrac = Stage.laneFracWidth * 0.5 * 0.60
-                    let bodyAlpha: Float = note.activeHitHold ? 0.60 : 0.40
-                    stageQuad(
+                    drawHoldRibbon(
                         &vertices,
-                        fracLeft: centerFrac - bodyHalfFrac, fracRight: centerFrac + bodyHalfFrac,
-                        pBottom: headP, pTop: tailP,
-                        colorBottom: SIMD4(0.45, 1, 0.66, bodyAlpha * headFade),
-                        colorTop: SIMD4(0.30, 0.88, 0.55, bodyAlpha * 0.8 * tailFade)
+                        centerFrac: centerFrac,
+                        headP: headP,
+                        tailP: tailP,
+                        headFade: headFade,
+                        tailFade: tailFade,
+                        active: note.activeHitHold,
+                        audioTime: audioTime,
+                        tint: tint
                     )
-                    noteBar(&vertices, centerFrac: centerFrac, p: tailP, style: .holdTail, fade: tailFade)
+                    noteGem(&vertices, centerFrac: centerFrac, p: tailP, style: .holdTail, fade: tailFade, tint: tint)
                 }
-                noteBar(&vertices, centerFrac: centerFrac, p: headP, style: note.activeHitHold ? .holdActive : .holdHead, fade: headFade)
+                noteGem(&vertices, centerFrac: centerFrac, p: headP, style: note.activeHitHold ? .holdActive : .holdHead, fade: headFade, tint: tint)
             } else {
-                noteBar(&vertices, centerFrac: centerFrac, p: headP, style: .tap, fade: headFade)
+                noteGem(
+                    &vertices,
+                    centerFrac: centerFrac,
+                    p: headP,
+                    style: note.type == .swipe ? .accent : .tap,
+                    fade: headFade,
+                    tint: tint,
+                    swipeDirection: note.swipeDirection
+                )
             }
         }
 
-        // Hit effects: lane flash + particle burst per judgement.
-        var latestEffect: RhythmEffect?
+        // Hit effects: hologram glow + particle burst per successful judgement.
         for effect in model.effects {
-            if latestEffect == nil || effect.startTime > latestEffect!.startTime {
-                latestEffect = effect
-            }
-            guard effect.type != .miss else { continue }
-            let age = max(0, Float(audioTime - effect.startTime))
-            let t = min(1, age / Float(effect.duration))
-
-            let fracL = -1 + Float(effect.lane) * Stage.laneFracWidth
-            let flashAlpha = max(0, 1 - t * 2.2) * 0.32
-            if flashAlpha > 0.005 {
-                stageQuad(
-                    &vertices,
-                    fracLeft: fracL + 0.015, fracRight: fracL + Stage.laneFracWidth - 0.015,
-                    pBottom: 0, pTop: 0.40,
-                    colorBottom: SIMD4(1, 1, 1, flashAlpha),
-                    colorTop: SIMD4(1, 1, 1, 0)
-                )
-            }
-            hitParticles(&vertices, effect: effect, t: t)
+            drawHitHologram(effect, audioTime: audioTime, vertices: &vertices)
         }
         // Song progress bar.
         if model.songDuration > 0 {
@@ -1653,6 +2668,119 @@ private final class RhythmMetalRenderer {
         return 1
     }
 
+    private func drawStageMotion(audioTime: Double, tint: SIMD3<Float>, vertices: inout [RhythmVertex]) {
+        let count = RhythmVisualTuning.stageScanBandCount
+        // Stage motion should flow in the same direction as note travel (toward the hit line).
+        // Notes use (note.time - audioTime), which decreases over time => p moves downward.
+        let phase = (Float(audioTime) * RhythmVisualTuning.stageScanSpeed).truncatingRemainder(dividingBy: 1)
+        let wrappedPhase = phase < 0 ? phase + 1 : phase
+        let pulse = 0.5 + 0.5 * sin(Float(audioTime) * 5.0)
+
+        for index in 0..<count {
+            let rawLocal = (Float(index) / Float(count) - wrappedPhase).truncatingRemainder(dividingBy: 1)
+            let local = rawLocal < 0 ? rawLocal + 1 : rawLocal
+            let p = Stage.bottomP + (1 - Stage.bottomP) * local
+            let perspectiveWeight = 1 - max(0, min(1, p))
+            let thickness = 0.0035 + perspectiveWeight * 0.0045
+            let alpha = 0.020 + perspectiveWeight * 0.030 + pulse * 0.006
+            stageQuad(
+                &vertices,
+                fracLeft: -0.98,
+                fracRight: 0.98,
+                pBottom: max(Stage.bottomP, p - thickness),
+                pTop: min(1, p + thickness),
+                colorBottom: SIMD4(1, 1, 1, alpha),
+                colorTop: SIMD4(tint.x * 0.35 + 0.65, tint.y * 0.35 + 0.65, tint.z * 0.35 + 0.65, alpha * 0.22)
+            )
+        }
+
+        let anchorAlpha = 0.050 + pulse * 0.018
+        for lane in 0..<4 {
+            let fracL = -1 + Float(lane) * Stage.laneFracWidth
+            let inset = Stage.laneFracWidth * 0.11
+            stageQuad(
+                &vertices,
+                fracLeft: fracL + inset,
+                fracRight: fracL + Stage.laneFracWidth - inset,
+                pBottom: 0.17,
+                pTop: 0.18,
+                colorBottom: SIMD4(tint.x * 0.55 + 0.45, tint.y * 0.55 + 0.45, tint.z * 0.55 + 0.45, anchorAlpha),
+                colorTop: SIMD4(1, 1, 1, anchorAlpha * 0.42)
+            )
+        }
+    }
+
+    private func drawHoldRibbon(
+        _ vertices: inout [RhythmVertex],
+        centerFrac: Float,
+        headP: Float,
+        tailP: Float,
+        headFade: Float,
+        tailFade: Float,
+        active: Bool,
+        audioTime: Double,
+        tint: SIMD3<Float>
+    ) {
+        guard tailP > headP else { return }
+
+        let palette = notePalette(for: active ? .holdActive : .holdHead, tint: tint, fade: 1)
+        let bodyHalfFrac = Stage.laneFracWidth * 0.5 * 0.58
+        let edgeHalfFrac = Stage.laneFracWidth * 0.5 * 0.67
+        let spineHalfFrac = Stage.laneFracWidth * 0.5 * 0.13
+        let bodyAlpha: Float = active ? 0.64 : 0.46
+
+        stageQuad(
+            &vertices,
+            fracLeft: centerFrac - edgeHalfFrac,
+            fracRight: centerFrac + edgeHalfFrac,
+            pBottom: headP,
+            pTop: tailP,
+            colorBottom: SIMD4(palette.border.x, palette.border.y, palette.border.z, 0.34 * headFade),
+            colorTop: SIMD4(palette.border.x * 0.62, palette.border.y * 0.62, palette.border.z * 0.62, 0.14 * tailFade)
+        )
+        stageQuad(
+            &vertices,
+            fracLeft: centerFrac - bodyHalfFrac,
+            fracRight: centerFrac + bodyHalfFrac,
+            pBottom: headP,
+            pTop: tailP,
+            colorBottom: SIMD4(palette.bodyTop.x, palette.bodyTop.y, palette.bodyTop.z, bodyAlpha * headFade),
+            colorTop: SIMD4(palette.bodyBottom.x, palette.bodyBottom.y, palette.bodyBottom.z, bodyAlpha * 0.70 * tailFade),
+            emissive: active ? 0.44 : 0.26
+        )
+        stageQuad(
+            &vertices,
+            fracLeft: centerFrac - spineHalfFrac,
+            fracRight: centerFrac + spineHalfFrac,
+            pBottom: headP,
+            pTop: tailP,
+            colorBottom: SIMD4(1, 1, 1, (active ? 0.72 : 0.42) * headFade),
+            colorTop: SIMD4(palette.bodyTop.x, palette.bodyTop.y, palette.bodyTop.z, (active ? 0.38 : 0.20) * tailFade),
+            emissive: active ? 0.92 : 0.55
+        )
+
+        if RhythmVisualTuning.holdScanStripesEnabled {
+            let stripeCount = RhythmVisualTuning.holdScanStripeCount
+            let span = tailP - headP
+            let phase = Float(audioTime * (active ? 2.5 : 1.7)).truncatingRemainder(dividingBy: 1)
+            for index in 0..<stripeCount {
+                let local = (Float(index) / Float(stripeCount) + phase).truncatingRemainder(dividingBy: 1)
+                let scanP = headP + span * local
+                let scanAlpha = (active ? 0.34 : 0.18) * (1 - abs(local - 0.5) * 0.55)
+                stageQuad(
+                    &vertices,
+                    fracLeft: centerFrac - bodyHalfFrac * 0.92,
+                    fracRight: centerFrac + bodyHalfFrac * 0.92,
+                    pBottom: max(headP, scanP - 0.006),
+                    pTop: min(tailP, scanP + 0.006),
+                    colorBottom: SIMD4(1, 1, 1, scanAlpha),
+                    colorTop: SIMD4(palette.bodyTop.x, palette.bodyTop.y, palette.bodyTop.z, scanAlpha * 0.42),
+                    emissive: active ? 0.75 : 0.38
+                )
+            }
+        }
+    }
+
     private func drawJudgement(_ effect: RhythmEffect, audioTime: Double, vertices: inout [RhythmVertex]) {
         let age = max(0, Float(audioTime - effect.startTime))
         let t = min(1, age / Float(effect.duration))
@@ -1669,7 +2797,295 @@ private final class RhythmMetalRenderer {
                 alpha
             )
         }
-        drawTextCentered(judgementText(effect.type), y: -0.30, scale: 0.030 * pop, color: textColor, vertices: &vertices)
+        drawTextCentered(judgementText(effect.type), y: -0.30, scale: RhythmVisualTuning.judgementTextBaseScale * pop, color: textColor, emissive: effect.type == .miss ? 0.25 : 0.85, vertices: &vertices)
+    }
+
+    private func prewarmHitEffectPaths(audioTime: Double) {
+        guard !didPrewarmHitEffects else { return }
+        didPrewarmHitEffects = true
+
+        var warmupVertices: [RhythmVertex] = []
+        warmupVertices.reserveCapacity(2_500)
+        let startTime = audioTime - 0.02
+        for judgement in [JudgementType.perfect, .great, .good, .miss] {
+            let effect = RhythmEffect(
+                type: judgement,
+                lane: judgement.rawValue % 4,
+                startTime: startTime,
+                duration: 0.65,
+                isHoldNote: false
+            )
+            drawHitHologram(effect, audioTime: audioTime, vertices: &warmupVertices)
+            drawJudgement(effect, audioTime: audioTime, vertices: &warmupVertices)
+        }
+    }
+
+    private func drawHitHologram(_ effect: RhythmEffect, audioTime: Double, vertices: inout [RhythmVertex]) {
+        let age = max(0, Float(audioTime - effect.startTime))
+        let t = min(1, age / Float(effect.duration))
+        let fade = max(0, 1 - t)
+        let fastFlash = max(0, 1 - age / 0.12)
+
+        if effect.type == .miss {
+            let enabled = effect.isHoldNote
+                ? RhythmVisualTuning.holdMissReceptorFeedbackEnabled
+                : RhythmVisualTuning.missReceptorFeedbackEnabled
+            if enabled {
+                drawMissFeedback(effect, t: t, fade: fade, fastFlash: fastFlash, vertices: &vertices)
+            }
+            return
+        }
+
+        let color = hitHologramColor(for: effect.type)
+        let centerFrac = -1 + (Float(effect.lane) + 0.5) * Stage.laneFracWidth
+        let origin = project(frac: centerFrac, p: 0)
+
+        drawHitBeam(effect, origin: origin, color: color, t: t, fade: fade, fastFlash: fastFlash, vertices: &vertices)
+        drawHitPulse(centerFrac: centerFrac, origin: origin, color: color, t: t, fade: fade, fastFlash: fastFlash, vertices: &vertices)
+        drawHitReceptor(centerFrac: centerFrac, color: color, fade: fade, fastFlash: fastFlash, vertices: &vertices)
+        hitParticles(&vertices, effect: effect, t: t)
+    }
+
+    private func drawMissFeedback(
+        _ effect: RhythmEffect,
+        t: Float,
+        fade: Float,
+        fastFlash: Float,
+        vertices: inout [RhythmVertex]
+    ) {
+        let centerFrac = -1 + (Float(effect.lane) + 0.5) * Stage.laneFracWidth
+        let origin = project(frac: centerFrac, p: 0)
+        let fracL = -1 + Float(effect.lane) * Stage.laneFracWidth
+        let alpha = max(0, fade * 0.55 + fastFlash * 0.26)
+
+        stageQuad(
+            &vertices,
+            fracLeft: fracL + Stage.laneFracWidth * 0.08,
+            fracRight: fracL + Stage.laneFracWidth * 0.92,
+            pBottom: Stage.bottomP,
+            pTop: 0.62,
+            colorBottom: SIMD4(0.95, 0.10, 0.14, alpha * 0.34),
+            colorTop: SIMD4(0.28, 0.02, 0.04, 0),
+            emissive: 0.25
+        )
+
+        let size = (0.085 + 0.035 * t) * visualXScale
+        let height = 0.050 + 0.020 * t
+        let color = SIMD4<Float>(1, 0.16, 0.18, 0.74 * fade)
+        let shadow = SIMD4<Float>(0, 0, 0, 0.44 * fade)
+        diagonalBar(&vertices, center: SIMD2(origin.x + 0.004, origin.y - 0.004), halfWidth: size, halfHeight: height, rising: true, color: shadow)
+        diagonalBar(&vertices, center: SIMD2(origin.x + 0.004, origin.y - 0.004), halfWidth: size, halfHeight: height, rising: false, color: shadow)
+        diagonalBar(&vertices, center: origin, halfWidth: size, halfHeight: height, rising: true, color: color, emissive: 0.90)
+        diagonalBar(&vertices, center: origin, halfWidth: size, halfHeight: height, rising: false, color: color, emissive: 0.90)
+    }
+
+    private func drawHitBeam(
+        _ effect: RhythmEffect,
+        origin: SIMD2<Float>,
+        color: SIMD3<Float>,
+        t: Float,
+        fade: Float,
+        fastFlash: Float,
+        vertices: inout [RhythmVertex]
+    ) {
+        drawLaneHitHighlight(effect, color: color, t: t, fade: fade, fastFlash: fastFlash, vertices: &vertices)
+        drawScreenSpaceHitColumn(origin: origin, color: color, t: t, fade: fade, fastFlash: fastFlash, vertices: &vertices)
+    }
+
+    private func drawLaneHitHighlight(
+        _ effect: RhythmEffect,
+        color: SIMD3<Float>,
+        t: Float,
+        fade: Float,
+        fastFlash: Float,
+        vertices: inout [RhythmVertex]
+    ) {
+        let alpha = (fade * fade * 0.18) + (fastFlash * 0.14)
+        guard alpha > 0.004 else { return }
+
+        let fracL = -1 + Float(effect.lane) * Stage.laneFracWidth
+        stageQuad(
+            &vertices,
+            fracLeft: fracL + Stage.laneFracWidth * 0.06,
+            fracRight: fracL + Stage.laneFracWidth * 0.94,
+            pBottom: Stage.bottomP,
+            pTop: 1,
+            colorBottom: SIMD4(color.x, color.y, color.z, alpha),
+            colorTop: SIMD4(color.x, color.y, color.z, alpha * 0.08),
+            emissive: 0.35
+        )
+        stageQuad(
+            &vertices,
+            fracLeft: fracL + Stage.laneFracWidth * 0.28,
+            fracRight: fracL + Stage.laneFracWidth * 0.72,
+            pBottom: 0,
+            pTop: 1,
+            colorBottom: SIMD4(1, 1, 1, alpha * 0.46),
+            colorTop: SIMD4(1, 1, 1, 0),
+            emissive: 0.70
+        )
+    }
+
+    private func drawScreenSpaceHitColumn(
+        origin: SIMD2<Float>,
+        color: SIMD3<Float>,
+        t: Float,
+        fade: Float,
+        fastFlash: Float,
+        vertices: inout [RhythmVertex]
+    ) {
+        let columnAlpha = max(0, 1 - t * 1.55)
+        guard columnAlpha > 0.004 else { return }
+
+        let laneHalfWidth = Stage.laneFracWidth * Stage.bottomHalfWidth * visualXScale
+        let bottomY = origin.y - 0.018
+        let topY = min(0.50, origin.y + 0.76 + 0.16 * fastFlash)
+        let broadHalfWidth = laneHalfWidth * (0.26 + 0.06 * fastFlash)
+        let coreHalfWidth = laneHalfWidth * (0.105 + 0.035 * fastFlash)
+        let needleHalfWidth = laneHalfWidth * 0.030
+
+        quadCorners(
+            &vertices,
+            bl: SIMD2(origin.x - broadHalfWidth, bottomY),
+            br: SIMD2(origin.x + broadHalfWidth, bottomY),
+            tl: SIMD2(origin.x - broadHalfWidth * 0.28, topY),
+            tr: SIMD2(origin.x + broadHalfWidth * 0.28, topY),
+            colorBL: SIMD4(color.x, color.y, color.z, 0.18 * columnAlpha + 0.05 * fastFlash),
+            colorBR: SIMD4(color.x, color.y, color.z, 0.18 * columnAlpha + 0.05 * fastFlash),
+            colorTL: SIMD4(color.x, color.y, color.z, 0.02 * fade),
+            colorTR: SIMD4(color.x, color.y, color.z, 0.02 * fade),
+            emissive: 0.42
+        )
+        quadCorners(
+            &vertices,
+            bl: SIMD2(origin.x - coreHalfWidth, bottomY),
+            br: SIMD2(origin.x + coreHalfWidth, bottomY),
+            tl: SIMD2(origin.x - coreHalfWidth * 0.42, topY + 0.05),
+            tr: SIMD2(origin.x + coreHalfWidth * 0.42, topY + 0.05),
+            colorBL: SIMD4(1, 1, 1, 0.58 * columnAlpha + 0.18 * fastFlash),
+            colorBR: SIMD4(1, 1, 1, 0.58 * columnAlpha + 0.18 * fastFlash),
+            colorTL: SIMD4(1, 1, 1, 0.04 * fade),
+            colorTR: SIMD4(1, 1, 1, 0.04 * fade),
+            emissive: 1.15
+        )
+        quadCorners(
+            &vertices,
+            bl: SIMD2(origin.x - needleHalfWidth, bottomY - 0.012),
+            br: SIMD2(origin.x + needleHalfWidth, bottomY - 0.012),
+            tl: SIMD2(origin.x - needleHalfWidth * 0.36, topY + 0.11),
+            tr: SIMD2(origin.x + needleHalfWidth * 0.36, topY + 0.11),
+            colorBL: SIMD4(1, 1, 1, 0.95 * columnAlpha),
+            colorBR: SIMD4(1, 1, 1, 0.95 * columnAlpha),
+            colorTL: SIMD4(1, 1, 1, 0.06 * fade),
+            colorTR: SIMD4(1, 1, 1, 0.06 * fade),
+            emissive: 1.65
+        )
+    }
+
+    private func drawHitPulse(
+        centerFrac: Float,
+        origin: SIMD2<Float>,
+        color: SIMD3<Float>,
+        t: Float,
+        fade: Float,
+        fastFlash: Float,
+        vertices: inout [RhythmVertex]
+    ) {
+        let ringAlpha = fade * fade
+        let noteHalfWidth = beatNoteHalfFrac * Stage.bottomHalfWidth
+
+        let outerHalfFrac = beatNoteHalfFrac * (1.34 + 0.64 * t)
+        let outerHalfP = stageDiamondHalfP(centerP: 0, halfFrac: outerHalfFrac) * (1.08 + 0.12 * t)
+        stageDiamond(
+            &vertices,
+            centerFrac: centerFrac, p: 0,
+            halfFrac: outerHalfFrac, halfP: outerHalfP,
+            topColor: SIMD4(color.x, color.y, color.z, 0.20 * ringAlpha),
+            bottomColor: SIMD4(color.x, color.y, color.z, 0.08 * ringAlpha),
+            emissive: 0.58
+        )
+        let innerHalfFrac = beatNoteHalfFrac * (1.08 + 0.38 * t)
+        let innerHalfP = stageDiamondHalfP(centerP: 0, halfFrac: innerHalfFrac) * (0.98 + 0.10 * t)
+        stageDiamond(
+            &vertices,
+            centerFrac: centerFrac, p: 0,
+            halfFrac: innerHalfFrac, halfP: innerHalfP,
+            topColor: SIMD4(1, 1, 1, 0.34 * ringAlpha + 0.20 * fastFlash),
+            bottomColor: SIMD4(color.x, color.y, color.z, 0.26 * ringAlpha),
+            emissive: 0.90
+        )
+
+        let lineWidth = noteHalfWidth * (1.56 + 0.80 * t) * visualXScale
+        let scanAlpha = max(0, fade - 0.18 * t)
+        quad(
+            &vertices,
+            x: origin.x - lineWidth,
+            y: origin.y - 0.004,
+            w: lineWidth * 2,
+            h: 0.008,
+            color: SIMD4(1, 1, 1, 0.42 * scanAlpha),
+            emissive: 1.15
+        )
+        quad(
+            &vertices,
+            x: origin.x - lineWidth * 0.70,
+            y: origin.y + 0.028 + 0.020 * t,
+            w: lineWidth * 1.40,
+            h: 0.004,
+            color: SIMD4(color.x, color.y, color.z, 0.30 * scanAlpha),
+            emissive: 0.80
+        )
+        quad(
+            &vertices,
+            x: origin.x - lineWidth * 0.46,
+            y: origin.y - 0.034 - 0.012 * t,
+            w: lineWidth * 0.92,
+            h: 0.004,
+            color: SIMD4(1, 1, 1, 0.24 * scanAlpha),
+            emissive: 0.80
+        )
+    }
+
+    private func drawHitReceptor(
+        centerFrac: Float,
+        color: SIMD3<Float>,
+        fade: Float,
+        fastFlash: Float,
+        vertices: inout [RhythmVertex]
+    ) {
+        let alpha = max(0, min(1, fade * fade * 0.78 + fastFlash * 0.34))
+        guard alpha > 0.004 else { return }
+
+        let halfFrac = beatNoteHalfFrac
+        let halfP = stageDiamondHalfP(centerP: 0, halfFrac: halfFrac)
+        let coreHalfFrac = halfFrac * 0.34
+        let coreP = halfP * 0.10
+        let coreHalfP = stageDiamondHalfP(centerP: coreP, halfFrac: coreHalfFrac) * 1.18
+
+        stageDiamond(
+            &vertices,
+            centerFrac: centerFrac, p: 0,
+            halfFrac: halfFrac * 1.14, halfP: halfP * 1.14,
+            topColor: SIMD4(color.x, color.y, color.z, 0.12 * alpha),
+            bottomColor: SIMD4(color.x, color.y, color.z, 0.06 * alpha),
+            emissive: 0.45
+        )
+        stageDiamond(
+            &vertices,
+            centerFrac: centerFrac, p: 0,
+            halfFrac: halfFrac, halfP: halfP,
+            topColor: SIMD4(1, 0.92, 0.48, 0.40 * alpha),
+            bottomColor: SIMD4(color.x, color.y, color.z, 0.34 * alpha),
+            emissive: 0.90
+        )
+        stageDiamond(
+            &vertices,
+            centerFrac: centerFrac, p: coreP,
+            halfFrac: coreHalfFrac, halfP: coreHalfP,
+            topColor: SIMD4(1, 1, 1, 0.82 * alpha),
+            bottomColor: SIMD4(1, 0.90, 0.58, 0.58 * alpha),
+            emissive: 1.35
+        )
     }
 
     private func hitParticles(_ vertices: inout [RhythmVertex], effect: RhythmEffect, t: Float) {
@@ -1679,7 +3095,7 @@ private final class RhythmMetalRenderer {
         let centerFrac = -1 + (Float(effect.lane) + 0.5) * Stage.laneFracWidth
         let origin = project(frac: centerFrac, p: 0)
         let seed = UInt32(truncatingIfNeeded: effect.lane &+ Int(effect.startTime * 1000))
-        for index in 0..<9 {
+        for index in 0..<22 {
             // Deterministic pseudo-random spray derived from the effect identity,
             // so no extra per-particle state needs to live in the session.
             var h = seed &+ UInt32(index) &* 668_265_263
@@ -1687,64 +3103,228 @@ private final class RhythmMetalRenderer {
             h = h ^ (h >> 16)
             let r0 = Float(h & 0xFFFF) / 65_535
             let r1 = Float((h >> 16) & 0xFFFF) / 65_535
-            let angle = Float.pi * (0.12 + 0.76 * r0)
-            let speed = 0.30 + 0.50 * r1
-            let dist = speed * life * 0.42
-            let px = origin.x + cos(angle) * dist
-            let py = origin.y + sin(angle) * dist - 0.16 * life * life
-            let size = 0.020 * (1 - life * 0.65) * (0.7 + 0.6 * r1)
-            let whiten = 0.35 * (1 - life)
+            let angle = Float.pi * (0.10 + 0.80 * r0)
+            let speed = 0.36 + 0.86 * r1
+            let dist = speed * life * 0.44
+            let px = origin.x + cos(angle) * dist * visualXScale
+            let py = origin.y + sin(angle) * dist - 0.12 * life * life
+            let size = 0.025 * (1 - life * 0.72) * (0.68 + 0.62 * r1)
+            let whiten = 0.45 * (1 - life)
             let sparkColor = SIMD4<Float>(
                 base.x + (1 - base.x) * whiten,
                 base.y + (1 - base.y) * whiten,
                 base.z + (1 - base.z) * whiten,
                 (1 - life) * 0.95
             )
-            diamond(&vertices, cx: px, cy: py, radius: size, color: sparkColor)
+            diamond(&vertices, cx: px, cy: py, radius: size, color: sparkColor, emissive: 1.00)
+        }
+    }
+
+    private func hitHologramColor(for judgement: JudgementType) -> SIMD3<Float> {
+        switch judgement {
+        case .perfect: return SIMD3<Float>(1.00, 0.88, 0.28)
+        case .great: return SIMD3<Float>(0.35, 1.00, 0.66)
+        case .good, .okay: return SIMD3<Float>(0.38, 0.78, 1.00)
+        case .miss: return SIMD3<Float>(0.62, 0.62, 0.68)
         }
     }
 
     private enum NoteStyle {
         case tap
+        case accent
         case holdHead
         case holdTail
         case holdActive
     }
-
-    /// Sekai-style bar note: rounded capsule spanning most of the lane width,
-    /// drawn as border + colored body + bright core stripe, scaled by perspective.
-    private func noteBar(_ vertices: inout [RhythmVertex], centerFrac: Float, p: Float, style: NoteStyle, fade: Float) {
-        guard fade > 0.01 else { return }
-        let pos = project(frac: centerFrac, p: p)
-        let scale = perspectiveScale(p)
-        let halfWidth = Stage.laneFracWidth * 0.5 * Stage.bottomHalfWidth * 0.86 * scale
-        let halfHeight: Float = 0.040 * scale
-
-        let bodyTop: SIMD4<Float>
-        let bodyBottom: SIMD4<Float>
-        let border: SIMD4<Float>
+    
+    private struct NotePalette {
+        let bodyTop: SIMD3<Float>
+        let bodyBottom: SIMD3<Float>
+        let border: SIMD3<Float>
+        let emissive: Float
+    }
+    
+    private func notePalette(for style: NoteStyle, tint: SIMD3<Float>, fade: Float) -> NotePalette {
+        let readableTint = liftedColor(tint, minimumBrightness: 0.48)
+        let styleColor: SIMD3<Float>
+        let emissive: Float
+        
         switch style {
         case .tap:
-            bodyTop = SIMD4(0.45, 0.85, 1, fade)
-            bodyBottom = SIMD4(0.10, 0.55, 0.95, fade)
-            border = SIMD4(0.04, 0.26, 0.55, fade)
+            styleColor = mix(readableTint, SIMD3<Float>(0.36, 0.78, 1.00), amount: 0.24)
+            emissive = 0.50
+        case .accent:
+            styleColor = mix(readableTint, SIMD3<Float>(1.00, 0.42, 0.86), amount: 0.28)
+            emissive = 0.62
         case .holdHead, .holdTail:
-            bodyTop = SIMD4(0.55, 1, 0.72, fade)
-            bodyBottom = SIMD4(0.12, 0.78, 0.42, fade)
-            border = SIMD4(0.03, 0.42, 0.22, fade)
+            styleColor = mix(readableTint, SIMD3<Float>(0.38, 1.00, 0.66), amount: 0.22)
+            emissive = 0.48
         case .holdActive:
-            bodyTop = SIMD4(0.72, 1, 0.84, fade)
-            bodyBottom = SIMD4(0.30, 0.95, 0.58, fade)
-            border = SIMD4(0.08, 0.55, 0.30, fade)
+            styleColor = mix(readableTint, SIMD3<Float>(0.70, 1.00, 0.84), amount: 0.30)
+            emissive = 0.72
+        }
+        
+        return NotePalette(
+            bodyTop: lighten(styleColor, amount: style == .accent ? 0.30 : 0.24),
+            bodyBottom: darken(styleColor, amount: style == .tap ? 0.24 : 0.18),
+            border: darken(styleColor, amount: 0.58),
+            emissive: emissive * fade
+        )
+    }
+    
+    private func liftedColor(_ color: SIMD3<Float>, minimumBrightness: Float) -> SIMD3<Float> {
+        let brightness = max(color.x, max(color.y, color.z))
+        guard brightness < minimumBrightness else { return color }
+        let boost = brightness < 0.01 ? 1 : minimumBrightness / brightness
+        return brightness < 0.01 ? SIMD3<Float>(0.45, 0.55, 1.0) : clampColor(color * boost)
+    }
+    
+    private func mix(_ lhs: SIMD3<Float>, _ rhs: SIMD3<Float>, amount: Float) -> SIMD3<Float> {
+        lhs * (1 - amount) + rhs * amount
+    }
+    
+    private func lighten(_ color: SIMD3<Float>, amount: Float) -> SIMD3<Float> {
+        clampColor(mix(color, SIMD3<Float>(1, 1, 1), amount: amount))
+    }
+    
+    private func darken(_ color: SIMD3<Float>, amount: Float) -> SIMD3<Float> {
+        clampColor(color * (1 - amount))
+    }
+    
+    private func clampColor(_ color: SIMD3<Float>) -> SIMD3<Float> {
+        SIMD3<Float>(
+            max(0, min(1, color.x)),
+            max(0, min(1, color.y)),
+            max(0, min(1, color.z))
+        )
+    }
+
+    /// Faceted note gem: glow shell + dark rim + colored face + bright core,
+    /// projected as a tile on the highway plane.
+    private func noteGem(
+        _ vertices: inout [RhythmVertex],
+        centerFrac: Float,
+        p: Float,
+        style: NoteStyle,
+        fade: Float,
+        tint: SIMD3<Float>,
+        swipeDirection: SwipeDirection = .none
+    ) {
+        guard fade > 0.01 else { return }
+        let noteGlow = RhythmVisualTuning.noteEmissiveScale
+        let centerP = max(Stage.bottomP, min(1, p))
+        let halfFrac = beatNoteHalfFrac
+        let halfP = stageDiamondHalfP(centerP: centerP, halfFrac: halfFrac)
+
+        let palette = notePalette(for: style, tint: tint, fade: fade)
+        let bodyTop = SIMD4(palette.bodyTop.x, palette.bodyTop.y, palette.bodyTop.z, fade)
+        let bodyBottom = SIMD4(palette.bodyBottom.x, palette.bodyBottom.y, palette.bodyBottom.z, fade)
+        let border = SIMD4(palette.border.x, palette.border.y, palette.border.z, fade)
+
+        stageDiamond(&vertices, centerFrac: centerFrac, p: centerP - halfP * 0.08, halfFrac: halfFrac * 1.08, halfP: halfP * 0.94, topColor: SIMD4(0, 0, 0, fade * 0.08), bottomColor: SIMD4(0, 0, 0, fade * 0.18))
+        stageDiamond(&vertices, centerFrac: centerFrac, p: centerP, halfFrac: halfFrac * RhythmVisualTuning.noteBorderScale, halfP: halfP * RhythmVisualTuning.noteBorderScale, topColor: border, bottomColor: border)
+        stageDiamond(&vertices, centerFrac: centerFrac, p: centerP, halfFrac: halfFrac, halfP: halfP, topColor: bodyTop, bottomColor: bodyBottom, emissive: palette.emissive * noteGlow)
+        let coreP = centerP + halfP * 0.10
+        let coreHalfFrac = halfFrac * 0.34
+        let coreHalfP = stageDiamondHalfP(centerP: coreP, halfFrac: coreHalfFrac) * 1.18
+        let shadeP = centerP - halfP * 0.18
+        let shadeHalfFrac = halfFrac * 0.26
+        let shadeHalfP = stageDiamondHalfP(centerP: shadeP, halfFrac: shadeHalfFrac)
+        stageDiamond(&vertices, centerFrac: centerFrac, p: coreP, halfFrac: coreHalfFrac, halfP: coreHalfP, topColor: SIMD4(1, 1, 1, fade * 0.98), bottomColor: SIMD4(1, 1, 1, fade * 0.58), emissive: 1.35 * noteGlow)
+        stageDiamond(&vertices, centerFrac: centerFrac, p: shadeP, halfFrac: shadeHalfFrac, halfP: shadeHalfP, topColor: SIMD4(0, 0, 0, fade * 0.08), bottomColor: SIMD4(0, 0, 0, fade * 0.18))
+        if style == .accent {
+            drawSwipeMarker(&vertices, centerFrac: centerFrac, p: centerP, halfFrac: halfFrac, halfP: halfP, direction: swipeDirection, fade: fade)
+        }
+    }
+
+    private func drawSwipeMarker(
+        _ vertices: inout [RhythmVertex],
+        centerFrac: Float,
+        p: Float,
+        halfFrac: Float,
+        halfP: Float,
+        direction: SwipeDirection,
+        fade: Float
+    ) {
+        let center = project(frac: centerFrac, p: p)
+        let xHalf = abs(project(frac: centerFrac + halfFrac * 0.45, p: p).x - center.x)
+        let yHalf = abs(project(frac: centerFrac, p: p + halfP * 0.56).y - center.y)
+        let marker = SIMD4<Float>(1, 1, 1, RhythmVisualTuning.swipeMarkerAlpha * fade)
+        let shadow = SIMD4<Float>(0.18, 0.02, 0.22, 0.42 * fade)
+        let noteGlow = RhythmVisualTuning.noteEmissiveScale
+
+        func markerTriangle(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ c: SIMD2<Float>, color: SIMD4<Float>) {
+            triangle(&vertices, a: a, b: b, c: c, color: color, emissive: color.w > 0.5 ? 0.95 * noteGlow : 0)
         }
 
-        capsule(&vertices, cx: pos.x, cy: pos.y, halfWidth: halfWidth, halfHeight: halfHeight, topColor: border, bottomColor: border)
-        capsule(&vertices, cx: pos.x, cy: pos.y, halfWidth: halfWidth - 0.010 * scale, halfHeight: halfHeight - 0.008 * scale, topColor: bodyTop, bottomColor: bodyBottom)
-        capsule(&vertices, cx: pos.x, cy: pos.y, halfWidth: halfWidth * 0.62, halfHeight: halfHeight * 0.26, topColor: SIMD4(1, 1, 1, fade * 0.95), bottomColor: SIMD4(1, 1, 1, fade * 0.75))
+        switch direction {
+        case .left:
+            markerTriangle(
+                SIMD2(center.x - xHalf * 0.95, center.y),
+                SIMD2(center.x + xHalf * 0.32, center.y + yHalf * 0.76),
+                SIMD2(center.x + xHalf * 0.32, center.y - yHalf * 0.76),
+                color: shadow
+            )
+            markerTriangle(
+                SIMD2(center.x - xHalf * 0.78, center.y),
+                SIMD2(center.x + xHalf * 0.22, center.y + yHalf * 0.58),
+                SIMD2(center.x + xHalf * 0.22, center.y - yHalf * 0.58),
+                color: marker
+            )
+        case .right:
+            markerTriangle(
+                SIMD2(center.x + xHalf * 0.95, center.y),
+                SIMD2(center.x - xHalf * 0.32, center.y + yHalf * 0.76),
+                SIMD2(center.x - xHalf * 0.32, center.y - yHalf * 0.76),
+                color: shadow
+            )
+            markerTriangle(
+                SIMD2(center.x + xHalf * 0.78, center.y),
+                SIMD2(center.x - xHalf * 0.22, center.y + yHalf * 0.58),
+                SIMD2(center.x - xHalf * 0.22, center.y - yHalf * 0.58),
+                color: marker
+            )
+        case .up:
+            markerTriangle(
+                SIMD2(center.x, center.y + yHalf * 0.95),
+                SIMD2(center.x - xHalf * 0.82, center.y - yHalf * 0.22),
+                SIMD2(center.x + xHalf * 0.82, center.y - yHalf * 0.22),
+                color: shadow
+            )
+            markerTriangle(
+                SIMD2(center.x, center.y + yHalf * 0.76),
+                SIMD2(center.x - xHalf * 0.62, center.y - yHalf * 0.16),
+                SIMD2(center.x + xHalf * 0.62, center.y - yHalf * 0.16),
+                color: marker
+            )
+        case .down:
+            markerTriangle(
+                SIMD2(center.x, center.y - yHalf * 0.95),
+                SIMD2(center.x - xHalf * 0.82, center.y + yHalf * 0.22),
+                SIMD2(center.x + xHalf * 0.82, center.y + yHalf * 0.22),
+                color: shadow
+            )
+            markerTriangle(
+                SIMD2(center.x, center.y - yHalf * 0.76),
+                SIMD2(center.x - xHalf * 0.62, center.y + yHalf * 0.16),
+                SIMD2(center.x + xHalf * 0.62, center.y + yHalf * 0.16),
+                color: marker
+            )
+        case .none:
+            quad(
+                &vertices,
+                x: center.x - xHalf * 0.62,
+                y: center.y - yHalf * 0.10,
+                w: xHalf * 1.24,
+                h: yHalf * 0.20,
+                color: marker,
+                emissive: 0.95
+            )
+        }
     }
 
     /// Horizontal capsule (rounded-ended bar) with a vertical color gradient.
-    private func capsule(_ vertices: inout [RhythmVertex], cx: Float, cy: Float, halfWidth: Float, halfHeight: Float, topColor: SIMD4<Float>, bottomColor: SIMD4<Float>) {
+    private func capsule(_ vertices: inout [RhythmVertex], cx: Float, cy: Float, halfWidth: Float, halfHeight: Float, topColor: SIMD4<Float>, bottomColor: SIMD4<Float>, emissive: Float = 0) {
         guard halfWidth > 0, halfHeight > 0 else { return }
         let straightHalf = max(0, halfWidth - halfHeight)
         quadCorners(
@@ -1753,7 +3333,8 @@ private final class RhythmMetalRenderer {
             br: SIMD2(cx + straightHalf, cy - halfHeight),
             tl: SIMD2(cx - straightHalf, cy + halfHeight),
             tr: SIMD2(cx + straightHalf, cy + halfHeight),
-            colorBL: bottomColor, colorBR: bottomColor, colorTL: topColor, colorTR: topColor
+            colorBL: bottomColor, colorBR: bottomColor, colorTL: topColor, colorTR: topColor,
+            emissive: emissive
         )
         // Rounded end caps as half-disc fans.
         let segments = 8
@@ -1772,47 +3353,115 @@ private final class RhythmMetalRenderer {
                 )
                 let c0 = sin(a0) > 0 ? topColor : bottomColor
                 let c1 = sin(a1) > 0 ? topColor : bottomColor
-                vertices.append(RhythmVertex(position: SIMD2(endX, cy), color: midColor))
-                vertices.append(RhythmVertex(position: SIMD2(endX + cos(a0) * halfHeight, cy + sin(a0) * halfHeight), color: c0))
-                vertices.append(RhythmVertex(position: SIMD2(endX + cos(a1) * halfHeight, cy + sin(a1) * halfHeight), color: c1))
+                vertices.append(RhythmVertex(position: SIMD2(endX, cy), color: midColor, emissive: emissive))
+                vertices.append(RhythmVertex(position: SIMD2(endX + cos(a0) * halfHeight, cy + sin(a0) * halfHeight), color: c0, emissive: emissive))
+                vertices.append(RhythmVertex(position: SIMD2(endX + cos(a1) * halfHeight, cy + sin(a1) * halfHeight), color: c1, emissive: emissive))
             }
         }
     }
 
-    private func diamond(_ vertices: inout [RhythmVertex], cx: Float, cy: Float, radius: Float, color: SIMD4<Float>) {
-        let top = RhythmVertex(position: SIMD2(cx, cy + radius), color: color)
-        let bottom = RhythmVertex(position: SIMD2(cx, cy - radius), color: color)
-        let left = RhythmVertex(position: SIMD2(cx - radius * 0.62, cy), color: color)
-        let right = RhythmVertex(position: SIMD2(cx + radius * 0.62, cy), color: color)
-        vertices.append(contentsOf: [top, left, right, bottom, right, left])
+    private func diamond(_ vertices: inout [RhythmVertex], cx: Float, cy: Float, radius: Float, color: SIMD4<Float>, emissive: Float = 0) {
+        let top = RhythmVertex(position: SIMD2(cx, cy + radius), color: color, emissive: emissive)
+        let bottom = RhythmVertex(position: SIMD2(cx, cy - radius), color: color, emissive: emissive)
+        let halfWidth = radius * 0.62 * visualXScale
+        let left = RhythmVertex(position: SIMD2(cx - halfWidth, cy), color: color, emissive: emissive)
+        let right = RhythmVertex(position: SIMD2(cx + halfWidth, cy), color: color, emissive: emissive)
+        vertices.append(top)
+        vertices.append(left)
+        vertices.append(right)
+        vertices.append(bottom)
+        vertices.append(right)
+        vertices.append(left)
+    }
+
+    private func gemDiamond(_ vertices: inout [RhythmVertex], cx: Float, cy: Float, halfWidth: Float, halfHeight: Float, topColor: SIMD4<Float>, bottomColor: SIMD4<Float>, emissive: Float = 0) {
+        guard halfWidth > 0, halfHeight > 0 else { return }
+        let scaledHalfWidth = halfWidth * visualXScale
+        let midColor = SIMD4<Float>(
+            (topColor.x + bottomColor.x) * 0.5,
+            (topColor.y + bottomColor.y) * 0.5,
+            (topColor.z + bottomColor.z) * 0.5,
+            (topColor.w + bottomColor.w) * 0.5
+        )
+        let top = RhythmVertex(position: SIMD2(cx, cy + halfHeight), color: topColor, emissive: emissive)
+        let bottom = RhythmVertex(position: SIMD2(cx, cy - halfHeight), color: bottomColor, emissive: emissive)
+        let left = RhythmVertex(position: SIMD2(cx - scaledHalfWidth, cy), color: midColor, emissive: emissive)
+        let right = RhythmVertex(position: SIMD2(cx + scaledHalfWidth, cy), color: midColor, emissive: emissive)
+        vertices.append(top)
+        vertices.append(left)
+        vertices.append(right)
+        vertices.append(bottom)
+        vertices.append(right)
+        vertices.append(left)
+    }
+
+    private func stageDiamondHalfP(centerP: Float, halfFrac: Float) -> Float {
+        let safeP = max(Stage.bottomP, min(1, centerP))
+        let scale = perspectiveScale(safeP)
+        let xHalfClip = halfFrac * Stage.bottomHalfWidth * scale * highwayXScale
+        let desiredYHalf = xHalfClip * max(0.1, viewportAspect) * 0.62
+        let depthDenominator = 1 + Stage.depth * max(safeP, Stage.bottomP)
+        let norm = Stage.depth / (1 + Stage.depth)
+        let dyDP = (Stage.topY - Stage.hitY) * Stage.depth / (norm * depthDenominator * depthDenominator)
+        return min(0.14, max(0.006, desiredYHalf / max(0.001, dyDP)))
+    }
+
+    private func stageDiamond(_ vertices: inout [RhythmVertex], centerFrac: Float, p: Float, halfFrac: Float, halfP: Float, topColor: SIMD4<Float>, bottomColor: SIMD4<Float>, emissive: Float = 0) {
+        guard halfFrac > 0, halfP > 0 else { return }
+        let centerP = max(Stage.bottomP, min(1, p))
+        let topP = min(1, centerP + halfP)
+        let bottomP = max(Stage.bottomP, centerP - halfP)
+        let midColor = SIMD4<Float>(
+            (topColor.x + bottomColor.x) * 0.5,
+            (topColor.y + bottomColor.y) * 0.5,
+            (topColor.z + bottomColor.z) * 0.5,
+            (topColor.w + bottomColor.w) * 0.5
+        )
+        let top = RhythmVertex(position: project(frac: centerFrac, p: topP), color: topColor, emissive: emissive)
+        let bottom = RhythmVertex(position: project(frac: centerFrac, p: bottomP), color: bottomColor, emissive: emissive)
+        let left = RhythmVertex(position: project(frac: centerFrac - halfFrac, p: centerP), color: midColor, emissive: emissive)
+        let right = RhythmVertex(position: project(frac: centerFrac + halfFrac, p: centerP), color: midColor, emissive: emissive)
+        vertices.append(top)
+        vertices.append(left)
+        vertices.append(right)
+        vertices.append(bottom)
+        vertices.append(right)
+        vertices.append(left)
     }
 
     /// Quad in highway space: lateral fractions + track distances, projected.
-    private func stageQuad(_ vertices: inout [RhythmVertex], fracLeft: Float, fracRight: Float, pBottom: Float, pTop: Float, colorBottom: SIMD4<Float>, colorTop: SIMD4<Float>) {
+    private func stageQuad(_ vertices: inout [RhythmVertex], fracLeft: Float, fracRight: Float, pBottom: Float, pTop: Float, colorBottom: SIMD4<Float>, colorTop: SIMD4<Float>, emissive: Float = 0) {
         stageQuadCorners(
             &vertices,
             fracLeft: fracLeft, fracRight: fracRight, pBottom: pBottom, pTop: pTop,
-            colorBL: colorBottom, colorBR: colorBottom, colorTL: colorTop, colorTR: colorTop
+            colorBL: colorBottom, colorBR: colorBottom, colorTL: colorTop, colorTR: colorTop,
+            emissive: emissive
         )
     }
 
-    private func stageQuadCorners(_ vertices: inout [RhythmVertex], fracLeft: Float, fracRight: Float, pBottom: Float, pTop: Float, colorBL: SIMD4<Float>, colorBR: SIMD4<Float>, colorTL: SIMD4<Float>, colorTR: SIMD4<Float>) {
+    private func stageQuadCorners(_ vertices: inout [RhythmVertex], fracLeft: Float, fracRight: Float, pBottom: Float, pTop: Float, colorBL: SIMD4<Float>, colorBR: SIMD4<Float>, colorTL: SIMD4<Float>, colorTR: SIMD4<Float>, emissive: Float = 0) {
         quadCorners(
             &vertices,
             bl: project(frac: fracLeft, p: pBottom),
             br: project(frac: fracRight, p: pBottom),
             tl: project(frac: fracLeft, p: pTop),
             tr: project(frac: fracRight, p: pTop),
-            colorBL: colorBL, colorBR: colorBR, colorTL: colorTL, colorTR: colorTR
+            colorBL: colorBL, colorBR: colorBR, colorTL: colorTL, colorTR: colorTR,
+            emissive: emissive
         )
     }
 
-    private func quadCorners(_ vertices: inout [RhythmVertex], bl: SIMD2<Float>, br: SIMD2<Float>, tl: SIMD2<Float>, tr: SIMD2<Float>, colorBL: SIMD4<Float>, colorBR: SIMD4<Float>, colorTL: SIMD4<Float>, colorTR: SIMD4<Float>) {
-        let a = RhythmVertex(position: bl, color: colorBL)
-        let b = RhythmVertex(position: br, color: colorBR)
-        let c = RhythmVertex(position: tl, color: colorTL)
-        let d = RhythmVertex(position: tr, color: colorTR)
-        vertices.append(contentsOf: [a, b, c, b, d, c])
+    private func quadCorners(_ vertices: inout [RhythmVertex], bl: SIMD2<Float>, br: SIMD2<Float>, tl: SIMD2<Float>, tr: SIMD2<Float>, colorBL: SIMD4<Float>, colorBR: SIMD4<Float>, colorTL: SIMD4<Float>, colorTR: SIMD4<Float>, emissive: Float = 0) {
+        let a = RhythmVertex(position: bl, color: colorBL, emissive: emissive)
+        let b = RhythmVertex(position: br, color: colorBR, emissive: emissive)
+        let c = RhythmVertex(position: tl, color: colorTL, emissive: emissive)
+        let d = RhythmVertex(position: tr, color: colorTR, emissive: emissive)
+        vertices.append(a)
+        vertices.append(b)
+        vertices.append(c)
+        vertices.append(b)
+        vertices.append(d)
+        vertices.append(c)
     }
 
     private func textWidth(_ text: String, scale: Float) -> Float {
@@ -1823,8 +3472,8 @@ private final class RhythmMetalRenderer {
         return max(0, width - scale * (RhythmTextStyle.characterAdvance - 5 * RhythmTextStyle.cellWidth))
     }
 
-    private func drawTextCentered(_ text: String, y: Float, scale: Float, color: SIMD4<Float>, vertices: inout [RhythmVertex]) {
-        drawText(text, x: -textWidth(text, scale: scale) / 2, y: y, scale: scale, color: color, vertices: &vertices)
+    private func drawTextCentered(_ text: String, y: Float, scale: Float, color: SIMD4<Float>, emissive: Float = 0, vertices: inout [RhythmVertex]) {
+        drawText(text, x: -textWidth(text, scale: scale) / 2, y: y, scale: scale, color: color, emissive: emissive, vertices: &vertices)
     }
 
     private func color(for judgement: JudgementType, alpha: Float) -> SIMD4<Float> {
@@ -1845,16 +3494,55 @@ private final class RhythmMetalRenderer {
         }
     }
 
-    private func quad(_ vertices: inout [RhythmVertex], x: Float, y: Float, w: Float, h: Float, color: SIMD4<Float>) {
-        let a = RhythmVertex(position: SIMD2(x, y), color: color)
-        let b = RhythmVertex(position: SIMD2(x + w, y), color: color)
-        let c = RhythmVertex(position: SIMD2(x, y + h), color: color)
-        let d = RhythmVertex(position: SIMD2(x + w, y + h), color: color)
-        vertices.append(contentsOf: [a, b, c, b, d, c])
+    private func quad(_ vertices: inout [RhythmVertex], x: Float, y: Float, w: Float, h: Float, color: SIMD4<Float>, emissive: Float = 0) {
+        let a = RhythmVertex(position: SIMD2(x, y), color: color, emissive: emissive)
+        let b = RhythmVertex(position: SIMD2(x + w, y), color: color, emissive: emissive)
+        let c = RhythmVertex(position: SIMD2(x, y + h), color: color, emissive: emissive)
+        let d = RhythmVertex(position: SIMD2(x + w, y + h), color: color, emissive: emissive)
+        vertices.append(a)
+        vertices.append(b)
+        vertices.append(c)
+        vertices.append(b)
+        vertices.append(d)
+        vertices.append(c)
     }
 
-    private func drawText(_ text: String, x: Float, y: Float, scale: Float, color: SIMD4<Float>, vertices: inout [RhythmVertex]) {
-        textCache.appendText(text, x: x, y: y, scale: scale, color: color, glyphs: glyphs, vertices: &vertices, makeQuad: quad)
+    private func triangle(_ vertices: inout [RhythmVertex], a: SIMD2<Float>, b: SIMD2<Float>, c: SIMD2<Float>, color: SIMD4<Float>, emissive: Float = 0) {
+        vertices.append(RhythmVertex(position: a, color: color, emissive: emissive))
+        vertices.append(RhythmVertex(position: b, color: color, emissive: emissive))
+        vertices.append(RhythmVertex(position: c, color: color, emissive: emissive))
+    }
+
+    private func diagonalBar(
+        _ vertices: inout [RhythmVertex],
+        center: SIMD2<Float>,
+        halfWidth: Float,
+        halfHeight: Float,
+        rising: Bool,
+        color: SIMD4<Float>,
+        emissive: Float = 0
+    ) {
+        let start = SIMD2(center.x - halfWidth, center.y + (rising ? -halfHeight : halfHeight))
+        let end = SIMD2(center.x + halfWidth, center.y + (rising ? halfHeight : -halfHeight))
+        let direction = end - start
+        let length = max(0.001, sqrt(direction.x * direction.x + direction.y * direction.y))
+        let normal = SIMD2(-direction.y / length, direction.x / length) * 0.012
+        quadCorners(
+            &vertices,
+            bl: start - normal,
+            br: start + normal,
+            tl: end - normal,
+            tr: end + normal,
+            colorBL: color,
+            colorBR: color,
+            colorTL: color,
+            colorTR: color,
+            emissive: emissive
+        )
+    }
+
+    private func drawText(_ text: String, x: Float, y: Float, scale: Float, color: SIMD4<Float>, emissive: Float = 0, vertices: inout [RhythmVertex]) {
+        textCache.appendText(text, x: x, y: y, scale: scale, color: color, emissive: emissive, glyphs: glyphs, vertices: &vertices, makeQuad: quad)
     }
 
     private let glyphs: [Character: [Int]] = [

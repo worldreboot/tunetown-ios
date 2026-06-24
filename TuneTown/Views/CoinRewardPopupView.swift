@@ -59,38 +59,29 @@ struct CoinRewardPopupView: View {
     }
     
     var body: some View {
-        ZStack {
-            // Dimmed background
-            Color.black.opacity(0.7)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    onDismiss()
-                }
-            
-            // Popup card
-            VStack(spacing: 20) {
-                // Coin icon
-                AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                } placeholder: {
-                    Image(systemName: "dollarsign.circle.fill")
-                        .resizable()
-                        .foregroundColor(coinStrokeColor(for: coinsAwarded))
-                }
-                .frame(width: 60, height: 60)
-                .scaleEffect(1.0 + animationProgress * 0.2)
-                .animation(.easeInOut(duration: 0.3).repeatCount(3, autoreverses: true), value: animationProgress)
-                
-                // Title
-                Text("Coins Earned!")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-                
-                // Coins awarded
-                HStack(spacing: 8) {
+        GeometryReader { geometry in
+            let isCompactLandscape = geometry.size.width > geometry.size.height && geometry.size.height < 430
+            let cardWidth = min(geometry.size.width - (isCompactLandscape ? 48 : 80), isCompactLandscape ? 420 : 360)
+            let cardPadding: CGFloat = isCompactLandscape ? 18 : 24
+            let contentSpacing: CGFloat = isCompactLandscape ? 12 : 20
+            let heroIconSize: CGFloat = isCompactLandscape ? 44 : 60
+            let amountIconSize: CGFloat = isCompactLandscape ? 34 : 48
+            let amountFontSize: CGFloat = isCompactLandscape ? 34 : 48
+            let balanceFontSize: CGFloat = isCompactLandscape ? 20 : 24
+            let balanceIconSize: CGFloat = isCompactLandscape ? 17 : 20
+            let buttonVerticalPadding: CGFloat = isCompactLandscape ? 11 : 16
+
+            ZStack {
+                // Dimmed background
+                Color.black.opacity(0.7)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        onDismiss()
+                    }
+
+                // Popup card
+                VStack(spacing: contentSpacing) {
+                    // Coin icon
                     AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                         image
                             .resizable()
@@ -100,21 +91,18 @@ struct CoinRewardPopupView: View {
                             .resizable()
                             .foregroundColor(coinStrokeColor(for: coinsAwarded))
                     }
-                    .frame(width: 48, height: 48)
-                    
-                    strokedText("+\(String(format: "%.2f", coinsAwarded))", fontSize: 48, amount: coinsAwarded)
-                }
-                
-                // Balance animation
-                VStack(spacing: 8) {
-                    Text("Balance")
-                        .font(.caption)
-                        .foregroundColor(.gray)
-                    
-                    HStack(spacing: 4) {
-                        strokedText("\(String(format: "%.2f", displayedBalance))", fontSize: 24, amount: displayedBalance)
-                            .contentTransition(.numericText())
-                        
+                    .frame(width: heroIconSize, height: heroIconSize)
+                    .scaleEffect(1.0 + animationProgress * 0.2)
+                    .animation(.easeInOut(duration: 0.3).repeatCount(3, autoreverses: true), value: animationProgress)
+
+                    // Title
+                    Text("Coins Earned!")
+                        .font(isCompactLandscape ? .headline : .title2)
+                        .fontWeight(.bold)
+                        .foregroundColor(.white)
+
+                    // Coins awarded
+                    HStack(spacing: 8) {
                         AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                             image
                                 .resizable()
@@ -122,30 +110,59 @@ struct CoinRewardPopupView: View {
                         } placeholder: {
                             Image(systemName: "dollarsign.circle.fill")
                                 .resizable()
-                                .foregroundColor(coinStrokeColor(for: displayedBalance))
+                                .foregroundColor(coinStrokeColor(for: coinsAwarded))
                         }
-                        .frame(width: 20, height: 20)
+                        .frame(width: amountIconSize, height: amountIconSize)
+
+                        strokedText("+\(String(format: "%.2f", coinsAwarded))", fontSize: amountFontSize, amount: coinsAwarded)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.68)
+                    }
+
+                    // Balance animation
+                    VStack(spacing: isCompactLandscape ? 5 : 8) {
+                        Text("Balance")
+                            .font(.caption)
+                            .foregroundColor(.gray)
+
+                        HStack(spacing: 4) {
+                            strokedText("\(String(format: "%.2f", displayedBalance))", fontSize: balanceFontSize, amount: displayedBalance)
+                                .contentTransition(.numericText())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.74)
+
+                            AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                                image
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                            } placeholder: {
+                                Image(systemName: "dollarsign.circle.fill")
+                                    .resizable()
+                                    .foregroundColor(coinStrokeColor(for: displayedBalance))
+                            }
+                            .frame(width: balanceIconSize, height: balanceIconSize)
+                        }
+                    }
+
+                    // Dismiss button
+                    Button(action: onDismiss) {
+                        Text("Continue")
+                            .font(.headline)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, buttonVerticalPadding)
+                            .background(Color(red: 127/255, green: 108/255, blue: 255/255))
+                            .cornerRadius(12)
                     }
                 }
-                
-                // Dismiss button
-                Button(action: onDismiss) {
-                    Text("Continue")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color(red: 127/255, green: 108/255, blue: 255/255))
-                        .cornerRadius(12)
-                }
+                .padding(cardPadding)
+                .frame(width: max(280, cardWidth))
+                .background(
+                    RoundedRectangle(cornerRadius: 20)
+                        .fill(Color(red: 0.1, green: 0.1, blue: 0.15))
+                        .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
+                )
             }
-            .padding(24)
-            .background(
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(Color(red: 0.1, green: 0.1, blue: 0.15))
-                    .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
-            )
-            .padding(.horizontal, 40)
         }
         .onAppear {
             // Start coin animation
@@ -162,4 +179,3 @@ struct CoinRewardPopupView: View {
         }
     }
 }
-

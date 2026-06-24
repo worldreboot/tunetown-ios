@@ -1,4 +1,7 @@
 #!/bin/bash
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
 set -e
 
 echo "🚀 TuneTown - TestFlight Submission Script"
@@ -12,7 +15,7 @@ BUNDLE_ID="com.liglius.tunetown"
 TEAM_ID="5X83WQBKD2"
 ARCHIVE_PATH="./build/${PROJECT_NAME}.xcarchive"
 EXPORT_PATH="./build/export"
-EXPORT_OPTIONS_PLIST="./ExportOptions.plist"
+EXPORT_OPTIONS_PLIST="./config/export/ExportOptions.plist"
 
 # Colors for output
 RED='\033[0;31m'
@@ -47,9 +50,10 @@ fi
 mkdir -p build
 mkdir -p "${EXPORT_PATH}"
 
-# Check if ExportOptions.plist exists, create if not
+# Check if config/export/ExportOptions.plist exists, create if not
 if [ ! -f "${EXPORT_OPTIONS_PLIST}" ]; then
-    echo -e "${YELLOW}⚠️  ExportOptions.plist not found. Creating default...${NC}"
+    mkdir -p "$(dirname "${EXPORT_OPTIONS_PLIST}")"
+    echo -e "${YELLOW}⚠️  config/export/ExportOptions.plist not found. Creating default...${NC}"
     cat > "${EXPORT_OPTIONS_PLIST}" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -131,7 +135,7 @@ xcodebuild -exportArchive \
         echo "This might be due to:"
         echo "1. Missing or invalid provisioning profile"
         echo "2. Code signing issues"
-        echo "3. Invalid ExportOptions.plist"
+        echo "3. Invalid config/export/ExportOptions.plist"
         echo ""
         echo "Try using Xcode GUI instead:"
         echo "1. Open ${PROJECT_NAME}.xcodeproj"
@@ -232,8 +236,6 @@ echo "4. Add testers and distribute the build"
 echo ""
 echo "Archive location: ${ARCHIVE_PATH}"
 echo "IPA location: ${IPA_PATH}"
-
-
 
 
 

@@ -1,7 +1,10 @@
 #!/bin/bash
 
 # Quick diagnostic script to check webhook status
-# Usage: ./check_webhook_status.sh [user-uuid]
+# Usage: scripts/backend/check_webhook_status.sh [user-uuid]
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
 
 set -e
 
@@ -14,7 +17,7 @@ echo ""
 # Check if user UUID provided
 if [ -z "$USER_UUID" ]; then
     echo "⚠️  No user UUID provided."
-    echo "Usage: ./check_webhook_status.sh [user-uuid]"
+    echo "Usage: scripts/backend/check_webhook_status.sh [user-uuid]"
     echo ""
     echo "To find your user UUID:"
     echo "1. Check Xcode console for: '✅ Superwall identified user: [uuid]'"
@@ -98,4 +101,4 @@ echo "2. Check Superwall Dashboard → Integrations → Webhooks → Webhook Log
 echo "3. Verify user was identified: Check iOS logs for '✅ Superwall identified user: [uuid]'"
 echo "4. Verify product ID matches PRODUCT_MAP in webhook function"
 echo ""
-echo "See WEBHOOK_TROUBLESHOOTING_GUIDE.md for detailed troubleshooting steps."
+echo "See docs/integrations/WEBHOOK_TROUBLESHOOTING_GUIDE.md for detailed troubleshooting steps."

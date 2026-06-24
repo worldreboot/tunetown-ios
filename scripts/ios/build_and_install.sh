@@ -1,4 +1,7 @@
 #!/bin/bash
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
 set -e
 
 echo "🔨 Building app (without code signing)..."

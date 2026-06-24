@@ -96,7 +96,7 @@ open TuneTown.xcodeproj
 Use the provided script for automated submission:
 
 ```bash
-./submit_to_testflight.sh
+scripts/ios/submit_to_testflight.sh
 ```
 
 This script will:
@@ -132,7 +132,7 @@ xcodebuild archive \
 xcodebuild -exportArchive \
   -archivePath ./build/TuneTown.xcarchive \
   -exportPath ./build/export \
-  -exportOptionsPlist ExportOptions.plist
+  -exportOptionsPlist config/export/ExportOptions.plist
 
 # Upload using altool (requires App Store Connect API key)
 xcrun altool --upload-app \

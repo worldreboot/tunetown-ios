@@ -12,11 +12,13 @@ struct RhythmGameView: View {
     @State private var chartData: RhythmGameService.BeatChartResponse?
     @State private var countdown: Int?
     @State private var isRunning = false
+    @State private var isPaused = false
     @State private var isFinished = false
     @State private var completedRun: RhythmRunSummary?
     @State private var scoreSubmitted = false
     @State private var showLeaderboard = false
     @State private var showTutorial = false
+    @State private var showCalibration = false
     @State private var audioPrepared = false
     @State private var submissionErrorMessage: String?
     @State private var loadingMessage = "Loading beatmap..."
@@ -44,11 +46,16 @@ struct RhythmGameView: View {
                 gameView
             }
         }
+        .onAppear {
+            AppDelegate.setOrientationLock(.landscape)
+        }
         .task {
             await loadChart()
         }
         .onDisappear {
+            AppDelegate.setOrientationLock(.portrait)
             GameState.shared.setPlaying(false)
+            isPaused = false
             session.stop()
         }
         .overlay {
@@ -95,6 +102,15 @@ struct RhythmGameView: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $showCalibration, onDismiss: {
+            session.refreshCalibration()
+        }) {
+            RhythmCalibrationView {
+                showCalibration = false
+            }
+            .presentationDetents([.height(360), .medium])
+            .presentationDragIndicator(.visible)
         }
     }
     
@@ -169,15 +185,34 @@ struct RhythmGameView: View {
     }
     
     private var gameView: some View {
-        ZStack {
+        ZStack(alignment: .topTrailing) {
+            RhythmGameplayBackdrop(
+                imageURLString: chartData?.imageUrl ?? drop.imageUrl,
+                tintHex: chartData?.colors?.background ?? chartData?.colors?.border
+            )
+
             MetalRhythmGameView(session: session) { summary in
                 handleRunCompleted(summary)
             }
             .ignoresSafeArea()
             
             RhythmGameplayHUD(session: session)
-                .allowsHitTesting(false)
                 .opacity(isFinished ? 0 : 1)
+                .allowsHitTesting(false)
+
+            RhythmTopControls(
+                session: session,
+                onPause: togglePause,
+                onCalibration: openCalibration
+            )
+                .opacity(isFinished || countdown != nil ? 0 : 1)
+                .allowsHitTesting(!isFinished && countdown == nil)
+            
+            if countdown != nil {
+                countdownSongInfoView
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .allowsHitTesting(false)
+            }
             
             if !isRunning && countdown == nil {
                 VStack {
@@ -260,6 +295,43 @@ struct RhythmGameView: View {
         }
     }
     
+    private var countdownSongInfoView: some View {
+        VStack {
+            VStack(spacing: 6) {
+                Text(chartData?.trackTitle ?? drop.trackName)
+                    .font(.system(size: 18, weight: .heavy, design: .rounded))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                
+                Text(chartData?.artistName ?? drop.artistName)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundColor(.white.opacity(0.78))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 360)
+            .background(
+                Capsule()
+                    .fill(Color.black.opacity(0.58))
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.white.opacity(0.16), lineWidth: 1)
+                    )
+            )
+            .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+            .padding(.top, 28)
+            
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, 96)
+        .animation(.easeInOut(duration: 0.18), value: countdown)
+    }
+    
     private func loadChart() async {
         await MainActor.run {
             isLoading = true
@@ -267,6 +339,7 @@ struct RhythmGameView: View {
             audioPrepared = false
             isFinished = false
             isRunning = false
+            isPaused = false
             scoreSubmitted = false
             completedRun = nil
             submissionErrorMessage = nil
@@ -431,6 +504,7 @@ struct RhythmGameView: View {
                     countdown = nil
                     session.setCountdownText(nil)
                     isRunning = true
+                    isPaused = false
                     isFinished = false
                     completedRun = nil
                     scoreSubmitted = false
@@ -446,6 +520,7 @@ struct RhythmGameView: View {
     private func handleRunCompleted(_ summary: RhythmRunSummary) {
         guard !isFinished else { return }
         isRunning = false
+        isPaused = false
         completedRun = summary
         GameState.shared.setPlaying(false)
         Task {
@@ -463,6 +538,7 @@ struct RhythmGameView: View {
         session.restart()
         isFinished = false
         isRunning = false
+        isPaused = false
         completedRun = nil
         countdown = nil
         scoreSubmitted = false
@@ -470,6 +546,26 @@ struct RhythmGameView: View {
         showCoinReward = false
         GameState.shared.setPlaying(false)
         startCountdown()
+    }
+
+    private func togglePause() {
+        guard isRunning, !isFinished else { return }
+        if isPaused {
+            session.resume()
+            GameState.shared.setPlaying(true)
+            isPaused = false
+        } else {
+            session.pause()
+            GameState.shared.setPlaying(false)
+            isPaused = true
+        }
+    }
+
+    private func openCalibration() {
+        if isRunning, !isPaused, !isFinished {
+            togglePause()
+        }
+        showCalibration = true
     }
     
     private func submitScore() async {
@@ -580,75 +676,241 @@ private struct RhythmGameplayHUD: View {
     private var snapshot: RhythmSessionSnapshot {
         session.hudSnapshot
     }
+
+    private var hpValue: Int {
+        max(0, min(1000, 1000 - snapshot.miss * 125))
+    }
+
+    private var hpProgress: CGFloat {
+        CGFloat(hpValue) / 1000
+    }
+
+    private var gradeProgress: CGFloat {
+        CGFloat(max(0, min(100, snapshot.accuracy))) / 100
+    }
+
+    private var timingText: String? {
+        guard let delta = snapshot.latestDeltaSeconds,
+              snapshot.latestJudgement != .miss,
+              abs(delta) > 0.012 else {
+            return nil
+        }
+        return delta < 0 ? "FAST" : "LATE"
+    }
+
+    private var timingColor: Color {
+        guard let delta = snapshot.latestDeltaSeconds else {
+            return .white
+        }
+        return delta < 0 ? Color(red: 0.36, green: 0.78, blue: 1) : Color(red: 1, green: 0.58, blue: 0.24)
+    }
     
     var body: some View {
-        ZStack {
-            VStack {
-                HStack {
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 3) {
-                        Text("SCORE")
-                            .font(.system(size: 11, weight: .black, design: .rounded))
-                            .foregroundColor(.white.opacity(0.55))
-                        Text("\(snapshot.score)")
-                            .font(.system(size: 22, weight: .black, design: .rounded))
-                            .foregroundColor(.white)
-                            .monospacedDigit()
-                        Text(String(format: "%.1f%%", snapshot.accuracy))
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
-                            .foregroundColor(Color(red: 1, green: 0.90, blue: 0.45).opacity(0.85))
-                            .monospacedDigit()
+        GeometryReader { geometry in
+            let topInset = max(geometry.safeAreaInsets.top, 8)
+
+            ZStack {
+                VStack {
+                    HStack(alignment: .top, spacing: 14) {
+                        scorePanel
+                            .allowsHitTesting(false)
+                        Spacer(minLength: 8)
+                        hpPanel
+                            .padding(.trailing, 41)
                     }
-                    .padding(.top, 22)
-                    .padding(.trailing, 18)
+                    .padding(.top, topInset + 8)
+                    .padding(.horizontal, 18)
+
+                    Spacer()
                 }
-                Spacer()
-            }
-            
-            if let countdownText = snapshot.countdownText {
-                Text(countdownText)
-                    .font(.system(size: countdownText == "GO!" ? 58 : 72, weight: .black, design: .rounded))
-                    .foregroundColor(countdownText == "GO!" ? Color(red: 0.30, green: 1, blue: 0.45) : .white)
-                    .monospacedDigit()
-                    .shadow(color: .black.opacity(0.45), radius: 14, y: 8)
-                    .transition(.scale.combined(with: .opacity))
-                    .id(countdownText)
-            }
-            
-            VStack(spacing: 6) {
-                if snapshot.combo > 0 {
-                    Text("COMBO")
-                        .font(.system(size: 13, weight: .black, design: .rounded))
-                        .foregroundColor(.white.opacity(0.82))
-                    Text("\(snapshot.combo)")
-                        .font(.system(size: 46, weight: .black, design: .rounded))
-                        .foregroundColor(.white)
+
+                if let countdownText = snapshot.countdownText {
+                    Text(countdownText)
+                        .font(.system(size: countdownText == "GO!" ? 58 : 72, weight: .black, design: .rounded))
+                        .foregroundColor(countdownText == "GO!" ? Color(red: 0.30, green: 1, blue: 0.45) : .white)
                         .monospacedDigit()
-                        .shadow(color: .black.opacity(0.40), radius: 12, y: 8)
+                        .shadow(color: .black.opacity(0.55), radius: 16, y: 8)
                         .transition(.scale.combined(with: .opacity))
+                        .id(countdownText)
+                        .allowsHitTesting(false)
                 }
-                Spacer()
-                    .frame(height: 18)
-            }
-            .offset(y: -58)
-            
-            VStack {
-                Spacer()
-                if let judgement = snapshot.latestJudgement {
-                    Text(judgementText(judgement))
-                        .font(.system(size: 28, weight: .black, design: .rounded))
-                        .foregroundColor(judgementColor(judgement))
-                        .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
-                        .transition(.scale.combined(with: .opacity))
-                        .id(snapshot.judgementID)
+
+                VStack {
+                    Spacer()
+                        .frame(height: topInset + max(86, geometry.size.height * 0.13))
+                    HStack {
+                        Spacer()
+                        comboPanel
+                            .padding(.trailing, 22)
+                            .allowsHitTesting(false)
+                    }
+                    Spacer()
                 }
-                Spacer()
-                    .frame(height: 245)
+
+                VStack {
+                    Spacer()
+                    judgementPanel
+                        .allowsHitTesting(false)
+                    Spacer()
+                        .frame(height: max(185, geometry.size.height * 0.28))
+                }
             }
         }
         .animation(.spring(response: 0.24, dampingFraction: 0.72), value: snapshot.countdownText)
         .animation(.spring(response: 0.18, dampingFraction: 0.62), value: snapshot.combo)
         .animation(.spring(response: 0.20, dampingFraction: 0.65), value: snapshot.judgementID)
+    }
+
+    private var scorePanel: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .bottom, spacing: 10) {
+                Text("SCORE")
+                    .font(.system(size: 10, weight: .black, design: .rounded))
+                    .foregroundColor(.white.opacity(0.78))
+                HStack(spacing: 13) {
+                    ForEach(["C", "B", "A", "S", "SS"], id: \.self) { grade in
+                        Text(grade)
+                            .font(.system(size: 9, weight: .heavy, design: .rounded))
+                            .foregroundColor(.white.opacity(0.62))
+                    }
+                }
+            }
+
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.22))
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.25, green: 0.78, blue: 1),
+                                    Color(red: 0.44, green: 1, blue: 0.58),
+                                    Color(red: 1, green: 0.78, blue: 0.28)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: max(9, proxy.size.width * gradeProgress))
+                    HStack(spacing: 0) {
+                        ForEach(0..<5, id: \.self) { index in
+                            Rectangle()
+                                .fill(index == 0 ? Color.clear : Color.black.opacity(0.36))
+                                .frame(width: index == 0 ? 0 : 1)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .clipShape(Capsule())
+                }
+            }
+            .frame(width: 205, height: 10)
+            .overlay(Capsule().stroke(Color.white.opacity(0.55), lineWidth: 1))
+
+            HStack(alignment: .lastTextBaseline, spacing: 8) {
+                Text(String(format: "%08d", snapshot.score))
+                    .font(.system(size: 14, weight: .black, design: .monospaced))
+                    .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.55), radius: 8, y: 4)
+                Text(String(format: "%.1f%%", snapshot.accuracy))
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .foregroundColor(Color(red: 1, green: 0.86, blue: 0.32))
+                    .monospacedDigit()
+            }
+        }
+    }
+
+    private var hpPanel: some View {
+        HStack(alignment: .top, spacing: 9) {
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(spacing: 5) {
+                    Image(systemName: "heart.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(red: 0.45, green: 1, blue: 0.77))
+                    Text("HP")
+                        .font(.system(size: 10, weight: .black, design: .rounded))
+                        .foregroundColor(.white.opacity(0.76))
+                    Text("\(hpValue)")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundColor(Color(red: 0.49, green: 1, blue: 0.72))
+                }
+
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.white.opacity(0.20))
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.36, green: 1, blue: 0.62),
+                                        Color(red: 0.24, green: 0.85, blue: 1)
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: max(7, proxy.size.width * hpProgress))
+                    }
+                }
+                .frame(width: 118, height: 10)
+                .overlay(Capsule().stroke(Color.white.opacity(0.50), lineWidth: 1))
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var comboPanel: some View {
+        VStack(spacing: 0) {
+            if snapshot.combo > 0 {
+                Text("\(snapshot.combo)")
+                    .font(.system(size: 62, weight: .black, design: .rounded))
+                    .foregroundColor(.white)
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.72)
+                    .shadow(color: Color(red: 0.35, green: 0.82, blue: 1).opacity(0.70), radius: 10)
+                    .shadow(color: .black.opacity(0.55), radius: 16, y: 8)
+                    .transition(.scale.combined(with: .opacity))
+                Text("COMBO")
+                    .font(.system(size: 13, weight: .black, design: .rounded))
+                    .foregroundColor(.white.opacity(0.88))
+                    .shadow(color: .black.opacity(0.55), radius: 8, y: 4)
+            }
+        }
+        .frame(width: 118)
+    }
+
+    private var judgementPanel: some View {
+        let judgement = snapshot.latestJudgement ?? .perfect
+        let hasJudgement = snapshot.latestJudgement != nil
+        let visibleTimingText = timingText ?? "FAST"
+        
+        return VStack(spacing: 4) {
+            Text(judgementText(judgement))
+                .font(.system(size: 30, weight: .black, design: .rounded))
+                .foregroundColor(judgementColor(judgement))
+                .shadow(color: judgementColor(judgement).opacity(0.52), radius: 10)
+                .shadow(color: .black.opacity(0.55), radius: 12, y: 6)
+                .scaleEffect(hasJudgement ? 1 : 0.98)
+                .opacity(hasJudgement ? 1 : 0)
+                .id(hasJudgement ? snapshot.judgementID : -1)
+
+            Text(visibleTimingText)
+                .font(.system(size: 11, weight: .black, design: .rounded))
+                .foregroundColor(timingColor)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 2)
+                .background(Color.black.opacity(0.48))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .stroke(timingColor.opacity(0.82), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                .shadow(color: timingColor.opacity(0.55), radius: 7)
+                .scaleEffect(timingText == nil ? 0.98 : 1)
+                .opacity(timingText == nil ? 0 : 1)
+        }
+        .frame(height: 62)
     }
     
     private func judgementText(_ judgement: JudgementType) -> String {
@@ -667,6 +929,273 @@ private struct RhythmGameplayHUD: View {
         case .good, .okay: return Color(red: 0.48, green: 0.76, blue: 1)
         case .miss: return Color.white.opacity(0.48)
         }
+    }
+}
+
+private struct RhythmTopControls: View {
+    @ObservedObject var session: MetalRhythmSession
+    let onPause: () -> Void
+    let onCalibration: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            RhythmIconControlButton(systemName: "slider.horizontal.3", action: onCalibration)
+            RhythmPauseButton(session: session, onPause: onPause)
+        }
+        .padding(.top, 22)
+        .padding(.trailing, 18)
+    }
+}
+
+private struct RhythmPauseButton: View {
+    @ObservedObject var session: MetalRhythmSession
+    let onPause: () -> Void
+
+    private var iconName: String {
+        session.hudSnapshot.state == .paused ? "play.fill" : "pause.fill"
+    }
+
+    var body: some View {
+        RhythmIconControlButton(systemName: iconName, action: onPause)
+    }
+}
+
+private struct RhythmIconControlButton: View {
+    let systemName: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 13, weight: .black))
+                .foregroundColor(.black.opacity(0.70))
+                .frame(width: 32, height: 32)
+                .background(Color.white.opacity(0.90))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .shadow(color: .black.opacity(0.32), radius: 10, y: 5)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(systemName == "pause.fill" ? "Pause" : systemName == "play.fill" ? "Resume" : "Calibration"))
+    }
+}
+
+private struct RhythmCalibrationView: View {
+    @AppStorage("rhythm.inputOffsetSeconds") private var inputOffsetSeconds = 0.0
+    @AppStorage("rhythm.visualOffsetSeconds") private var visualOffsetSeconds = 0.0
+    @AppStorage("rhythm.compensateSystemOutputLatency") private var compensateSystemOutputLatency = true
+
+    let onDone: () -> Void
+
+    private var inputOffsetMs: Binding<Double> {
+        Binding(
+            get: { inputOffsetSeconds * 1000 },
+            set: { inputOffsetSeconds = $0 / 1000 }
+        )
+    }
+
+    private var visualOffsetMs: Binding<Double> {
+        Binding(
+            get: { visualOffsetSeconds * 1000 },
+            set: { visualOffsetSeconds = $0 / 1000 }
+        )
+    }
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 18) {
+                calibrationSlider(
+                    title: "Input",
+                    value: inputOffsetMs,
+                    range: -120...120
+                )
+
+                calibrationSlider(
+                    title: "Visual",
+                    value: visualOffsetMs,
+                    range: -120...120
+                )
+
+                Toggle(isOn: $compensateSystemOutputLatency) {
+                    Text("System Latency")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .toggleStyle(.switch)
+                .padding(.horizontal, 2)
+
+                Spacer(minLength: 0)
+
+                HStack(spacing: 12) {
+                    Button {
+                        inputOffsetSeconds = 0
+                        visualOffsetSeconds = 0
+                        compensateSystemOutputLatency = true
+                    } label: {
+                        Label("Reset", systemImage: "arrow.counterclockwise")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: onDone) {
+                        Text("Done")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.white)
+                            .foregroundColor(.black)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(20)
+            .background(Color(red: 0.06, green: 0.06, blue: 0.09))
+            .foregroundColor(.white)
+            .navigationTitle("Calibration")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func calibrationSlider(
+        title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(Int(value.wrappedValue.rounded())) ms")
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.72))
+            }
+
+            Slider(value: value, in: range, step: 1)
+                .tint(Color(red: 0.36, green: 0.78, blue: 1))
+        }
+    }
+}
+
+private struct RhythmGameplayBackdrop: View {
+    let imageURLString: String?
+    let tintHex: String?
+
+    private var imageURL: URL? {
+        guard let imageURLString else { return nil }
+        return URL(string: imageURLString)
+    }
+
+    private var tint: Color {
+        Color.rhythmHex(tintHex) ?? Color(red: 0.18, green: 0.28, blue: 0.48)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        tint.opacity(0.44),
+                        Color(red: 0.03, green: 0.03, blue: 0.06)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+
+                if let imageURL {
+                    AsyncImage(url: imageURL) { phase in
+                        switch phase {
+                        case .success(let image):
+                            coverArtBackground(image, in: proxy.size)
+                        default:
+                            LinearGradient(
+                                colors: [
+                                    tint.opacity(0.55),
+                                    Color(red: 0.04, green: 0.04, blue: 0.08)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
+                    }
+                }
+
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.08),
+                        Color.black.opacity(0.18),
+                        Color.black.opacity(0.44)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                RadialGradient(
+                    colors: [
+                        Color.clear,
+                        Color.black.opacity(0.44)
+                    ],
+                    center: .center,
+                    startRadius: min(proxy.size.width, proxy.size.height) * 0.18,
+                    endRadius: max(proxy.size.width, proxy.size.height) * 0.74
+                )
+
+                Rectangle()
+                    .fill(tint.opacity(0.04))
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    @ViewBuilder
+    private func coverArtBackground(_ image: Image, in size: CGSize) -> some View {
+        let shortestSide = min(size.width, size.height)
+        let coverSize = min(max(shortestSide * 0.82, 260), 520)
+
+        ZStack {
+            image
+                .resizable()
+                .scaledToFill()
+                .frame(width: size.width, height: size.height)
+                .clipped()
+                .blur(radius: 7)
+                .saturation(1.72)
+                .contrast(1.18)
+                .opacity(1)
+
+            image
+                .resizable()
+                .scaledToFill()
+                .frame(width: coverSize, height: coverSize)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .shadow(color: Color.black.opacity(0.42), radius: 34, y: 18)
+                .saturation(1.36)
+                .contrast(1.08)
+                .opacity(0.68)
+        }
+    }
+}
+
+private extension Color {
+    static func rhythmHex(_ hex: String?) -> Color? {
+        guard var cleaned = hex?.trimmingCharacters(in: .whitespacesAndNewlines), !cleaned.isEmpty else {
+            return nil
+        }
+        if cleaned.hasPrefix("#") {
+            cleaned.removeFirst()
+        }
+        guard cleaned.count == 6, let value = UInt32(cleaned, radix: 16) else {
+            return nil
+        }
+        return Color(
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
     }
 }
 
@@ -712,134 +1241,191 @@ struct RhythmResultsView: View {
     }
     
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.72).ignoresSafeArea()
-            
-            VStack(spacing: 18) {
-                VStack(spacing: 4) {
-                    Text("RESULT")
-                        .font(.caption.weight(.heavy))
-                        .tracking(6)
-                        .foregroundColor(.white.opacity(0.55))
-                    Text(trackTitle)
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(artistName)
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.6))
-                        .lineLimit(1)
-                }
-                
-                ZStack {
-                    Circle()
-                        .stroke(rankGradient, lineWidth: 5)
-                        .frame(width: 120, height: 120)
-                        .opacity(0.55)
-                    Text(rank)
-                        .font(.system(size: 72, weight: .black, design: .rounded))
-                        .foregroundStyle(rankGradient)
-                        .shadow(color: .white.opacity(0.25), radius: 12)
-                }
-                .scaleEffect(appeared ? 1 : 1.6)
-                .opacity(appeared ? 1 : 0)
-                
-                if isFullCombo {
-                    Text("FULL COMBO")
-                        .font(.subheadline.weight(.black))
-                        .tracking(3)
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [Color(red: 1, green: 0.85, blue: 0.35), Color(red: 1, green: 0.5, blue: 0.7), Color(red: 0.5, green: 0.8, blue: 1)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 6)
-                        .background(
-                            Capsule().stroke(
-                                LinearGradient(
-                                    colors: [Color(red: 1, green: 0.85, blue: 0.35), Color(red: 0.5, green: 0.8, blue: 1)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                ),
-                                lineWidth: 1.5
-                            )
-                        )
-                }
-                
-                HStack(spacing: 28) {
-                    statColumn(label: "SCORE", value: "\(score)")
-                    statColumn(label: "ACCURACY", value: String(format: "%.2f%%", summary.accuracy))
-                    statColumn(label: "MAX COMBO", value: "\(summary.maxCombo)")
-                }
-                
-                VStack(spacing: 8) {
-                    judgementRow(label: "PERFECT", count: summary.perfect, color: Color(red: 1, green: 0.85, blue: 0.35))
-                    judgementRow(label: "GREAT", count: summary.great, color: Color(red: 0.4, green: 1, blue: 0.6))
-                    judgementRow(label: "GOOD", count: summary.good, color: Color(red: 0.45, green: 0.75, blue: 1))
-                    judgementRow(label: "MISS", count: summary.miss, color: Color(white: 0.6))
-                }
-                .padding(.vertical, 12)
-                .padding(.horizontal, 20)
-                .background(Color.white.opacity(0.06))
-                .cornerRadius(14)
-                
-                HStack(spacing: 14) {
-                    Button(action: onReplay) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "arrow.clockwise")
-                            Text("Replay")
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.78)
-                        }
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(width: 132)
-                        .padding(.vertical, 13)
-                        .background(
-                            LinearGradient(
-                                colors: [Color(red: 0.55, green: 0.40, blue: 0.95), Color(red: 0.35, green: 0.55, blue: 0.95)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .clipShape(Capsule())
-                    }
-                    
-                    Button(action: onShowLeaderboard) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "trophy.fill")
-                            Text("Ranking")
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.72)
-                        }
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(width: 132)
-                        .padding(.vertical, 13)
-                        .background(Color.white.opacity(0.12))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
+        GeometryReader { geometry in
+            let isLandscape = geometry.size.width > geometry.size.height
+            let isCompactLandscape = isLandscape && geometry.size.height < 500
+            let cardMaxWidth = isCompactLandscape ? min(geometry.size.width - 48, 690) : min(geometry.size.width - 48, 430)
+            let verticalPadding: CGFloat = isCompactLandscape ? 16 : 28
+            let horizontalPadding: CGFloat = isCompactLandscape ? 20 : 24
+
+            ZStack {
+                Color.black.opacity(0.72).ignoresSafeArea()
+
+                Group {
+                    if isCompactLandscape {
+                        compactLandscapeContent
+                    } else {
+                        stackedContent
                     }
                 }
+                .padding(.vertical, verticalPadding)
+                .padding(.horizontal, horizontalPadding)
+                .frame(maxWidth: cardMaxWidth)
+                .frame(maxHeight: max(260, geometry.size.height - 24))
+                .background(
+                    RoundedRectangle(cornerRadius: 24)
+                        .fill(Color(red: 0.07, green: 0.07, blue: 0.12).opacity(0.96))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 24)
+                                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                        )
+                )
+                .padding(.horizontal, 24)
             }
-            .padding(.vertical, 28)
-            .padding(.horizontal, 24)
-            .background(
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(Color(red: 0.07, green: 0.07, blue: 0.12).opacity(0.96))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24)
-                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
-                    )
-            )
-            .padding(.horizontal, 24)
         }
         .onAppear {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.65).delay(0.1)) {
                 appeared = true
+            }
+        }
+    }
+
+    private var stackedContent: some View {
+        VStack(spacing: 18) {
+            header
+            rankBadge(size: 120, fontSize: 72, ringWidth: 5)
+            fullComboBadge
+            statsRow(spacing: 28)
+            judgementList(rowWidth: 220, verticalPadding: 12, horizontalPadding: 20)
+            actionButtons(buttonWidth: 132, verticalPadding: 13)
+        }
+    }
+
+    private var compactLandscapeContent: some View {
+        HStack(alignment: .center, spacing: 20) {
+            VStack(spacing: 8) {
+                header
+                rankBadge(size: 92, fontSize: 56, ringWidth: 4)
+                fullComboBadge
+            }
+            .frame(width: 190)
+
+            VStack(spacing: 12) {
+                statsRow(spacing: 18)
+                judgementList(rowWidth: 245, verticalPadding: 8, horizontalPadding: 16)
+                actionButtons(buttonWidth: 118, verticalPadding: 10)
+            }
+        }
+    }
+
+    private var header: some View {
+        VStack(spacing: 4) {
+            Text("RESULT")
+                .font(.caption.weight(.heavy))
+                .tracking(6)
+                .foregroundColor(.white.opacity(0.55))
+            Text(trackTitle)
+                .font(.headline)
+                .foregroundColor(.white)
+                .lineLimit(1)
+            Text(artistName)
+                .font(.caption)
+                .foregroundColor(.white.opacity(0.6))
+                .lineLimit(1)
+        }
+    }
+
+    private func rankBadge(size: CGFloat, fontSize: CGFloat, ringWidth: CGFloat) -> some View {
+        ZStack {
+            Circle()
+                .stroke(rankGradient, lineWidth: ringWidth)
+                .frame(width: size, height: size)
+                .opacity(0.55)
+            Text(rank)
+                .font(.system(size: fontSize, weight: .black, design: .rounded))
+                .foregroundStyle(rankGradient)
+                .shadow(color: .white.opacity(0.25), radius: 12)
+        }
+        .scaleEffect(appeared ? 1 : 1.6)
+        .opacity(appeared ? 1 : 0)
+    }
+
+    @ViewBuilder
+    private var fullComboBadge: some View {
+        if isFullCombo {
+            Text("FULL COMBO")
+                .font(.subheadline.weight(.black))
+                .tracking(3)
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [Color(red: 1, green: 0.85, blue: 0.35), Color(red: 1, green: 0.5, blue: 0.7), Color(red: 0.5, green: 0.8, blue: 1)],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule().stroke(
+                        LinearGradient(
+                            colors: [Color(red: 1, green: 0.85, blue: 0.35), Color(red: 0.5, green: 0.8, blue: 1)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ),
+                        lineWidth: 1.5
+                    )
+                )
+        }
+    }
+
+    private func statsRow(spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            statColumn(label: "SCORE", value: "\(score)")
+            statColumn(label: "ACCURACY", value: String(format: "%.2f%%", summary.accuracy))
+            statColumn(label: "MAX COMBO", value: "\(summary.maxCombo)")
+        }
+    }
+
+    private func judgementList(rowWidth: CGFloat, verticalPadding: CGFloat, horizontalPadding: CGFloat) -> some View {
+        VStack(spacing: 8) {
+            judgementRow(label: "PERFECT", count: summary.perfect, color: Color(red: 1, green: 0.85, blue: 0.35), width: rowWidth)
+            judgementRow(label: "GREAT", count: summary.great, color: Color(red: 0.4, green: 1, blue: 0.6), width: rowWidth)
+            judgementRow(label: "GOOD", count: summary.good, color: Color(red: 0.45, green: 0.75, blue: 1), width: rowWidth)
+            judgementRow(label: "MISS", count: summary.miss, color: Color(white: 0.6), width: rowWidth)
+        }
+        .padding(.vertical, verticalPadding)
+        .padding(.horizontal, horizontalPadding)
+        .background(Color.white.opacity(0.06))
+        .cornerRadius(14)
+    }
+
+    private func actionButtons(buttonWidth: CGFloat, verticalPadding: CGFloat) -> some View {
+        HStack(spacing: 14) {
+            Button(action: onReplay) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.clockwise")
+                    Text("Replay")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                }
+                .font(.headline)
+                .foregroundColor(.white)
+                .frame(width: buttonWidth)
+                .padding(.vertical, verticalPadding)
+                .background(
+                    LinearGradient(
+                        colors: [Color(red: 0.55, green: 0.40, blue: 0.95), Color(red: 0.35, green: 0.55, blue: 0.95)],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .clipShape(Capsule())
+            }
+
+            Button(action: onShowLeaderboard) {
+                HStack(spacing: 8) {
+                    Image(systemName: "trophy.fill")
+                    Text("Ranking")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                }
+                .font(.headline)
+                .foregroundColor(.white)
+                .frame(width: buttonWidth)
+                .padding(.vertical, verticalPadding)
+                .background(Color.white.opacity(0.12))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
             }
         }
     }
@@ -856,7 +1442,7 @@ struct RhythmResultsView: View {
         }
     }
     
-    private func judgementRow(label: String, count: Int, color: Color) -> some View {
+    private func judgementRow(label: String, count: Int, color: Color, width: CGFloat = 220) -> some View {
         HStack {
             Text(label)
                 .font(.system(size: 13, weight: .heavy))
@@ -867,6 +1453,6 @@ struct RhythmResultsView: View {
                 .font(.system(.body, design: .rounded).weight(.bold))
                 .foregroundColor(.white)
         }
-        .frame(width: 220)
+        .frame(width: width)
     }
 }

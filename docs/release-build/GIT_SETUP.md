@@ -87,7 +87,7 @@ cd <repo-name>
 
 # Now set up the Xcode project (see XCODE_SETUP.md or README.md)
 chmod +x setup_xcode.sh
-./setup_xcode.sh
+scripts/ios/setup_xcode.sh
 ```
 
 ## What's Included in the Repository

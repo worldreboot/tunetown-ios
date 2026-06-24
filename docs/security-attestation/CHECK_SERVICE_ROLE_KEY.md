@@ -28,7 +28,7 @@ In Supabase Edge Functions, `SUPABASE_SERVICE_ROLE_KEY` should be **automaticall
 
 2. **Run the test again**:
    ```bash
-   ./test-send-push.sh YOUR_SERVICE_ROLE_KEY 3c2c6ead-e4ce-427b-b3d7-0c7328e961f3
+   scripts/backend/test-send-push.sh YOUR_SERVICE_ROLE_KEY 3c2c6ead-e4ce-427b-b3d7-0c7328e961f3
    ```
 
 3. **Check the response** - it will now include debug information showing:

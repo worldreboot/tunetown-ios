@@ -1,6 +1,9 @@
 #!/bin/bash
 # Script to build and deploy TuneTown to a connected iPhone
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
 set -e
 
 echo "📱 TuneTown iOS - Device Deployment"
@@ -116,4 +119,3 @@ fi
 
 echo ""
 echo "✨ Done!"
-

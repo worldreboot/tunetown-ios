@@ -4,6 +4,7 @@ import AppTrackingTransparency
 
 /// AppDelegate for handling app lifecycle events required by AppsFlyer and OneSignal
 class AppDelegate: NSObject, UIApplicationDelegate {
+    private static var orientationLock: UIInterfaceOrientationMask = .portrait
     
     /// Flag to track if we've already requested ATT permission this session
     private static var hasRequestedATT = false
@@ -119,6 +120,38 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         AppDelegate.shared = self
     }
     
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        AppDelegate.orientationLock
+    }
+
+    static func setOrientationLock(_ mask: UIInterfaceOrientationMask) {
+        orientationLock = mask
+        refreshSupportedInterfaceOrientations()
+        requestSceneGeometry(mask)
+    }
+
+    private static func refreshSupportedInterfaceOrientations() {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .compactMap(\.rootViewController)
+            .forEach { controller in
+                controller.setNeedsUpdateOfSupportedInterfaceOrientations()
+                controller.presentedViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            }
+    }
+
+    private static func requestSceneGeometry(_ mask: UIInterfaceOrientationMask) {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
+            .forEach { scene in
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
+                    print("⚠️ [AppDelegate] Orientation update failed: \(error.localizedDescription)")
+                }
+            }
+    }
+
     /// Initialize OneSignal after ATT request is complete
     /// This ensures permission dialogs don't conflict
     func initializeOneSignalIfNeeded() {
@@ -144,4 +177,3 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 }
-

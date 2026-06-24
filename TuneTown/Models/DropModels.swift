@@ -69,6 +69,7 @@ struct OpenedDrop: Codable, Identifiable {
     let imageUrl: String?
     let spotifyPopularity: Int?
     let rarityTier: String
+    let craftNumber: Int?
     let sourceData: [String: AnyCodable]?
     let droppedAt: String
     let openedAt: String?
@@ -83,9 +84,9 @@ struct OpenedDrop: Codable, Identifiable {
         case imageUrl = "image_url"
         case spotifyPopularity = "spotify_popularity"
         case rarityTier = "rarity_tier"
+        case craftNumber = "craft_number"
         case sourceData = "source_data"
         case droppedAt = "dropped_at"
         case openedAt = "opened_at"
     }
 }
-

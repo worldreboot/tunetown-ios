@@ -23,7 +23,7 @@ This matches the pattern used in other Edge Functions like `rhythm-game-get-char
 Once deployed, run the test again:
 
 ```bash
-./test-send-push.sh YOUR_SERVICE_ROLE_KEY 3c2c6ead-e4ce-427b-b3d7-0c7328e961f3
+scripts/backend/test-send-push.sh YOUR_SERVICE_ROLE_KEY 3c2c6ead-e4ce-427b-b3d7-0c7328e961f3
 ```
 
 The function should now accept your authorization and send the notification.

@@ -127,8 +127,14 @@ TuneTown.xcworkspace/
 # Temporary files
 *.tmp
 *.log
+logs/
+logs*.txt
+*.xcdistributionlogs/
+.tmp/
+trace_*.trace/
 
 # Build artifacts
+build/
 *.app
 *.framework
 *.dylib
@@ -140,6 +146,7 @@ TuneTown.xcworkspace/
 # Local release tooling and audit artifacts
 .asc.env
 .local/
+.superwall/
 private_keys/
 signing/
 test-artifacts/

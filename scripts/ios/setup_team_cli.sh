@@ -1,4 +1,7 @@
 #!/bin/bash
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
 set -e
 
 echo "🔧 Setting up Development Team via CLI"
@@ -32,6 +35,5 @@ echo "   3. Ensure your team is selected (it should auto-select now)"
 echo "   4. Xcode will create the provisioning profile for $BUNDLE_ID"
 echo ""
 echo "   After that, CLI builds should work with:"
-echo "   ./deploy_cli.sh"
+echo "   scripts/ios/deploy_cli.sh"
 echo ""
-

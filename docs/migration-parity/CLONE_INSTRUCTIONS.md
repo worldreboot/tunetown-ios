@@ -85,12 +85,12 @@ brew install xcodegen
 
 # Run setup script
 chmod +x setup_xcode.sh
-./setup_xcode.sh
+scripts/ios/setup_xcode.sh
 ```
 
 ### Manual Setup
 
-If you don't have xcodegen, follow the manual instructions in **[XCODE_SETUP.md](./XCODE_SETUP.md)**.
+If you don't have xcodegen, follow the manual instructions in **[XCODE_SETUP.md](../release-build/XCODE_SETUP.md)**.
 
 ## Step 4: Build and Run
 
@@ -159,7 +159,6 @@ This means each developer generates the project using `xcodegen generate` based 
 - Start developing features!
 
 For more details, see:
-- **[QUICK_START.md](./QUICK_START.md)** - Quick start guide
-- **[XCODE_SETUP.md](./XCODE_SETUP.md)** - Detailed Xcode setup
-- **[GIT_SETUP.md](./GIT_SETUP.md)** - Git workflow guide
-
+- **[QUICK_START.md](../release-build/QUICK_START.md)** - Quick start guide
+- **[XCODE_SETUP.md](../release-build/XCODE_SETUP.md)** - Detailed Xcode setup
+- **[GIT_SETUP.md](../release-build/GIT_SETUP.md)** - Git workflow guide

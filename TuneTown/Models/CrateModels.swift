@@ -326,6 +326,9 @@ struct CrateOpenResponse: Codable {
     let message: String?
     let code: String?
     let retryable: Bool?
+    let dailyLimit: Int?
+    let opensToday: Int?
+    let isPro: Bool?
 }
 
 struct PrepareCrateDropResponse: Codable {

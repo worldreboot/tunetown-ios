@@ -3,6 +3,9 @@
 # Quick Test Script for Attestation Flow
 # This script helps verify the attestation service is working
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
 echo "🧪 Testing TuneTown Attestation Flow"
 echo "===================================="
 echo ""
@@ -70,6 +73,5 @@ echo "1. Test device registration from iOS app (real device)"
 echo "2. Test score submission with attestation"
 echo "3. Monitor logs in both Supabase and Fly.io"
 echo ""
-echo "See ATTESTATION_TESTING_GUIDE.md for detailed instructions"
-
+echo "See docs/security-attestation/ATTESTATION_TESTING_GUIDE.md for detailed instructions"
 

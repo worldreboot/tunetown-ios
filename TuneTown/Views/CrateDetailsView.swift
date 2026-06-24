@@ -125,6 +125,21 @@ class CrateDetailsViewModel: ObservableObject {
     @Published var shouldNavigateToDiscography: Bool = false
     @Published var shouldHideForNavigation: Bool = false // Hide view when being dismissed for navigation
     @Published var shouldDismiss: Bool = false // Trigger view dismissal
+    @Published private(set) var dailyDropLimit: Int?
+    @Published private(set) var dailyDropsOpenedToday: Int?
+    @Published private(set) var latestOpenWasPro: Bool?
+
+    var freeDailyDropsRemainingText: String? {
+        guard latestOpenWasPro == false,
+              let dailyDropLimit,
+              let dailyDropsOpenedToday else {
+            return nil
+        }
+
+        let remaining = max(0, dailyDropLimit - dailyDropsOpenedToday)
+        let noun = remaining == 1 ? "drop" : "drops"
+        return "\(remaining) daily \(noun) left today"
+    }
 
     // --- Deterministic Animation Properties ---
     private var spinStartTime: TimeInterval = 0
@@ -604,6 +619,11 @@ class CrateDetailsViewModel: ObservableObject {
                 state = .error("No drops returned from crate.")
                 return false
             }
+            updateDailyDropStatus(
+                dailyLimit: openResponse.dailyLimit,
+                opensToday: openResponse.opensToday,
+                isPro: openResponse.isPro
+            )
 
             print("📦 Received \(cards.count) cards from lootbox")
             let crateArtistName = crate.artistName
@@ -661,6 +681,13 @@ class CrateDetailsViewModel: ObservableObject {
             handleCrateOpenError(error)
             return false
         }
+    }
+
+    private func updateDailyDropStatus(dailyLimit: Int?, opensToday: Int?, isPro: Bool?) {
+        guard dailyLimit != nil || opensToday != nil || isPro != nil else { return }
+        self.dailyDropLimit = dailyLimit
+        self.dailyDropsOpenedToday = opensToday
+        self.latestOpenWasPro = isPro
     }
 
     private func handleCrateOpenError(_ error: Error) {
@@ -727,6 +754,11 @@ class CrateDetailsViewModel: ObservableObject {
             }
 
             hasFinalizedOpening = true
+            updateDailyDropStatus(
+                dailyLimit: response.dailyLimit,
+                opensToday: response.opensToday,
+                isPro: response.isPro
+            )
             withAnimation {
                 state = .result
             }
@@ -1561,19 +1593,12 @@ struct Pack3DRevealView: View {
                 .transition(.opacity)
             }
 
-            if phase == .idle {
+            if phase == .idle && !isPreparingPack {
                 VStack {
                     Spacer()
 
-                    HStack(spacing: 10) {
-                        if isPreparingPack {
-                            ProgressView()
-                                .progressViewStyle(.circular)
-                                .tint(.white)
-                                .scaleEffect(0.78)
-                        }
-
-                        Text(isPreparingPack ? "Opening pack" : "Tap the pack to open")
+                    HStack {
+                        Text("Tap the pack to open")
                             .font(.monumentExtended(size: 14))
                             .foregroundColor(.white.opacity(0.86))
                     }
@@ -3474,7 +3499,7 @@ struct SceneKitPackView: UIViewRepresentable {
             settle.timingMode = .easeInEaseOut
 
             packNode.runAction(.sequence([flash, settle]), forKey: "open")
-            slideOpenedPackDown()
+            fadeOpenedPackShellAway()
             revealPrizeCard()
         }
 
@@ -3483,11 +3508,11 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func prizeCardHiddenPosition() -> SCNVector3 {
-            SCNVector3(0.015, Float(packHeight / 2 - topBorderHeight - prizeCardHeight / 2 + 0.04), -0.006)
+            SCNVector3(0.015, Float(packHeight / 2 - topBorderHeight - prizeCardHeight / 2 + 0.04), 0.08)
         }
 
         private func prizeCardRevealedPosition() -> SCNVector3 {
-            SCNVector3(0.015, Float(packHeight / 2 + prizeCardHeight * 0.46), -0.006)
+            SCNVector3(0.015, 0.18, 0.08)
         }
 
         private func resetPrizeCard() {
@@ -3581,20 +3606,20 @@ struct SceneKitPackView: UIViewRepresentable {
             prizeCardWhiteRevealNode.removeAllActions()
             prizeCardNode.isHidden = false
             prizeCardNode.opacity = 1
-            prizeCardNode.position = SCNVector3(0, 0, 0.004)
+            prizeCardNode.position = SCNVector3(0.015, -0.08, 0.08)
             prizeCardNode.eulerAngles = SCNVector3Zero
             prizeCardNode.scale = SCNVector3(1.08, 1.08, 1.08)
-            prizeCardNode.renderingOrder = 8
+            prizeCardNode.renderingOrder = 75
             for (index, node) in cardStackNodes.enumerated() {
                 node.removeAllActions()
                 node.position = compactCardStackPosition(index: index + 1)
                 node.eulerAngles = SCNVector3(0, 0, Float(-0.012 * CGFloat(index + 1)))
                 node.opacity = 0.88
-                node.renderingOrder = 7 - index
+                node.renderingOrder = 74 - index
             }
-            prizeCardFoilNode.renderingOrder = 9
+            prizeCardFoilNode.renderingOrder = 76
             prizeCardFoilNode.opacity = 0.16
-            prizeCardWhiteRevealNode.renderingOrder = 10
+            prizeCardWhiteRevealNode.renderingOrder = 77
             prizeCardWhiteRevealNode.opacity = 0
         }
 
@@ -3684,6 +3709,48 @@ struct SceneKitPackView: UIViewRepresentable {
             }
 
             packNode.runAction(.sequence([wait, slideLayers, hidePackLayers]), forKey: "packSlideDownReveal")
+        }
+
+        private func fadeOpenedPackShellAway() {
+            let wait = SCNAction.wait(duration: 0.18)
+            let fadeDuration: TimeInterval = 0.42
+            let fadeShell = SCNAction.customAction(duration: fadeDuration) { [weak self] _, elapsed in
+                guard let self else { return }
+                let progress = min(1, elapsed / CGFloat(fadeDuration))
+                let eased = 1 - pow(1 - progress, 2)
+                let opacity = 1 - eased
+                let yOffset = Float(-0.32 * eased)
+                let zOffset = Float(-0.018 * eased)
+
+                [
+                    self.frontImageNode,
+                    self.labelOverlayNode,
+                    self.wrapperNode,
+                    self.frontFoilNode,
+                    self.topTearEdgeNode
+                ].forEach { node in
+                    node.position = SCNVector3(0, yOffset, zOffset)
+                    node.opacity = node === self.frontFoilNode ? max(0, 0.46 * opacity) : opacity
+                }
+            }
+            fadeShell.timingMode = .easeOut
+
+            let hideShell = SCNAction.run { [weak self] _ in
+                guard let self else { return }
+                [
+                    self.frontImageNode,
+                    self.labelOverlayNode,
+                    self.wrapperNode,
+                    self.frontFoilNode,
+                    self.topTearEdgeNode
+                ].forEach { node in
+                    node.isHidden = true
+                    node.opacity = 0
+                }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.45)
+            }
+
+            packNode.runAction(.sequence([wait, fadeShell, hideShell]), forKey: "packSlideDownReveal")
         }
 
         private func performDiagonalWipe() {
@@ -4662,7 +4729,8 @@ struct ResultView: View {
                         artistId: viewModel.artistId,
                         artistSpotifyId: viewModel.artistSpotifyId,
                         trackId: trackId,
-                        isFromCollectPage: true
+                        isFromCollectPage: true,
+                        freeDailyDropsRemainingText: viewModel.freeDailyDropsRemainingText
                     )
                 ) {
                     Text("COLLECT")
