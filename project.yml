@@ -19,22 +19,30 @@ targets:
           - "Native/OpenGLESView.swift"
           - "Views/RhythmGameNativeView.swift"
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.liglius.tunetown
-      PRODUCT_NAME: TuneTown
-      SWIFT_VERSION: "5.9"
-      INFOPLIST_FILE: TuneTown/Info.plist
-      CODE_SIGN_STYLE: Automatic
-      CODE_SIGN_ENTITLEMENTS: TuneTown/TuneTown.entitlements
-      DEVELOPMENT_TEAM: "9QB979GJ6G"
-      TARGETED_DEVICE_FAMILY: "1"
-      SWIFT_DEBUG_DYLIB_ENABLED: NO
-      ENABLE_DEBUG_DYLIB: NO
-      ENABLE_PREVIEWS: NO
-      CLANG_CXX_LANGUAGE_STANDARD: "c++17"
-      CLANG_CXX_LIBRARY: "libc++"
-      OTHER_CPLUSPLUSFLAGS: "$(OTHER_CFLAGS) -fmodules"
-      SWIFT_OBJC_BRIDGING_HEADER: "TuneTown/Native/TuneTown-Bridging-Header.h"
-      HEADER_SEARCH_PATHS: "$(SRCROOT)/TuneTown/Native"
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.liglius.tunetown
+        PRODUCT_NAME: TuneTown
+        SWIFT_VERSION: "5.9"
+        INFOPLIST_FILE: TuneTown/Info.plist
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_ENTITLEMENTS: TuneTown/TuneTown.entitlements
+        DEVELOPMENT_TEAM: "5X83WQBKD2"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_DEBUG_DYLIB_ENABLED: NO
+        ENABLE_DEBUG_DYLIB: NO
+        ENABLE_PREVIEWS: NO
+        CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+        CLANG_CXX_LIBRARY: "libc++"
+        OTHER_CPLUSPLUSFLAGS: "$(OTHER_CFLAGS) -fmodules"
+        SWIFT_OBJC_BRIDGING_HEADER: "TuneTown/Native/TuneTown-Bridging-Header.h"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/TuneTown/Native"
+      configs:
+        Debug:
+          CODE_SIGN_IDENTITY: "iPhone Developer: Created via API (75HPDDF23T)"
+          PROVISIONING_PROFILE_SPECIFIER: "Tune64 Development 1783195598"
+        Release:
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "Tune64"
     frameworks:
       - OpenGLES
     dependencies:
@@ -55,27 +63,57 @@ targets:
     sources:
       - path: OneSignalNotificationServiceExtension
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.liglius.tunetown.OneSignalNotificationServiceExtension
-      PRODUCT_NAME: OneSignalNotificationServiceExtension
-      SWIFT_VERSION: "5.9"
-      INFOPLIST_FILE: OneSignalNotificationServiceExtension/Info.plist
-      CODE_SIGN_STYLE: Automatic
-      CODE_SIGN_ENTITLEMENTS: OneSignalNotificationServiceExtension/OneSignalNotificationServiceExtension.entitlements
-      DEVELOPMENT_TEAM: "9QB979GJ6G"
-      TARGETED_DEVICE_FAMILY: "1"
-      APPLICATION_EXTENSION_API_ONLY: YES
-      SWIFT_DEBUG_DYLIB_ENABLED: NO
-      ENABLE_DEBUG_DYLIB: NO
-      ENABLE_PREVIEWS: NO
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.liglius.tunetown.OneSignalNotificationServiceExtension
+        PRODUCT_NAME: OneSignalNotificationServiceExtension
+        SWIFT_VERSION: "5.9"
+        INFOPLIST_FILE: OneSignalNotificationServiceExtension/Info.plist
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_ENTITLEMENTS: OneSignalNotificationServiceExtension/OneSignalNotificationServiceExtension.entitlements
+        DEVELOPMENT_TEAM: "5X83WQBKD2"
+        TARGETED_DEVICE_FAMILY: "1"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_DEBUG_DYLIB_ENABLED: NO
+        ENABLE_DEBUG_DYLIB: NO
+        ENABLE_PREVIEWS: NO
+      configs:
+        Debug:
+          CODE_SIGN_IDENTITY: "iPhone Developer: Created via API (75HPDDF23T)"
+          PROVISIONING_PROFILE_SPECIFIER: "Tune64 OneSignal Development 1783195598"
+        Release:
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "Tune64 OneSignal"
     dependencies:
       - package: onesignal-ios-sdk
         product: OneSignalExtension
+  TuneTownTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.4"
+    sources:
+      - path: TuneTownTests
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.liglius.tunetown.tests
+      PRODUCT_NAME: TuneTownTests
+      SWIFT_VERSION: "5.9"
+      CODE_SIGN_STYLE: Automatic
+      DEVELOPMENT_TEAM: "5X83WQBKD2"
+      GENERATE_INFOPLIST_FILE: YES
+      TEST_HOST: "$(BUILT_PRODUCTS_DIR)/TuneTown.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/TuneTown"
+      BUNDLE_LOADER: "$(TEST_HOST)"
+    dependencies:
+      - target: TuneTown
 
 schemes:
   TuneTown:
     build:
       targets:
         TuneTown: all
+        TuneTownTests: [test]
+    test:
+      config: Debug
+      targets:
+        - TuneTownTests
     run:
       config: Debug
     archive:

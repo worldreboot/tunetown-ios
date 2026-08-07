@@ -42,6 +42,8 @@ struct SettingsMenu: View {
     // IDFA for testing
     @State private var idfa: String?
     @State private var isRequestingIDFA = false
+    @State private var showTradeContentDebug = false
+    @State private var showPackOpeningDebug = false
     
     // Invite count
     @State private var inviteCount: Int = 0
@@ -564,9 +566,24 @@ struct SettingsMenu: View {
                                 )
                             }
                             
-                            // DEBUG Section (Temporary) - Hidden for now
-                            /*
+                            // DEBUG Section
                             SettingsSection(title: "DEBUG") {
+                                SettingsItem(
+                                    icon: "arrow.left.arrow.right",
+                                    title: "Trade Content Builder",
+                                    action: {
+                                        showTradeContentDebug = true
+                                    }
+                                )
+
+                                SettingsItem(
+                                    icon: "shippingbox",
+                                    title: "Test Pack Opener",
+                                    action: {
+                                        showPackOpeningDebug = true
+                                    }
+                                )
+
                                 SettingsItem(
                                     icon: "arrow.clockwise",
                                     title: "Clear Purchase State",
@@ -632,7 +649,6 @@ struct SettingsMenu: View {
                                 }
                                 .padding(.horizontal, 16)
                             }
-                            */
                         }
                         .padding(.bottom, 20)
                     }
@@ -714,6 +730,12 @@ struct SettingsMenu: View {
                 },
                 isUpdating: isUpdating
             )
+        }
+        .fullScreenCover(isPresented: $showTradeContentDebug) {
+            TradeContentDebugView()
+        }
+        .fullScreenCover(isPresented: $showPackOpeningDebug) {
+            PackOpeningDebugView()
         }
         .alert("Delete Account", isPresented: $showDeleteAccountAlert) {
             Button("Cancel", role: .cancel) {}

@@ -900,6 +900,311 @@ struct ContactItem: Identifiable {
     }
 }
 
+struct InviteProUnlockBanner: View {
+    var onTap: (() -> Void)?
+    var referredProfiles: [ReferralInvitePreview] = []
+
+    @State private var shimmerOffset: CGFloat = -400
+    @State private var bannerWidth: CGFloat = 0
+    @State private var shimmerAnimationTask: Task<Void, Never>?
+
+    init(referredProfiles: [ReferralInvitePreview] = [], onTap: (() -> Void)? = nil) {
+        self.referredProfiles = Array(referredProfiles.prefix(3))
+        self.onTap = onTap
+    }
+
+    var body: some View {
+        if let onTap {
+            Button(action: onTap) {
+                bannerBody
+            }
+            .buttonStyle(PlainButtonStyle())
+        } else {
+            bannerBody
+        }
+    }
+
+    private var bannerBody: some View {
+        GeometryReader { geometry in
+            HStack(spacing: 12) {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 24))
+                    .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Invite 3 friends to Tune64 to unlock free lifetime pro!")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    referralPreviewSlots
+                }
+
+                Spacer()
+
+                if onTap != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.55))
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .background(
+                LinearGradient(
+                    colors: [
+                        Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2),
+                        Color(red: 40/255, green: 199/255, blue: 250/255).opacity(0.2)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 127/255, green: 108/255, blue: 255/255),
+                                Color(red: 40/255, green: 199/255, blue: 250/255)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.5
+                    )
+            )
+            .overlay(
+                LinearGradient(
+                    gradient: Gradient(stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .white.opacity(0.3), location: 0.3),
+                        .init(color: .white.opacity(0.6), location: 0.5),
+                        .init(color: .white.opacity(0.3), location: 0.7),
+                        .init(color: .clear, location: 1.0)
+                    ]),
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: geometry.size.width * 0.6)
+                .offset(x: shimmerOffset)
+                .blendMode(.overlay)
+            )
+            .cornerRadius(12)
+            .onAppear {
+                bannerWidth = geometry.size.width
+                startShimmerAnimation(width: geometry.size.width)
+            }
+            .onDisappear {
+                stopShimmerAnimation()
+            }
+            .onChange(of: geometry.size.width) { newWidth in
+                if newWidth > 0 && bannerWidth != newWidth {
+                    bannerWidth = newWidth
+                    stopShimmerAnimation()
+                    startShimmerAnimation(width: newWidth)
+                }
+            }
+        }
+        .frame(height: 84)
+    }
+
+    private var referralPreviewSlots: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<3, id: \.self) { index in
+                referralPreviewSlot(for: index)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func referralPreviewSlot(for index: Int) -> some View {
+        if index < referredProfiles.count {
+            let profile = referredProfiles[index]
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.white.opacity(0.16))
+
+                if let avatarUrl = profile.avatarUrl, let url = URL(string: avatarUrl) {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image
+                                .resizable()
+                                .scaledToFill()
+                        } else {
+                            referralInitial(profile.displayInitial)
+                        }
+                    }
+                } else {
+                    referralInitial(profile.displayInitial)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(Color.black.opacity(0.45), lineWidth: 1.5)
+            )
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+
+                Image(systemName: "person.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.35))
+            }
+            .frame(width: 28, height: 28)
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(
+                        Color.white.opacity(0.18),
+                        style: StrokeStyle(lineWidth: 1.2, dash: [3, 3])
+                    )
+            )
+        }
+    }
+
+    private func referralInitial(_ initial: String) -> some View {
+        Text(initial)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundColor(.white)
+    }
+
+    private func startShimmerAnimation(width: CGFloat) {
+        stopShimmerAnimation()
+
+        let startPosition = -width * 0.6 - 200
+        let endPosition = width + width * 0.6 + 200
+
+        shimmerOffset = startPosition
+        shimmerAnimationTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+
+            while !Task.isCancelled {
+                withAnimation(.easeInOut(duration: 5.0)) {
+                    shimmerOffset = endPosition
+                }
+
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled else { break }
+
+                shimmerOffset = startPosition
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
+    }
+
+    private func stopShimmerAnimation() {
+        shimmerAnimationTask?.cancel()
+        shimmerAnimationTask = nil
+    }
+}
+
+struct InviteShareOptionsModal: View {
+    let onShareInvite: () -> Void
+    let onInstagramStory: () -> Void
+    let onInstagramDM: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color.black.ignoresSafeArea()
+
+                VStack(spacing: 14) {
+                    InviteProUnlockBanner()
+                        .padding(.top, 12)
+
+                    inviteOptionButton(
+                        icon: Image(systemName: "square.and.arrow.up"),
+                        title: "share your invite",
+                        background: AnyView(Color.white.opacity(0.1)),
+                        action: onShareInvite
+                    )
+
+                    inviteOptionButton(
+                        icon: Image("instagram-icon")
+                            .renderingMode(.template),
+                        title: "invite friends from Instagram",
+                        background: AnyView(instagramGradient),
+                        action: onInstagramStory
+                    )
+
+                    inviteOptionButton(
+                        icon: Image("instagram-icon")
+                            .renderingMode(.template),
+                        title: "invite on Instagram DM",
+                        background: AnyView(instagramGradient),
+                        action: onInstagramDM
+                    )
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
+            }
+            .navigationTitle("Invite Friends")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Close", action: onDismiss)
+                        .foregroundColor(.white)
+                }
+            }
+        }
+    }
+
+    private var instagramGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color(red: 1.0, green: 0.4, blue: 0.0),
+                Color(red: 0.8, green: 0.2, blue: 0.6)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private func inviteOptionButton(
+        icon: Image,
+        title: String,
+        background: AnyView,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack {
+                icon
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 24, height: 24)
+                    .foregroundColor(.white)
+
+                Text(title)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.6))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .background(background)
+            .cornerRadius(12)
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+}
+
 struct FriendsContent: View {
     @State private var searchText = ""
     @State private var contactsPermissionStatus: CNAuthorizationStatus = .notDetermined
@@ -921,11 +1226,8 @@ struct FriendsContent: View {
     @State private var contacts: [ContactItem] = []
     @State private var isLoadingContacts = false
     @State private var showContactsSheet = false
-    
-    // Shimmer effect for invite banner
-    @State private var inviteBannerShimmerOffset: CGFloat = -400
-    @State private var inviteBannerWidth: CGFloat = 0
-    @State private var shimmerAnimationTask: Task<Void, Never>?
+    @State private var showInviteShareOptions = false
+    @State private var referralInvitePreviews: [ReferralInvitePreview] = []
     
     enum FriendsSection {
         case friends, outgoing, incoming
@@ -972,79 +1274,9 @@ struct FriendsContent: View {
                 if searchText.isEmpty {
                     VStack(spacing: 12) {
                         // Pro Unlock Banner
-                        GeometryReader { geometry in
-                            HStack(spacing: 12) {
-                                Image(systemName: "crown.fill")
-                                    .font(.system(size: 24))
-                                    .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
-                                
-                                Text("Invite 8 friends to Tune64 to unlock free lifetime pro!")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundColor(.white)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                
-                                Spacer()
-                            }
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 16)
-                            .background(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 127/255, green: 108/255, blue: 255/255).opacity(0.2),
-                                        Color(red: 40/255, green: 199/255, blue: 250/255).opacity(0.2)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(
-                                        LinearGradient(
-                                            colors: [
-                                                Color(red: 127/255, green: 108/255, blue: 255/255),
-                                                Color(red: 40/255, green: 199/255, blue: 250/255)
-                                            ],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 1.5
-                                    )
-                            )
-                            .overlay(
-                                // Shiny sheen effect
-                                LinearGradient(
-                                    gradient: Gradient(stops: [
-                                        .init(color: .clear, location: 0.0),
-                                        .init(color: .white.opacity(0.3), location: 0.3),
-                                        .init(color: .white.opacity(0.6), location: 0.5),
-                                        .init(color: .white.opacity(0.3), location: 0.7),
-                                        .init(color: .clear, location: 1.0)
-                                    ]),
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                                .frame(width: geometry.size.width * 0.6)
-                                .offset(x: self.inviteBannerShimmerOffset)
-                                .blendMode(.overlay)
-                            )
-                            .cornerRadius(12)
-                            .onAppear {
-                                self.inviteBannerWidth = geometry.size.width
-                                self.startShimmerAnimation(width: geometry.size.width)
-                            }
-                            .onDisappear {
-                                self.stopShimmerAnimation()
-                            }
-                            .onChange(of: geometry.size.width) { newWidth in
-                                if newWidth > 0 && self.inviteBannerWidth != newWidth {
-                                    self.inviteBannerWidth = newWidth
-                                    self.stopShimmerAnimation()
-                                    self.startShimmerAnimation(width: newWidth)
-                                }
-                            }
+                        InviteProUnlockBanner(referredProfiles: referralInvitePreviews) {
+                            showInviteShareOptions = true
                         }
-                        .frame(height: 60)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 4)
                         
@@ -1378,6 +1610,24 @@ struct FriendsContent: View {
                 }
             }
         }
+        .sheet(isPresented: $showInviteShareOptions) {
+            InviteShareOptionsModal(
+                onShareInvite: {
+                    shareInvite()
+                },
+                onInstagramStory: {
+                    openInstagramStory()
+                },
+                onInstagramDM: {
+                    openInstagramDM()
+                },
+                onDismiss: {
+                    showInviteShareOptions = false
+                }
+            )
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+        }
         .onAppear {
             checkContactsPermission()
             // Fetch contacts if permission already granted
@@ -1395,6 +1645,9 @@ struct FriendsContent: View {
             }
         }
         .refreshable {
+            if let currentUserId {
+                await fetchReferralInvitePreviews(for: currentUserId)
+            }
             await fetchFriendships()
             if contactsPermissionStatus == .authorized {
                 fetchContacts()
@@ -1441,9 +1694,21 @@ struct FriendsContent: View {
         }
         
         // Then fetch friendships (this will use the currentUserId we just set)
+        await fetchReferralInvitePreviews(for: user.id.uuidString)
         await fetchFriendships()
     }
     
+    private func fetchReferralInvitePreviews(for userId: String) async {
+        do {
+            let previews = try await InviteTrackingService.shared.getReferredUserPreviews(for: userId)
+            await MainActor.run {
+                referralInvitePreviews = previews
+            }
+        } catch {
+            print("⚠️ [FriendsContent] Failed to load referral previews: \(error)")
+        }
+    }
+
     private func checkContactsPermission() {
         contactsPermissionStatus = CNContactStore.authorizationStatus(for: .contacts)
     }
@@ -2741,47 +3006,6 @@ struct FriendsContent: View {
         }
     }
     
-    private func startShimmerAnimation(width: CGFloat) {
-        // Stop any existing animation
-        self.stopShimmerAnimation()
-        
-        let startPosition = -width * 0.6 - 200
-        let endPosition = width + width * 0.6 + 200
-        
-        // Start with sheen fully off-screen to the left
-        self.inviteBannerShimmerOffset = startPosition
-        
-        // Create a new task for the animation loop
-        self.shimmerAnimationTask = Task { @MainActor in
-            // Small delay before starting animation for smooth entry
-            try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
-            
-            // Continuously loop the animation
-            while !Task.isCancelled {
-                // Animate from start to end with smooth easing
-                withAnimation(.easeInOut(duration: 5.0)) {
-                    self.inviteBannerShimmerOffset = endPosition
-                }
-                
-                // Wait for animation to complete
-                try? await Task.sleep(nanoseconds: 5_000_000_000) // 5 seconds
-                
-                // Check if cancelled before resetting
-                guard !Task.isCancelled else { break }
-                
-                // Reset instantly while off-screen (not visible, so no jump)
-                self.inviteBannerShimmerOffset = startPosition
-                
-                // Small pause before next cycle for seamless loop
-                try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
-            }
-        }
-    }
-    
-    private func stopShimmerAnimation() {
-        self.shimmerAnimationTask?.cancel()
-        self.shimmerAnimationTask = nil
-    }
 }
 
 // MARK: - Friends Models
@@ -3567,4 +3791,3 @@ extension String {
 
 
 // Continue with modal views in next file...
-

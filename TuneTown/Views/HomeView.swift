@@ -12,6 +12,8 @@ struct HomeView: View {
     @State private var wallHeight: CGFloat = 500
     @State private var showRhythmGameSelection: Bool = false
     @State private var showSongdle: Bool = false
+    @State private var showInviteShareOptions: Bool = false
+    @State private var referralInvitePreviews: [ReferralInvitePreview] = []
     
     var body: some View {
         NavigationView {
@@ -191,6 +193,14 @@ struct HomeView: View {
                             
                             rhythmGameButton
                             
+                            if !viewModel.isPro {
+                                InviteProUnlockBanner(referredProfiles: referralInvitePreviews) {
+                                    showInviteShareOptions = true
+                                }
+                                .padding(.top, 4)
+                                .padding(.bottom, 4)
+                            }
+
                             if isAlbumdleEnabled {
                                 Button(action: {
                                     showSongdle = true
@@ -311,6 +321,24 @@ struct HomeView: View {
         }
         .sheet(isPresented: $viewModel.isConfirmModalVisible) {
             PurchaseConfirmationModal(isVisible: $viewModel.isConfirmModalVisible, viewModel: viewModel)
+        }
+        .sheet(isPresented: $showInviteShareOptions) {
+            InviteShareOptionsModal(
+                onShareInvite: {
+                    shareInvite()
+                },
+                onInstagramStory: {
+                    openInstagramInvite(shareMethod: "instagram")
+                },
+                onInstagramDM: {
+                    openInstagramInvite(shareMethod: "instagram_dm")
+                },
+                onDismiss: {
+                    showInviteShareOptions = false
+                }
+            )
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
         }
         .fullScreenCover(isPresented: $showRhythmGameSelection) {
             NavigationView {
@@ -473,6 +501,7 @@ struct HomeView: View {
             async let topArtistsTask = viewModel.loadTopArtists()
             async let lastfmTask = viewModel.checkLastfmConnection()
             async let rhythmStatusTask = viewModel.loadRhythmGameStatus()
+            async let referralPreviewsTask = loadReferralInvitePreviews(for: session.user.id.uuidString)
             
             await profileTask
             await dropsTask
@@ -480,11 +509,139 @@ struct HomeView: View {
             await topArtistsTask
             await lastfmTask
             await rhythmStatusTask
+            await referralPreviewsTask
             
             // Load trade wall after profile is loaded
             await viewModel.loadTradeWall(wallWidth: wallWidth, wallHeight: wallHeight)
         } catch {
             print("Error loading initial data: \(error)")
+        }
+    }
+
+    private func loadReferralInvitePreviews(for userId: String) async {
+        do {
+            let previews = try await InviteTrackingService.shared.getReferredUserPreviews(for: userId)
+            await MainActor.run {
+                referralInvitePreviews = previews
+            }
+        } catch {
+            print("⚠️ [HomeView] Failed to load referral previews: \(error)")
+        }
+    }
+
+    private func shareInvite() {
+        guard let userId = currentUserId else { return }
+
+        AppsFlyerService.shared.generateInviteLinkWithHelper(referrerUserId: userId) { url in
+            let inviteLink = url?.absoluteString ?? AppsFlyerService.shared.generateInviteLink(referrerUserId: userId)
+
+            AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "share_sheet")
+
+            DispatchQueue.main.async {
+                let activityVC = UIActivityViewController(
+                    activityItems: [inviteLink],
+                    applicationActivities: nil
+                )
+
+                activityVC.completionWithItemsHandler = { activityType, completed, _, _ in
+                    if completed {
+                        let method = activityType?.rawValue ?? "unknown"
+                        AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: method)
+                    }
+                }
+
+                presentShareSheet(activityVC)
+            }
+        }
+    }
+
+    private func openInstagramInvite(shareMethod: String) {
+        guard let userId = currentUserId else { return }
+
+        AppsFlyerService.shared.generateInviteLinkWithHelper(referrerUserId: userId) { url in
+            let inviteLink = url?.absoluteString ?? AppsFlyerService.shared.generateInviteLink(referrerUserId: userId)
+
+            DispatchQueue.main.async {
+                let message = "Checkout my music taste on Tune64"
+                let messageWithLink = "\(message) \(inviteLink)"
+
+                if let encodedMessage = messageWithLink.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                   let instagramURL = URL(string: "instagram://sharesheet?text=\(encodedMessage)"),
+                   UIApplication.shared.canOpenURL(instagramURL) {
+                    UIPasteboard.general.string = messageWithLink
+
+                    UIApplication.shared.open(instagramURL, options: [:]) { success in
+                        if success {
+                            AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: shareMethod)
+                        } else {
+                            showNativeShareSheet(message: message, inviteLink: inviteLink, userId: userId)
+                        }
+                    }
+                } else {
+                    showNativeShareSheet(message: message, inviteLink: inviteLink, userId: userId)
+                }
+            }
+        }
+    }
+
+    private func showNativeShareSheet(message: String, inviteLink: String, userId: String) {
+        guard let url = URL(string: inviteLink) else {
+            let activityVC = UIActivityViewController(activityItems: [message], applicationActivities: nil)
+            presentShareSheet(activityVC, userId: userId)
+            return
+        }
+
+        let activityVC = UIActivityViewController(
+            activityItems: [message, url],
+            applicationActivities: nil
+        )
+
+        presentShareSheet(activityVC, userId: userId)
+    }
+
+    private func presentShareSheet(_ activityVC: UIActivityViewController, userId: String? = nil) {
+        activityVC.excludedActivityTypes = [
+            .assignToContact,
+            .addToReadingList,
+            .openInIBooks,
+            .print,
+            .saveToCameraRoll,
+            .postToFacebook,
+            .postToTwitter,
+            .postToWeibo,
+            .postToFlickr,
+            .postToVimeo,
+            .postToTencentWeibo
+        ]
+
+        if let userId {
+            activityVC.completionWithItemsHandler = { activityType, completed, _, _ in
+                if completed {
+                    let method = activityType?.rawValue ?? "unknown"
+                    AppsFlyerService.shared.logInviteShared(referrerUserId: userId, shareMethod: "instagram_\(method)")
+                }
+            }
+        }
+
+        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let rootViewController = windowScene.windows.first?.rootViewController {
+            var topViewController = rootViewController
+            while let presented = topViewController.presentedViewController {
+                topViewController = presented
+            }
+
+            if let popover = activityVC.popoverPresentationController {
+                popover.sourceView = topViewController.view
+                popover.sourceRect = CGRect(
+                    x: topViewController.view.bounds.midX,
+                    y: topViewController.view.bounds.midY,
+                    width: 0,
+                    height: 0
+                )
+                popover.permittedArrowDirections = []
+            }
+
+            topViewController.present(activityVC, animated: true)
         }
     }
 }

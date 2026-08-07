@@ -23,6 +23,7 @@ struct RhythmGameView: View {
     @State private var submissionErrorMessage: String?
     @State private var loadingMessage = "Loading beatmap..."
     @State private var loadingIconRaised = false
+    @State private var countdownTask: Task<Void, Never>?
     
     @State private var showCoinReward = false
     @State private var coinsAwarded: Double = 0
@@ -53,6 +54,8 @@ struct RhythmGameView: View {
             await loadChart()
         }
         .onDisappear {
+            countdownTask?.cancel()
+            countdownTask = nil
             AppDelegate.setOrientationLock(.portrait)
             GameState.shared.setPlaying(false)
             isPaused = false
@@ -186,12 +189,19 @@ struct RhythmGameView: View {
     
     private var gameView: some View {
         ZStack(alignment: .topTrailing) {
-            RhythmGameplayBackdrop(
-                imageURLString: chartData?.imageUrl ?? drop.imageUrl,
-                tintHex: chartData?.colors?.background ?? chartData?.colors?.border
-            )
+            if isRunning || countdown != nil {
+                Color.black.ignoresSafeArea()
+            } else {
+                RhythmGameplayBackdrop(
+                    imageURLString: chartData?.imageUrl ?? drop.imageUrl,
+                    tintHex: chartData?.colors?.background ?? chartData?.colors?.border
+                )
+            }
 
-            MetalRhythmGameView(session: session) { summary in
+            MetalRhythmGameView(
+                session: session,
+                imageURLString: chartData?.imageUrl ?? drop.imageUrl
+            ) { summary in
                 handleRunCompleted(summary)
             }
             .ignoresSafeArea()
@@ -334,6 +344,9 @@ struct RhythmGameView: View {
     
     private func loadChart() async {
         await MainActor.run {
+            countdownTask?.cancel()
+            countdownTask = nil
+            countdown = nil
             isLoading = true
             errorMessage = nil
             audioPrepared = false
@@ -480,45 +493,57 @@ struct RhythmGameView: View {
     }
     
     private func startCountdown() {
+        countdownTask?.cancel()
         countdown = 3
         session.setCountdownText("3")
         isRunning = false
         
-        Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { timer in
-            guard let current = countdown else {
-                timer.invalidate()
+        let startHostTime = session.scheduledStartHostTime(after: 3.0)
+        countdownTask = Task { @MainActor in
+            let ticks: [(display: Int?, label: String?)] = [
+                (2, "2"),
+                (1, "1"),
+                (0, "GO!")
+            ]
+
+            for tick in ticks {
+                do {
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.3)) {
+                    countdown = tick.display
+                }
+                session.setCountdownText(tick.label)
+            }
+
+            isRunning = true
+            isPaused = false
+            isFinished = false
+            completedRun = nil
+            scoreSubmitted = false
+            submissionErrorMessage = nil
+            GameState.shared.setPlaying(true)
+            session.startScheduled(at: startHostTime)
+
+            do {
+                try await Task.sleep(nanoseconds: 500_000_000)
+            } catch {
                 return
             }
-            
-            if current > 1 {
-                withAnimation(.easeOut(duration: 0.3)) {
-                    countdown = current - 1
-                }
-                session.setCountdownText("\(current - 1)")
-            } else if current == 1 {
-                withAnimation(.easeOut(duration: 0.3)) {
-                    countdown = 0
-                }
-                session.setCountdownText("GO!")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    countdown = nil
-                    session.setCountdownText(nil)
-                    isRunning = true
-                    isPaused = false
-                    isFinished = false
-                    completedRun = nil
-                    scoreSubmitted = false
-                    submissionErrorMessage = nil
-                    GameState.shared.setPlaying(true)
-                    session.startScheduled()
-                    timer.invalidate()
-                }
-            }
+            guard !Task.isCancelled else { return }
+            countdown = nil
+            session.setCountdownText(nil)
+            countdownTask = nil
         }
     }
     
     private func handleRunCompleted(_ summary: RhythmRunSummary) {
         guard !isFinished else { return }
+        countdownTask?.cancel()
+        countdownTask = nil
         isRunning = false
         isPaused = false
         completedRun = summary
@@ -535,6 +560,8 @@ struct RhythmGameView: View {
     }
     
     private func replayGame() {
+        countdownTask?.cancel()
+        countdownTask = nil
         session.restart()
         isFinished = false
         isRunning = false

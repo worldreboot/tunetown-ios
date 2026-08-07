@@ -116,6 +116,7 @@ class CrateDetailsViewModel: ObservableObject {
     private var loadedPurchaseId: Int?
     private var loadedCrate: PurchasedCrate?
     private var hasFinalizedOpening = false
+    private var isDebugPackOpening = false
 
     // Artist navigation info for navigating to discography page
     @Published var artistName: String?
@@ -387,6 +388,35 @@ class CrateDetailsViewModel: ObservableObject {
         await self.showDefaultOpeningFlow(crateId: crateId)
     }
 
+    func loadDebugPack(artistName: String, artistSpotifyId: String?, drops: [CrateDropUI]) {
+        stopDisplayLink()
+        self.drops = drops
+        randomizeDropDisplayOrder()
+        self.winnerDrop = self.drops.first(where: { $0.isWinner }) ?? self.drops.first
+        self.reelDrops = []
+        self.reelOffset = 0
+        self.isSpinning = false
+        self.isLanding = false
+        self.animationCompletedCards.removeAll()
+        self.hasLoadedData = true
+        self.loadedCrateId = nil
+        self.loadedPurchaseId = nil
+        self.loadedCrate = nil
+        self.hasFinalizedOpening = false
+        self.isDebugPackOpening = true
+        self.artistName = nil
+        self.artistId = nil
+        self.artistSpotifyId = artistSpotifyId
+        self.collectedTrackId = nil
+        self.shouldNavigateToDiscography = false
+        self.shouldHideForNavigation = false
+        self.shouldDismiss = false
+
+        withAnimation {
+            self.state = .packReveal
+        }
+    }
+
     private func applyArtistContext(rawArtistId: String?, resolvedSpotifyId: String?) {
         if let rawArtistId, !rawArtistId.isEmpty {
             artistId = rawArtistId
@@ -557,7 +587,11 @@ class CrateDetailsViewModel: ObservableObject {
     }
 
     func preparePackCardsForReveal() async -> Bool {
-        await openCrateAfterReveal(advanceToReel: false)
+        if isDebugPackOpening {
+            return winnerDrop != nil && !drops.isEmpty
+        }
+
+        return await openCrateAfterReveal(advanceToReel: false)
     }
 
     private func openCrateAfterReveal(advanceToReel: Bool) async -> Bool {

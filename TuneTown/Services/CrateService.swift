@@ -369,40 +369,29 @@ class CrateService {
         artistDeezerId: String?,
         forceRefresh: Bool = false
     ) async throws {
-        var requestBody: [String: AnyCodable] = [
+        let rawDeezerId = artistDeezerId?.replacingOccurrences(of: "deezer_", with: "")
+        let artistId = artistSpotifyId
+            ?? rawDeezerId.map { "deezer_\($0)" }
+            ?? artistName
+
+        let requestBody: [String: AnyCodable] = [
+            "artistId": AnyCodable(artistId),
             "artistName": AnyCodable(artistName),
-            "cacheKey": AnyCodable(artistSpotifyId ?? artistName),
-            "identifier": AnyCodable(artistSpotifyId ?? artistName),
-            "forceRefresh": AnyCodable(forceRefresh)
+            "force": AnyCodable(forceRefresh)
         ]
         
-        if let deezerId = artistDeezerId {
-             // Convert to Int if possible, as backend might expect number
-            if let intId = Int(deezerId) {
-                requestBody["artistId"] = AnyCodable(intId)
-            } else {
-                requestBody["artistId"] = AnyCodable(deezerId)
-            }
-        }
+        print("🔄 Invoking new-discography-cache Edge Function for artist: \(artistName), artist ID: \(artistId)")
         
-        // COMMENTED OUT: discography-cache Edge Function call
-        // print("🔄 Invoking discography-cache Edge Function for artist: \(artistName), Deezer ID: \(artistDeezerId ?? "nil"), Spotify ID: \(artistSpotifyId ?? "nil")")
-        // print("📦 Request body: \(requestBody)")
-        //
-        // // Supabase Functions invoke wrapper
-        // // Note: functions.invoke returns Void, not a response object
-        // do {
-        //     try await SupabaseManager.client.functions.invoke(
-        //         "discography-cache",
-        //         options: FunctionInvokeOptions(
-        //             body: requestBody
-        //         )
-        //     )
-        //     print("✅ discography-cache Edge Function completed successfully")
-        // } catch {
-        //     print("❌ discography-cache Edge Function failed: \(error)")
-        //     throw error
-        // }
+        do {
+            try await EdgeFunctionClient.callVoid(
+                "new-discography-cache",
+                body: requestBody
+            )
+            print("✅ new-discography-cache Edge Function completed successfully")
+        } catch {
+            print("❌ new-discography-cache Edge Function failed: \(error)")
+            throw error
+        }
     }
 
     func isCrateReady(crateId: Int) async throws -> Bool {

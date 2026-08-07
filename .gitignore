@@ -145,6 +145,7 @@ build/
 
 # Local release tooling and audit artifacts
 .asc.env
+auth.txt
 .local/
 .superwall/
 private_keys/

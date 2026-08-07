@@ -214,7 +214,7 @@ class AppsFlyerService: NSObject {
     /// - Returns: A formatted invite link with AppsFlyer tracking
     func generateInviteLink(referrerUserId: String) -> String {
         let templateId = oneLinkTemplateID ?? ""
-        let baseUrl = "https://\(oneLinkSubdomain)/\(templateId)"
+        let baseUrl = "https://\(oneLinkSubdomain)/\(templateId)/invite"
         // Use deep_link_value as primary (AppsFlyer's standard deep link parameter)
         // Use af_sub1 as backup (custom parameter slot for reporting)
         let inviteLink = "\(baseUrl)?pid=af_app_invites&af_channel=in_app_invite&c=referral_2025&deep_link_value=\(referrerUserId)&af_sub1=\(referrerUserId)&referrer_id=\(referrerUserId)"
@@ -248,8 +248,8 @@ class AppsFlyerService: NSObject {
             // REQUIRED: af_channel - Set to "in_app_invite" to match Helper's setChannel() behavior
             // RECOMMENDED: c (Campaign) - helps with campaign tracking
             // This matches the Helper's default behavior for consistent analytics
-            // Format: https://tune64.onelink.me/{templateId}?pid=af_app_invites&af_channel=in_app_invite&c=referral_2025&deep_link_value={userId}&af_sub1={userId}&referrer_id={userId}
-            let link = "https://\(oneLinkSubdomain)/\(templateId)?pid=af_app_invites&af_channel=in_app_invite&c=referral_2025&deep_link_value=\(referrerUserId)&af_sub1=\(referrerUserId)&referrer_id=\(referrerUserId)"
+            // Format: https://tune64.onelink.me/{templateId}/invite?pid=af_app_invites&af_channel=in_app_invite&c=referral_2025&deep_link_value={userId}&af_sub1={userId}&referrer_id={userId}
+            let link = "https://\(oneLinkSubdomain)/\(templateId)/invite?pid=af_app_invites&af_channel=in_app_invite&c=referral_2025&deep_link_value=\(referrerUserId)&af_sub1=\(referrerUserId)&referrer_id=\(referrerUserId)"
             print("🔗 [AppsFlyerService] Generated OneLink invite (manual fallback): \(link)")
             return link
         }
@@ -339,6 +339,37 @@ class AppsFlyerService: NSObject {
         
         return nil
     }
+
+    @discardableResult
+    func processConversionAttribution(_ conversionInfo: [AnyHashable: Any], shouldLogEvent: Bool = true) -> String? {
+        guard let status = conversionInfo["af_status"] as? String,
+              status == "Non-organic" else {
+            print("📱 [AppsFlyerService] Organic install - no referral attribution")
+            return nil
+        }
+
+        if let mediaSource = conversionInfo["media_source"] as? String {
+            print("📱 [AppsFlyerService] Non-organic install from: \(mediaSource)")
+        }
+
+        guard let referrerId = extractReferrerId(from: conversionInfo) else {
+            print("📱 [AppsFlyerService] Non-organic install but no referral ID found")
+            return nil
+        }
+
+        print("🎯 [AppsFlyerService] AppsFlyer attribution detected invite referral - Referrer ID: \(referrerId)")
+        UserDefaults.standard.set(referrerId, forKey: "pending_referrer_id")
+
+        if shouldLogEvent {
+            logEvent("invite_clicked", withValues: [
+                "referrer_user_id": referrerId
+            ])
+        }
+
+        print("✅ [AppsFlyerService] Referrer ID stored from AppsFlyer attribution data")
+        print("🎉 [AppsFlyerService] Invite install confirmed via AppsFlyer - Referrer: \(referrerId)")
+        return referrerId
+    }
 }
 
 // MARK: - AppsFlyerLibDelegate
@@ -361,38 +392,7 @@ extension AppsFlyerService: AppsFlyerLibDelegate {
             print("   Partner: \(afPrt)")
         }
         
-        // ✅ CRITICAL: Verify it's not organic (user searched in App Store manually)
-        // Must check BEFORE storing referrer ID (per AppsFlyer best practices)
-        guard let status = conversionInfo["af_status"] as? String, 
-              status == "Non-organic" else {
-            print("📱 [AppsFlyerService] Organic install - no referral attribution")
-            return
-        }
-        
-        // User installed via a campaign (non-organic)
-        if let mediaSource = conversionInfo["media_source"] as? String {
-            print("📱 [AppsFlyerService] Non-organic install from: \(mediaSource)")
-        }
-        
-        // ✅ NOW: Check for invite referral from AppsFlyer attribution (only for non-organic)
-        if let referrerId = extractReferrerId(from: conversionInfo) {
-            print("🎯 [AppsFlyerService] AppsFlyer attribution detected invite referral - Referrer ID: \(referrerId)")
-            
-            // Store referrer ID for later processing (when user signs up/logs in)
-            // Note: AppsFlyer uses probabilistic modeling (IP + device fingerprinting) internally
-            // for iOS attribution when IDFA is unavailable - this is normal and expected
-            UserDefaults.standard.set(referrerId, forKey: "pending_referrer_id")
-            
-            // Log invite click event
-            logEvent("invite_clicked", withValues: [
-                "referrer_user_id": referrerId
-            ])
-            
-            print("✅ [AppsFlyerService] Referrer ID stored from AppsFlyer attribution data")
-            print("🎉 [AppsFlyerService] Invite install confirmed via AppsFlyer - Referrer: \(referrerId)")
-        } else {
-            print("📱 [AppsFlyerService] Non-organic install but no referral ID found")
-        }
+        processConversionAttribution(conversionInfo)
     }
     
     /// Called when AppsFlyer attribution data request fails

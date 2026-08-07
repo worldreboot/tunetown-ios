@@ -1,6 +1,25 @@
 import Foundation
 import Supabase
 
+struct ReferralInvitePreview: Identifiable, Codable, Equatable {
+    let id: String
+    let username: String?
+    let fullName: String?
+    let avatarUrl: String?
+
+    var displayInitial: String {
+        let source = username ?? fullName ?? "?"
+        return String(source.prefix(1)).uppercased()
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case username
+        case fullName = "full_name"
+        case avatarUrl = "avatar_url"
+    }
+}
+
 /// Service for tracking user invites and referrals
 /// Uses AppsFlyer attribution exclusively - no IP matching or in-house logic
 class InviteTrackingService {
@@ -56,32 +75,34 @@ class InviteTrackingService {
                 
                 // Call secure edge function to create referral (prevents spoofing)
                 struct ClaimReferralRequest: Codable {
-                    let referrer_user_id: String
-                    let appsflyer_uid: String?
-                    let install_timestamp: String?
+                    let referrerUserId: String
+                    let appsflyerUid: String?
+                    let installTimestamp: String?
                 }
                 
                 struct ClaimReferralResponse: Codable {
                     let success: Bool
-                    let already_existing: Bool?
-                    let referrer_user_id: String?
+                    let alreadyExisting: Bool?
+                    let referrerUserId: String?
+                    let referrerReferralCount: Int?
+                    let lifetimeProGranted: Bool?
                     let referral: ReferralData?
                     let error: String?
-                    let error_code: String? // ✅ For detecting specific error types
+                    let errorCode: String?
                     let message: String?
                     
                     struct ReferralData: Codable {
                         let id: Int
-                        let referrer_user_id: String
-                        let referred_user_id: String
-                        let attributed_at: String
+                        let referrerUserId: String
+                        let referredUserId: String
+                        let attributedAt: String
                     }
                 }
                 
                 let request = ClaimReferralRequest(
-                    referrer_user_id: referrerId,
-                    appsflyer_uid: appsflyerUid,
-                    install_timestamp: ISO8601DateFormatter().string(from: Date())
+                    referrerUserId: referrerId,
+                    appsflyerUid: appsflyerUid,
+                    installTimestamp: ISO8601DateFormatter().string(from: Date())
                 )
                 
                 // Call through Cloudflare proxy instead of direct Supabase
@@ -92,12 +113,18 @@ class InviteTrackingService {
                 
                 if response.success {
                     print("✅ [InviteTrackingService] Secure referral created via edge function")
-                    if let alreadyExisting = response.already_existing, alreadyExisting {
+                    if let alreadyExisting = response.alreadyExisting, alreadyExisting {
                         print("ℹ️ [InviteTrackingService] Referral already existed")
+                    }
+                    if let referralCount = response.referrerReferralCount {
+                        print("📊 [InviteTrackingService] Referrer now has \(referralCount) referrals")
+                    }
+                    if response.lifetimeProGranted == true {
+                        print("👑 [InviteTrackingService] Referrer earned lifetime Pro from referrals")
                     }
                     // ✅ ONLY DELETE ON SUCCESS (prevents data loss on network failure)
                     clearPendingReferrerId()
-                    completion(true, response.referrer_user_id ?? referrerId)
+                    completion(true, response.referrerUserId ?? referrerId)
                 } else {
                     print("❌ [InviteTrackingService] Failed to create referral: \(response.error ?? "Unknown error")")
                     
@@ -117,7 +144,7 @@ class InviteTrackingService {
                     // ✅ FINAL POLISH: Handle "self-referral" error - delete to prevent retry loops
                     // If user clicks their own link, server will reject it, and we should clear it
                     // This prevents app from hammering server every launch
-                    if response.error_code == "self_referral" ||
+                    if response.errorCode == "self_referral" ||
                        errorMessage.contains("self") || 
                        errorMessage.contains("refer yourself") || 
                        errorMessage.contains("cannot refer") {
@@ -173,6 +200,44 @@ class InviteTrackingService {
         return count
     }
     
+    /// Get up to three users successfully referred by a referrer.
+    /// Used for the invite reward preview UI.
+    /// - Parameter userId: The referrer's user ID
+    /// - Returns: Profile previews for referred users, newest first when attribution dates are available
+    func getReferredUserPreviews(for userId: String) async throws -> [ReferralInvitePreview] {
+        struct ReferralRow: Codable {
+            let referredUserId: String
+
+            enum CodingKeys: String, CodingKey {
+                case referredUserId = "referred_user_id"
+            }
+        }
+
+        let referrals: [ReferralRow] = try await SupabaseManager.client
+            .from("referrals")
+            .select("referred_user_id")
+            .eq("referrer_user_id", value: userId)
+            .order("attributed_at", ascending: false)
+            .limit(3)
+            .execute()
+            .value
+
+        let referredUserIds = referrals.map(\.referredUserId)
+        guard !referredUserIds.isEmpty else {
+            return []
+        }
+
+        let profiles: [ReferralInvitePreview] = try await SupabaseManager.client
+            .from("profiles")
+            .select("id, username, full_name, avatar_url")
+            .in("id", values: referredUserIds)
+            .execute()
+            .value
+
+        let profilesById = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id.lowercased(), $0) })
+        return referredUserIds.compactMap { profilesById[$0.lowercased()] }
+    }
+
     /// Get invite statistics for a user
     /// - Parameter userId: The referrer's user ID
     /// - Returns: Tuple with (totalInvites, successfulInvites, pendingInvites)
@@ -183,4 +248,3 @@ class InviteTrackingService {
         return (total: successful, successful: successful, pending: 0)
     }
 }
-

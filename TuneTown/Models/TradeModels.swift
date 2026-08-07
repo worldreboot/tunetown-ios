@@ -80,6 +80,30 @@ struct DropDetails: Codable, Hashable, Identifiable {
         case borderColor = "border_color"
     }
     
+    init(
+        id: Int,
+        userId: String?,
+        trackName: String?,
+        artistName: String?,
+        imageUrl: String?,
+        rarityTier: String?,
+        mintNumber: Int?,
+        craftNumber: Int?,
+        albumArtPalettes: AlbumArtPalettes?
+    ) {
+        self.id = id
+        self.userId = userId
+        self.trackName = trackName
+        self.artistName = artistName
+        self.imageUrl = imageUrl
+        self.rarityTier = rarityTier
+        self.mintNumber = mintNumber
+        self.craftNumber = craftNumber
+        self.albumArtPalettes = albumArtPalettes
+        self.backgroundColor = albumArtPalettes?.backgroundColor
+        self.borderColor = albumArtPalettes?.borderColor
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         
@@ -423,4 +447,3 @@ struct TradeOfferItem: Codable, Identifiable, Hashable {
         case drop
     }
 }
-
