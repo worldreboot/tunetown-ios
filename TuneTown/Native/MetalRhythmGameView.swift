@@ -1577,7 +1577,14 @@ private final class RhythmMTKView: MTKView {
             let point = touch.location(in: self)
             let normalizedX = highwayNormalizedX(for: point.x)
             let normalizedY = Float(point.y / max(1, bounds.height))
-            let hostTime = RhythmHostClock.now()
+            // Judge the touch by when it happened, not when this handler ran. Rendering shares the
+            // main thread, so touches can be delivered up to a frame after the finger landed.
+            // touch.timestamp uses the same uptime clock as CACurrentMediaTime().
+            let now = RhythmHostClock.now()
+            let touchAge = CACurrentMediaTime() - touch.timestamp
+            let hostTime = touchAge > 0 && touchAge < 0.25
+                ? now - RhythmHostClock.ticks(forSeconds: touchAge)
+                : now
 
             if phase == 0 {
                 session.queueInput(RhythmInputEvent(phase: .down, pointerId: pointerId, x: normalizedX, y: normalizedY, hostTime: hostTime))
@@ -1645,6 +1652,7 @@ private struct RhythmFrameProfile {
     var advanceMs: Double = 0
     var buildMs: Double = 0
     var drawableWaitMs: Double = 0
+    var inFlightWaitMs: Double = 0
     var encodeMs: Double = 0
     var sceneEncodeMs: Double = 0
     var bloomEncodeMs: Double = 0
@@ -1693,6 +1701,10 @@ private final class RhythmFrameProfiler {
 
     func endDrawableWait() {
         current.drawableWaitMs = (CACurrentMediaTime() - drawableStart) * 1000
+    }
+
+    func setInFlightWait(ms: Double) {
+        current.inFlightWaitMs = ms
     }
 
     func beginEncode() {
@@ -2741,12 +2753,6 @@ private final class RhythmMetalRenderer {
             view.preferredFramesPerSecond = max(1, quality.targetFPS)
         }
 
-        profiler.beginDrawableWait()
-        guard let descriptor = view.currentRenderPassDescriptor,
-              let drawable = view.currentDrawable,
-              let commandBuffer = commandQueue.makeCommandBuffer() else { return }
-        profiler.endDrawableWait()
-
 #if DEBUG
         let buildSignpost = signposter.beginInterval("BuildScene")
 #endif
@@ -2795,7 +2801,15 @@ private final class RhythmMetalRenderer {
             return
         }
 
+        // Wait for a free buffer slot before taking a drawable, so a drawable is never held while
+        // the GPU catches up. The drawable is only acquired for the composite pass below.
+        let inFlightWaitStart = CACurrentMediaTime()
         inFlightSemaphore.wait()
+        profiler.setInFlightWait(ms: (CACurrentMediaTime() - inFlightWaitStart) * 1000)
+        guard let commandBuffer = commandQueue.makeCommandBuffer() else {
+            inFlightSemaphore.signal()
+            return
+        }
         let buffer = dynamicBuffers[bufferIndex]
         let instanceBuffer = diamondInstanceBuffers[bufferIndex]
         let particleBuffer = particleInstanceBuffers[bufferIndex]
@@ -2862,7 +2876,14 @@ private final class RhythmMetalRenderer {
 
         let bloomEncodeMs = encodeBloomPasses(commandBuffer: commandBuffer, brightTexture: brightTexture, bloomA: bloomA, bloomB: bloomB)
 
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
+        // Acquire the drawable as late as possible: only the composite pass writes to it.
+        profiler.beginDrawableWait()
+        let currentDescriptor = view.currentRenderPassDescriptor
+        let currentDrawable = view.currentDrawable
+        profiler.endDrawableWait()
+        guard let descriptor = currentDescriptor,
+              let drawable = currentDrawable,
+              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
             inFlightSemaphore.signal()
             return
         }
@@ -2923,14 +2944,18 @@ private final class RhythmMetalRenderer {
     }
 
     private func updateQuality(after profile: RhythmFrameProfile) {
+        // Waiting for a drawable or a free buffer is frame pacing, not work. Counting it made normal
+        // 120Hz frames look slow and switched bloom off for no reason.
+        let workMs = profile.frameMs - profile.drawableWaitMs - profile.inFlightWaitMs
         let targetMs = 1000.0 / Double(max(1, quality.targetFPS))
-        if profile.frameMs > targetMs * 0.85 {
+        if workMs > targetMs * 0.85 {
             slowQualityFrameCount += 1
         } else {
             slowQualityFrameCount = max(0, slowQualityFrameCount - 2)
         }
 
-        guard slowQualityFrameCount >= 30 else { return }
+        // Only downgrade after about two seconds of sustained slow frames, not a short spike.
+        guard slowQualityFrameCount >= quality.targetFPS * 2 else { return }
         slowQualityFrameCount = 0
 
         if quality.bloomEnabled {
