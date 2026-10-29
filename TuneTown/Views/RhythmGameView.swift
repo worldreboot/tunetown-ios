@@ -6,7 +6,10 @@ struct RhythmGameView: View {
     // can skip a duplicate round of Supabase queries on appear.
     let preloadedChart: RhythmGameService.BeatChartResponse?
     
-    @StateObject private var session = MetalRhythmSession()
+    // Owned through a holder that never publishes, so this view doesn't re-render (and re-run
+    // updateUIView on the Metal view) on every HUD update. Only the HUD views observe the session.
+    @StateObject private var sessionOwner = RhythmSessionOwner()
+    private var session: MetalRhythmSession { sessionOwner.session }
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var chartData: RhythmGameService.BeatChartResponse?
@@ -959,8 +962,13 @@ private struct RhythmGameplayHUD: View {
     }
 }
 
+private final class RhythmSessionOwner: ObservableObject {
+    let session = MetalRhythmSession()
+}
+
 private struct RhythmTopControls: View {
-    @ObservedObject var session: MetalRhythmSession
+    // Not observed here: only RhythmPauseButton reads the HUD state.
+    let session: MetalRhythmSession
     let onPause: () -> Void
     let onCalibration: () -> Void
 

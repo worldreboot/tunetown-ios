@@ -184,6 +184,48 @@ enum RhythmHostClock {
         let nanos = max(0, seconds) * 1_000_000_000
         return UInt64(nanos * Double(timebase.denom) / Double(timebase.numer))
     }
+
+    /// Converts a CACurrentMediaTime()-based timestamp (e.g. CADisplayLink.targetTimestamp) to host ticks.
+    static func hostTime(forMediaTime mediaTime: CFTimeInterval) -> UInt64 {
+        let now = now()
+        let delta = mediaTime - CACurrentMediaTime()
+        if delta >= 0 {
+            return now + ticks(forSeconds: delta)
+        }
+        return now - min(now, ticks(forSeconds: -delta))
+    }
+}
+
+/// Advances the visual song time by exactly the time between frames and eases it toward the
+/// audio clock, instead of jumping to each audio-derived value. The audio position only updates
+/// once per audio buffer, so following it directly makes note scrolling micro-stutter.
+struct RhythmVisualClock {
+    /// Fraction of the remaining drift corrected each frame.
+    static let correctionRate = 0.1
+    /// Drift beyond this (a seek, pause or resync) snaps instead of easing.
+    static let snapThreshold = 0.05
+
+    private var lastVisualTime: Double?
+    private var lastHostTime: UInt64 = 0
+
+    mutating func reset() {
+        lastVisualTime = nil
+        lastHostTime = 0
+    }
+
+    mutating func advance(to hostTime: UInt64, target: Double) -> Double {
+        guard let lastVisualTime, hostTime > lastHostTime else {
+            self.lastVisualTime = target
+            lastHostTime = hostTime
+            return target
+        }
+        let predicted = lastVisualTime + RhythmHostClock.seconds(from: lastHostTime, to: hostTime)
+        let drift = target - predicted
+        let next = abs(drift) > Self.snapThreshold ? target : predicted + drift * Self.correctionRate
+        self.lastVisualTime = next
+        lastHostTime = hostTime
+        return next
+    }
 }
 
 struct RhythmLatencyCalibration {
@@ -578,6 +620,36 @@ final class MetalRhythmSession: ObservableObject {
     private var runStartHostTime: UInt64?
     private var themeTint = SIMD3<Float>(0.45, 0.55, 1)
     private var lastHUDSnapshotPublishHostTime: UInt64 = 0
+    // Last value sent to hudSnapshot. hudSnapshot itself belongs to the main thread, so the render
+    // thread compares against this copy instead.
+    private var publishedSnapshot = RhythmSessionSnapshot(
+        score: 0,
+        combo: 0,
+        maxCombo: 0,
+        accuracy: 0,
+        perfect: 0,
+        great: 0,
+        good: 0,
+        miss: 0,
+        state: .idle,
+        countdownText: nil,
+        latestJudgement: nil,
+        latestDeltaSeconds: nil,
+        judgementID: 0
+    )
+    private var visualClock = RhythmVisualClock()
+    private var lastAdvanceHostTime: UInt64 = 0
+
+    // advanceFrame runs on the render thread, while touches, controls and loading run on the main
+    // thread. Every entry point takes this lock. Recursive because entry points share helpers
+    // (e.g. updateHUDSnapshot calls snapshot()).
+    private let stateLock = NSRecursiveLock()
+
+    private func locked<T>(_ body: () throws -> T) rethrows -> T {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return try body()
+    }
 
     private let audioEngine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
@@ -602,7 +674,7 @@ final class MetalRhythmSession: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.audioClock.refreshCalibration()
+            self?.refreshCalibration()
         }
     }
 
@@ -615,12 +687,12 @@ final class MetalRhythmSession: ObservableObject {
     func loadChart(notes: [ChartNote]) async throws {
         // Sorting and lane indexing are O(n log n) over the whole chart; build
         // off the main thread, then publish to session state on the main
-        // thread (where the MTKView draw loop reads it).
+        // thread, under the session lock (the render thread reads it in advanceFrame).
         let chart = try await Task.detached(priority: .userInitiated) {
             try RhythmChart(notes: notes)
         }.value
         await MainActor.run {
-            self.apply(chart: chart)
+            self.locked { self.apply(chart: chart) }
         }
     }
 
@@ -672,16 +744,20 @@ final class MetalRhythmSession: ObservableObject {
             let preparedURL = localURL
             let preparedFile = file
             await MainActor.run {
-                self.preparedAudioURL = preparedURL
-                self.audioFile = preparedFile
-                self.audioDurationSeconds = Double(preparedFile.length) / preparedFile.fileFormat.sampleRate
-                self.audioPrepared = true
-                self.updateHUDSnapshot()
+                self.locked {
+                    self.preparedAudioURL = preparedURL
+                    self.audioFile = preparedFile
+                    self.audioDurationSeconds = Double(preparedFile.length) / preparedFile.fileFormat.sampleRate
+                    self.audioPrepared = true
+                    self.updateHUDSnapshot()
+                }
             }
         } catch {
             await MainActor.run {
-                self.state = .failed("Audio unavailable. Check your connection and try again.")
-                self.updateHUDSnapshot()
+                self.locked {
+                    self.state = .failed("Audio unavailable. Check your connection and try again.")
+                    self.updateHUDSnapshot()
+                }
             }
             throw NSError(
                 domain: "RhythmAudio",
@@ -699,77 +775,93 @@ final class MetalRhythmSession: ObservableObject {
     }
 
     func startScheduled(at startHostTime: UInt64? = nil) {
-        guard audioPrepared, let audioFile else {
-            state = .failed("Audio unavailable. Check your connection and try again.")
+        locked {
+            guard audioPrepared, let audioFile else {
+                state = .failed("Audio unavailable. Check your connection and try again.")
+                updateHUDSnapshot()
+                return
+            }
+
+            resetForRun()
+            state = .running
+            countdownText = nil
+            latestJudgement = nil
+            latestDeltaSeconds = nil
+            shouldPrewarmHitEffects = false
+            countdownPreviewStartHostTime = nil
+            let startHostTime = max(startHostTime ?? scheduledStartHostTime(after: 0.05), RhythmHostClock.now() + RhythmHostClock.ticks(forSeconds: 0.02))
+            runStartHostTime = startHostTime
+            audioClock.start(at: startHostTime)
+            lastAudioTime = 0
+            visualClock.reset()
+
+            playerNode.stop()
+            let startTime = AVAudioTime(hostTime: startHostTime)
+            playerNode.scheduleFile(audioFile, at: startTime, completionHandler: nil)
+            playerNode.play(at: startTime)
             updateHUDSnapshot()
-            return
         }
-
-        resetForRun()
-        state = .running
-        countdownText = nil
-        latestJudgement = nil
-        latestDeltaSeconds = nil
-        shouldPrewarmHitEffects = false
-        countdownPreviewStartHostTime = nil
-        let startHostTime = max(startHostTime ?? scheduledStartHostTime(after: 0.05), RhythmHostClock.now() + RhythmHostClock.ticks(forSeconds: 0.02))
-        runStartHostTime = startHostTime
-        audioClock.start(at: startHostTime)
-        lastAudioTime = 0
-
-        playerNode.stop()
-        let startTime = AVAudioTime(hostTime: startHostTime)
-        playerNode.scheduleFile(audioFile, at: startTime, completionHandler: nil)
-        playerNode.play(at: startTime)
-        updateHUDSnapshot()
     }
 
     func pause() {
-        guard case .running = state else { return }
-        audioClock.pause(at: RhythmHostClock.now())
-        playerNode.pause()
-        state = .paused
-        updateHUDSnapshot()
+        locked {
+            guard case .running = state else { return }
+            audioClock.pause(at: RhythmHostClock.now())
+            playerNode.pause()
+            state = .paused
+            updateHUDSnapshot()
+        }
     }
 
     func resume() {
-        guard case .paused = state else { return }
-        audioClock.resume(at: RhythmHostClock.now())
-        playerNode.play()
-        state = .running
-        updateHUDSnapshot()
+        locked {
+            guard case .paused = state else { return }
+            audioClock.resume(at: RhythmHostClock.now())
+            playerNode.play()
+            state = .running
+            visualClock.reset()
+            updateHUDSnapshot()
+        }
     }
 
     func stop() {
-        playerNode.stop()
-        countdownText = nil
-        inputEvents.removeAll()
-        state = .idle
-        latestJudgement = nil
-        latestDeltaSeconds = nil
-        shouldPrewarmHitEffects = false
-        countdownPreviewStartHostTime = nil
-        audioClock.stop()
-        updateHUDSnapshot()
+        locked {
+            playerNode.stop()
+            countdownText = nil
+            inputEvents.removeAll()
+            state = .idle
+            latestJudgement = nil
+            latestDeltaSeconds = nil
+            shouldPrewarmHitEffects = false
+            countdownPreviewStartHostTime = nil
+            audioClock.stop()
+            visualClock.reset()
+            updateHUDSnapshot()
+        }
     }
 
     func restart() {
-        playerNode.stop()
-        audioClock.resetForReplay()
-        resetForRun()
-        state = audioPrepared ? .prepared : .idle
-        updateHUDSnapshot()
+        locked {
+            playerNode.stop()
+            audioClock.resetForReplay()
+            resetForRun()
+            visualClock.reset()
+            state = audioPrepared ? .prepared : .idle
+            updateHUDSnapshot()
+        }
     }
 
     func setCountdownText(_ text: String?) {
-        if text != nil && countdownText == nil {
-            countdownPreviewStartHostTime = RhythmHostClock.now()
-            shouldPrewarmHitEffects = true
-        } else if text == nil {
-            countdownPreviewStartHostTime = nil
+        locked {
+            if text != nil && countdownText == nil {
+                countdownPreviewStartHostTime = RhythmHostClock.now()
+                shouldPrewarmHitEffects = true
+            } else if text == nil {
+                countdownPreviewStartHostTime = nil
+            }
+            countdownText = text
+            updateHUDSnapshot()
         }
-        countdownText = text
-        updateHUDSnapshot()
     }
 
     /// Applies a per-track theme color (hex string like "#aabbcc") used to
@@ -790,14 +882,16 @@ final class MetalRhythmSession: ObservableObject {
             let boost = brightness < 0.01 ? 1 : 0.35 / brightness
             tint = brightness < 0.01 ? SIMD3(0.45, 0.55, 1) : SIMD3(min(1, tint.x * boost), min(1, tint.y * boost), min(1, tint.z * boost))
         }
-        themeTint = tint
+        locked { themeTint = tint }
     }
 
     func refreshCalibration() {
-        audioClock.refreshCalibration()
+        locked { audioClock.refreshCalibration() }
     }
 
     fileprivate func queueInput(_ event: RhythmInputEvent) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         guard case .running = state else { return }
         if inputEvents.push(event) { return }
 
@@ -866,13 +960,17 @@ final class MetalRhythmSession: ObservableObject {
     }
 
     func pollCompletedRun() -> RhythmRunSummary? {
-        let summary = completedRun
-        completedRun = nil
-        return summary
+        locked {
+            let summary = completedRun
+            completedRun = nil
+            return summary
+        }
     }
 
     func snapshot() -> RhythmSessionSnapshot {
-        RhythmSessionSnapshot(
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return RhythmSessionSnapshot(
             score: score,
             combo: combo,
             maxCombo: maxCombo,
@@ -889,20 +987,30 @@ final class MetalRhythmSession: ObservableObject {
         )
     }
 
-    fileprivate func advanceFrame(into model: RhythmRenderModel) {
+    /// Runs on the render thread. presentationHostTime is when this frame will reach the screen.
+    fileprivate func advanceFrame(into model: RhythmRenderModel, presentationHostTime: UInt64) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
 #if DEBUG
         let signpostState = signposter.beginInterval("AdvanceFrame")
         defer { signposter.endInterval("AdvanceFrame", signpostState) }
 #endif
+        let frameHostTime = RhythmHostClock.now()
         let audioTime = currentSongTime()
-        let renderTime = visualSongTime(audioTime: audioTime)
+        let renderTime = visualRenderTime(audioTime: audioTime, frameHostTime: frameHostTime, presentationHostTime: presentationHostTime)
+        let frameSeconds = lastAdvanceHostTime == 0
+            ? 1.0 / 60.0
+            : min(0.1, max(0, RhythmHostClock.seconds(from: lastAdvanceHostTime, to: presentationHostTime)))
+        lastAdvanceHostTime = presentationHostTime
         if case .running = state {
             drainInputEvents(audioTime: audioTime)
             update(audioTime: audioTime)
         }
 
+        // Lane glow fades at the same speed at 60Hz and 120Hz (0.08 per 60Hz frame).
+        let pressDecay = 0.08 * frameSeconds * 60
         for index in lanePresses.indices {
-            lanePresses[index] = max(0, lanePresses[index] - 0.08)
+            lanePresses[index] = max(0, lanePresses[index] - pressDecay)
         }
         effects.removeAll { audioTime - $0.startTime > $0.duration }
         if effects.isEmpty, latestJudgement != nil {
@@ -1231,8 +1339,8 @@ final class MetalRhythmSession: ObservableObject {
 
     private func updateHUDSnapshot(force: Bool = false) {
         let snapshot = self.snapshot()
-        guard snapshot != hudSnapshot else { return }
-        if !force, case .running = state, !snapshot.requiresImmediateHUDPublish(comparedTo: hudSnapshot) {
+        guard snapshot != publishedSnapshot else { return }
+        if !force, case .running = state, !snapshot.requiresImmediateHUDPublish(comparedTo: publishedSnapshot) {
             let now = RhythmHostClock.now()
             if lastHUDSnapshotPublishHostTime != 0,
                RhythmHostClock.seconds(from: lastHUDSnapshotPublishHostTime, to: now) < RhythmRules.hudPublishInterval {
@@ -1243,13 +1351,11 @@ final class MetalRhythmSession: ObservableObject {
 #if DEBUG
         perfStats.recordHUDPublish()
 #endif
-        if Thread.isMainThread {
-            hudSnapshot = snapshot
-        } else {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.hudSnapshot != snapshot else { return }
-                self.hudSnapshot = snapshot
-            }
+        publishedSnapshot = snapshot
+        // Always go through the main queue, even from the main thread, so snapshots from the
+        // render thread and from controls (pause, stop) are applied in the order they were made.
+        DispatchQueue.main.async { [weak self] in
+            self?.hudSnapshot = snapshot
         }
     }
 
@@ -1278,12 +1384,24 @@ final class MetalRhythmSession: ObservableObject {
         audioClock.songTime(forInputHostTime: hostTime, fallbackSongTime: fallbackAudioTime)
     }
 
-    private func visualSongTime(audioTime: Double) -> Double {
+    private func visualSongTime(audioTime: Double, at hostTime: UInt64) -> Double {
         guard countdownText != nil, let countdownPreviewStartHostTime else {
             return audioClock.visualSongTime(forGameplaySongTime: audioTime)
         }
-        let elapsed = RhythmHostClock.seconds(from: countdownPreviewStartHostTime, to: RhythmHostClock.now())
+        let elapsed = RhythmHostClock.seconds(from: countdownPreviewStartHostTime, to: hostTime)
         return min(0, elapsed - RhythmRules.countdownPreviewSeconds)
+    }
+
+    /// Song time to draw notes at: positioned for when the frame reaches the screen rather than
+    /// when it was built, and advanced smoothly frame to frame while a run is playing.
+    private func visualRenderTime(audioTime: Double, frameHostTime: UInt64, presentationHostTime: UInt64) -> Double {
+        guard case .running = state, countdownText == nil else {
+            visualClock.reset()
+            return visualSongTime(audioTime: audioTime, at: presentationHostTime)
+        }
+        let leadSeconds = min(0.05, max(0, RhythmHostClock.seconds(from: frameHostTime, to: presentationHostTime)))
+        let target = visualSongTime(audioTime: audioTime, at: presentationHostTime) + leadSeconds
+        return visualClock.advance(to: presentationHostTime, target: target)
     }
 
     private func cachedAudioURL(for remoteURL: URL) async throws -> URL {
@@ -1392,35 +1510,27 @@ struct MetalRhythmGameView: UIViewRepresentable {
         Coordinator(session: session, imageURLString: imageURLString, onRunCompleted: onRunCompleted)
     }
 
-    func makeUIView(context: Context) -> MTKView {
-        let view = RhythmMTKView()
-        view.device = MTLCreateSystemDefaultDevice()
-        view.colorPixelFormat = .bgra8Unorm
-        view.clearColor = MTLClearColor(red: 0.02, green: 0.02, blue: 0.04, alpha: 1)
-        view.backgroundColor = .black
-        view.isOpaque = true
-        view.layer.isOpaque = true
-        let quality = RhythmQuality.initial(device: view.device, maximumFPS: UIScreen.main.maximumFramesPerSecond)
-        view.preferredFramesPerSecond = max(1, quality.targetFPS)
-        view.isPaused = false
-        view.enableSetNeedsDisplay = false
-        view.framebufferOnly = true
-        view.isMultipleTouchEnabled = true
+    func makeUIView(context: Context) -> RhythmMetalLayerView {
+        let view = RhythmMetalLayerView()
         view.session = session
-        view.delegate = context.coordinator
+        view.renderLoop = context.coordinator.renderLoop
         context.coordinator.imageURLString = imageURLString
         context.coordinator.configure(view: view)
         return view
     }
 
-    func updateUIView(_ uiView: MTKView, context: Context) {
+    func updateUIView(_ uiView: RhythmMetalLayerView, context: Context) {
         context.coordinator.onRunCompleted = onRunCompleted
         context.coordinator.imageURLString = imageURLString
         context.coordinator.recoverRendererIfNeeded(view: uiView)
         context.coordinator.updateBackdropIfNeeded()
     }
 
-    final class Coordinator: NSObject, MTKViewDelegate {
+    static func dismantleUIView(_ uiView: RhythmMetalLayerView, coordinator: Coordinator) {
+        coordinator.renderLoop.stop()
+    }
+
+    final class Coordinator: NSObject {
         private enum RendererBuildState {
             case idle
             case building(UInt64)
@@ -1438,23 +1548,26 @@ struct MetalRhythmGameView: UIViewRepresentable {
             }
         }
 
-        private let session: MetalRhythmSession
+        let renderLoop: RhythmRenderLoop
         private var renderer: RhythmMetalRenderer?
         private var rendererBuildState = RendererBuildState.idle
         private var rendererBuildID: UInt64 = 0
-        private let renderModel = RhythmRenderModel()
         var imageURLString: String?
         var onRunCompleted: (RhythmRunSummary) -> Void
 
         init(session: MetalRhythmSession, imageURLString: String?, onRunCompleted: @escaping (RhythmRunSummary) -> Void) {
-            self.session = session
+            self.renderLoop = RhythmRenderLoop(session: session)
             self.imageURLString = imageURLString
             self.onRunCompleted = onRunCompleted
+            super.init()
+            renderLoop.onRunCompleted = { [weak self] summary in
+                self?.onRunCompleted(summary)
+            }
         }
 
-        func configure(view: MTKView) {
-            guard let device = view.device else { return }
-            let pixelFormat = view.colorPixelFormat
+        func configure(view: RhythmMetalLayerView) {
+            guard let device = view.metalLayer.device else { return }
+            let pixelFormat = view.metalLayer.pixelFormat
             let maximumFPS = UIScreen.main.maximumFramesPerSecond
 #if DEBUG
             RhythmLifecycleTelemetry.shared.configureCalled(buildID: rendererBuildID, state: rendererBuildState.traceName)
@@ -1482,8 +1595,8 @@ struct MetalRhythmGameView: UIViewRepresentable {
 #endif
             // Shader compilation + pipeline creation can take 100ms+ on older
             // devices; build the renderer off the main thread so presenting
-            // the game doesn't hang the UI. draw(in:) no-ops until it's ready
-            // (the view just shows its clear color, behind the loading state).
+            // the game doesn't hang the UI. The render loop skips frames until
+            // it has a renderer (the view just shows black, behind the loading state).
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let buildStart = CACurrentMediaTime()
                 let renderer = RhythmMetalRenderer(device: device, colorPixelFormat: pixelFormat)
@@ -1505,6 +1618,7 @@ struct MetalRhythmGameView: UIViewRepresentable {
                         self.renderer = renderer
                         self.rendererBuildState = .ready
                         self.updateBackdropIfNeeded()
+                        self.renderLoop.setRenderer(renderer)
                     } else {
                         self.renderer = nil
                         self.rendererBuildState = .idle
@@ -1516,7 +1630,7 @@ struct MetalRhythmGameView: UIViewRepresentable {
             }
         }
 
-        func recoverRendererIfNeeded(view: MTKView) {
+        func recoverRendererIfNeeded(view: RhythmMetalLayerView) {
             guard case .idle = rendererBuildState else { return }
             configure(view: view)
         }
@@ -1524,27 +1638,236 @@ struct MetalRhythmGameView: UIViewRepresentable {
         func updateBackdropIfNeeded() {
             renderer?.setBackdropImageURLString(imageURLString)
         }
-
-        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
-
-        func draw(in view: MTKView) {
-            guard let renderer else { return }
-            renderer.profiler.beginFrame(targetFPS: min(view.preferredFramesPerSecond, UIScreen.main.maximumFramesPerSecond))
-            session.advanceFrame(into: renderModel)
-            renderer.profiler.markAdvanceComplete()
-            renderer.draw(model: renderModel, in: view)
-            if let summary = session.pollCompletedRun() {
-                onRunCompleted(summary)
-            }
-        }
     }
 }
 
-private final class RhythmMTKView: MTKView {
+/// Drives the rhythm game from a dedicated thread with its own display link, so main-thread work
+/// (SwiftUI updates, network callbacks, image decoding) can't make a frame miss its display slot.
+final class RhythmRenderLoop: NSObject {
+    private let session: MetalRhythmSession
+    /// Called on the main thread when a run finishes.
+    var onRunCompleted: ((RhythmRunSummary) -> Void)?
+
+    // Shared between the main thread and the render thread; guarded by `lock`.
+    private let lock = NSLock()
+    private var renderer: RhythmMetalRenderer?
+    private weak var metalLayer: CAMetalLayer?
+    private var pendingDrawableSize: CGSize?
+    private var isAppInForeground = UIApplication.shared.applicationState != .background
+    private var isVisible = false
+    private var isStopped = false
+    private var runLoop: CFRunLoop?
+
+    // Main thread only.
+    private var thread: Thread?
+
+    // Set in start() before the thread starts, then render thread only.
+    private var maximumFPS = 60
+    // Render thread only.
+    private var currentFPS = 0
+    private let renderModel = RhythmRenderModel()
+    private var lifecycleObservers: [NSObjectProtocol] = []
+
+    init(session: MetalRhythmSession) {
+        self.session = session
+        super.init()
+        // GPU work isn't allowed in the background. Only background stops rendering: Control
+        // Center or a call banner (inactive, not background) must not freeze the highway while
+        // the song keeps playing.
+        let center = NotificationCenter.default
+        lifecycleObservers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.withLock { self?.isAppInForeground = false }
+        })
+        lifecycleObservers.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.withLock { self?.isAppInForeground = true }
+        })
+    }
+
+    deinit {
+        lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    private func withLock(_ body: () -> Void) {
+        lock.lock()
+        body()
+        lock.unlock()
+    }
+
+    fileprivate func setRenderer(_ renderer: RhythmMetalRenderer) {
+        withLock { self.renderer = renderer }
+    }
+
+    func attach(layer: CAMetalLayer) {
+        withLock { metalLayer = layer }
+    }
+
+    func setDrawableSize(_ size: CGSize) {
+        withLock { pendingDrawableSize = size }
+    }
+
+    func setVisible(_ visible: Bool) {
+        withLock { isVisible = visible }
+    }
+
+    func start() {
+        guard thread == nil else { return }
+        lock.lock()
+        let stopped = isStopped
+        lock.unlock()
+        guard !stopped else { return }
+
+        // UIScreen is main-thread API; read it here and hand it to the render thread.
+        maximumFPS = UIScreen.main.maximumFramesPerSecond
+        let newThread = Thread { [weak self] in
+            self?.runThread()
+        }
+        newThread.name = "Rhythm Render"
+        newThread.qualityOfService = .userInteractive
+        thread = newThread
+        newThread.start()
+    }
+
+    func stop() {
+        lock.lock()
+        isStopped = true
+        let runLoop = self.runLoop
+        lock.unlock()
+        guard let runLoop else { return }
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) {
+            CFRunLoopStop(CFRunLoopGetCurrent())
+        }
+        CFRunLoopWakeUp(runLoop)
+    }
+
+    private func runThread() {
+        let proxy = RhythmDisplayLinkProxy(loop: self)
+        let displayLink = CADisplayLink(target: proxy, selector: #selector(RhythmDisplayLinkProxy.tick(_:)))
+        applyFrameRate(displayLink, fps: min(60, maximumFPS))
+        displayLink.add(to: .current, forMode: .default)
+
+        lock.lock()
+        runLoop = CFRunLoopGetCurrent()
+        let stopped = isStopped
+        lock.unlock()
+
+        if !stopped {
+            CFRunLoopRun()
+        }
+        displayLink.invalidate()
+        withLock { runLoop = nil }
+    }
+
+    fileprivate func tick(_ displayLink: CADisplayLink) {
+        lock.lock()
+        let renderer = self.renderer
+        let layer = self.metalLayer
+        // Apply a new size whenever there's a layer, even if this frame isn't rendered, so a size
+        // from layout isn't lost while the renderer is still being built.
+        let newDrawableSize = layer != nil ? pendingDrawableSize : nil
+        if layer != nil {
+            pendingDrawableSize = nil
+        }
+        let shouldRender = isAppInForeground && isVisible && !isStopped
+        lock.unlock()
+
+        if let layer, let newDrawableSize, newDrawableSize.width > 0, newDrawableSize.height > 0 {
+            layer.drawableSize = newDrawableSize
+        }
+        guard shouldRender, let renderer, let layer else { return }
+        let drawableSize = layer.drawableSize
+        guard drawableSize.width > 0, drawableSize.height > 0 else { return }
+
+        let presentationHostTime = RhythmHostClock.hostTime(forMediaTime: displayLink.targetTimestamp)
+        autoreleasepool {
+            renderer.profiler.beginFrame(targetFPS: renderer.targetFPS)
+            session.advanceFrame(into: renderModel, presentationHostTime: presentationHostTime)
+            renderer.profiler.markAdvanceComplete()
+            renderer.draw(model: renderModel, layer: layer, drawableSize: drawableSize)
+        }
+
+        if renderer.targetFPS != currentFPS {
+            applyFrameRate(displayLink, fps: renderer.targetFPS)
+        }
+        if let summary = session.pollCompletedRun() {
+            DispatchQueue.main.async { [weak self] in
+                self?.onRunCompleted?(summary)
+            }
+        }
+    }
+
+    private func applyFrameRate(_ displayLink: CADisplayLink, fps: Int) {
+        currentFPS = fps
+        let rate = Float(max(1, fps))
+        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, rate), maximum: rate, preferred: rate)
+    }
+}
+
+/// CADisplayLink retains its target; this keeps the render loop from being retained by its own link.
+private final class RhythmDisplayLinkProxy: NSObject {
+    weak var loop: RhythmRenderLoop?
+
+    init(loop: RhythmRenderLoop) {
+        self.loop = loop
+    }
+
+    @objc func tick(_ displayLink: CADisplayLink) {
+        loop?.tick(displayLink)
+    }
+}
+
+final class RhythmMetalLayerView: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+
+    var metalLayer: CAMetalLayer {
+        layer as! CAMetalLayer
+    }
+
     weak var session: MetalRhythmSession?
+    var renderLoop: RhythmRenderLoop?
     private var touchPointerIds: [UITouch: Int] = [:]
     private var nextPointerId = 0
     private let landscapeHighwayOverscan: CGFloat = 1.02
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        metalLayer.device = MTLCreateSystemDefaultDevice()
+        metalLayer.pixelFormat = .bgra8Unorm
+        metalLayer.framebufferOnly = true
+        metalLayer.isOpaque = true
+        metalLayer.maximumDrawableCount = 3
+        backgroundColor = .black
+        isOpaque = true
+        isMultipleTouchEnabled = true
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let renderLoop else { return }
+        if let window {
+            contentScaleFactor = window.screen.nativeScale
+            metalLayer.contentsScale = window.screen.nativeScale
+            renderLoop.attach(layer: metalLayer)
+            updateDrawableSize()
+            renderLoop.setVisible(true)
+            renderLoop.start()
+        } else {
+            renderLoop.setVisible(false)
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateDrawableSize()
+    }
+
+    private func updateDrawableSize() {
+        let scale = window?.screen.nativeScale ?? contentScaleFactor
+        renderLoop?.setDrawableSize(CGSize(width: bounds.width * scale, height: bounds.height * scale))
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         handle(touches, phase: 0)
@@ -1577,8 +1900,8 @@ private final class RhythmMTKView: MTKView {
             let point = touch.location(in: self)
             let normalizedX = highwayNormalizedX(for: point.x)
             let normalizedY = Float(point.y / max(1, bounds.height))
-            // Judge the touch by when it happened, not when this handler ran. Rendering shares the
-            // main thread, so touches can be delivered up to a frame after the finger landed.
+            // Judge the touch by when it happened, not when this handler ran: touches can be
+            // delivered a while after the finger landed if the main thread is busy.
             // touch.timestamp uses the same uptime clock as CACurrentMediaTime().
             let now = RhythmHostClock.now()
             let touchAge = CACurrentMediaTime() - touch.timestamp
@@ -2246,13 +2569,35 @@ private final class RhythmPostProcessTargets {
     }
 }
 
+/// A scene pipeline in two variants: one that also writes the bloom "bright" target, and one that
+/// writes only the drawable, used to draw straight to the screen when bloom is off.
+private struct RhythmPipelinePair {
+    let bloom: MTLRenderPipelineState
+    let direct: MTLRenderPipelineState?
+
+    func state(direct useDirect: Bool) -> MTLRenderPipelineState {
+        useDirect ? (direct ?? bloom) : bloom
+    }
+}
+
+/// This frame's dynamic geometry, already copied into the in-flight buffers.
+private struct RhythmSceneGeometry {
+    let vertexBuffer: MTLBuffer
+    let vertexCount: Int
+    let foregroundStart: Int
+    let diamondInstanceBuffer: MTLBuffer
+    let diamondInstanceCount: Int
+    let particleInstanceBuffer: MTLBuffer
+    let particleInstanceCount: Int
+}
+
 private final class RhythmMetalRenderer {
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
-    private let scenePipeline: MTLRenderPipelineState
-    private let diamondInstancePipeline: MTLRenderPipelineState
-    private let particleInstancePipeline: MTLRenderPipelineState
-    private let backdropPipeline: MTLRenderPipelineState
+    private let scenePipeline: RhythmPipelinePair
+    private let diamondInstancePipeline: RhythmPipelinePair
+    private let particleInstancePipeline: RhythmPipelinePair
+    private let backdropPipeline: RhythmPipelinePair
     private let downsamplePipeline: MTLRenderPipelineState
     private let blurPipeline: MTLRenderPipelineState
     private let compositePipeline: MTLRenderPipelineState
@@ -2261,7 +2606,9 @@ private final class RhythmMetalRenderer {
     private var backdropURLString: String?
     private var loadingBackdropURLString: String?
     private var backdropLoadGeneration: UInt64 = 0
+    // Set on the main thread, read by the render thread; guarded by backdropLock.
     private var backdropTexture: MTLTexture?
+    private let backdropLock = NSLock()
     private var dynamicBuffers: [MTLBuffer] = []
     private var diamondInstanceBuffers: [MTLBuffer] = []
     private var particleInstanceBuffers: [MTLBuffer] = []
@@ -2421,7 +2768,9 @@ private final class RhythmMetalRenderer {
     func setBackdropImageURLString(_ imageURLString: String?) {
         guard backdropURLString != imageURLString else { return }
         backdropURLString = imageURLString
+        backdropLock.lock()
         backdropTexture = nil
+        backdropLock.unlock()
         loadingBackdropURLString = nil
         backdropLoadGeneration &+= 1
 
@@ -2445,7 +2794,9 @@ private final class RhythmMetalRenderer {
                     guard let self,
                           self.backdropLoadGeneration == generation,
                           self.backdropURLString == imageURLString else { return }
+                    self.backdropLock.lock()
                     self.backdropTexture = texture
+                    self.backdropLock.unlock()
                     self.loadingBackdropURLString = nil
                 }
             }
@@ -2464,7 +2815,19 @@ private final class RhythmMetalRenderer {
         }
     }
 
-    private static func makeScenePipeline(device: MTLDevice, functions: RhythmShaderFunctions, colorPixelFormat: MTLPixelFormat) -> MTLRenderPipelineState? {
+    /// Builds the pipeline as described plus a variant without the bright attachment (index 1).
+    /// The fragment functions still output a bright value; with no attachment it is discarded.
+    /// If the variant can't be built, the renderer keeps using the offscreen path.
+    private static func makePipelinePair(device: MTLDevice, descriptor: MTLRenderPipelineDescriptor) -> RhythmPipelinePair? {
+        guard let bloom = try? device.makeRenderPipelineState(descriptor: descriptor) else { return nil }
+        descriptor.colorAttachments[1].pixelFormat = .invalid
+        descriptor.colorAttachments[1].isBlendingEnabled = false
+        descriptor.label = (descriptor.label ?? "Rhythm") + " Direct"
+        let direct = try? device.makeRenderPipelineState(descriptor: descriptor)
+        return RhythmPipelinePair(bloom: bloom, direct: direct)
+    }
+
+    private static func makeScenePipeline(device: MTLDevice, functions: RhythmShaderFunctions, colorPixelFormat: MTLPixelFormat) -> RhythmPipelinePair? {
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "Rhythm Scene"
         descriptor.vertexFunction = functions.rhythmVertex
@@ -2486,10 +2849,10 @@ private final class RhythmMetalRenderer {
         descriptor.colorAttachments[1].destinationRGBBlendFactor = .one
         descriptor.colorAttachments[1].destinationAlphaBlendFactor = .one
 
-        return try? device.makeRenderPipelineState(descriptor: descriptor)
+        return makePipelinePair(device: device, descriptor: descriptor)
     }
 
-    private static func makeDiamondInstancePipeline(device: MTLDevice, functions: RhythmShaderFunctions, colorPixelFormat: MTLPixelFormat) -> MTLRenderPipelineState? {
+    private static func makeDiamondInstancePipeline(device: MTLDevice, functions: RhythmShaderFunctions, colorPixelFormat: MTLPixelFormat) -> RhythmPipelinePair? {
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "Rhythm Diamond Instances"
         descriptor.vertexFunction = functions.diamondInstanceVertex
@@ -2511,10 +2874,10 @@ private final class RhythmMetalRenderer {
         descriptor.colorAttachments[1].destinationRGBBlendFactor = .one
         descriptor.colorAttachments[1].destinationAlphaBlendFactor = .one
 
-        return try? device.makeRenderPipelineState(descriptor: descriptor)
+        return makePipelinePair(device: device, descriptor: descriptor)
     }
 
-    private static func makeParticleInstancePipeline(device: MTLDevice, functions: RhythmShaderFunctions, colorPixelFormat: MTLPixelFormat) -> MTLRenderPipelineState? {
+    private static func makeParticleInstancePipeline(device: MTLDevice, functions: RhythmShaderFunctions, colorPixelFormat: MTLPixelFormat) -> RhythmPipelinePair? {
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "Rhythm Particle Instances"
         descriptor.vertexFunction = functions.particleInstanceVertex
@@ -2536,10 +2899,10 @@ private final class RhythmMetalRenderer {
         descriptor.colorAttachments[1].destinationRGBBlendFactor = .one
         descriptor.colorAttachments[1].destinationAlphaBlendFactor = .one
 
-        return try? device.makeRenderPipelineState(descriptor: descriptor)
+        return makePipelinePair(device: device, descriptor: descriptor)
     }
 
-    private static func makeBackdropPipeline(device: MTLDevice, functions: RhythmShaderFunctions, colorPixelFormat: MTLPixelFormat) -> MTLRenderPipelineState? {
+    private static func makeBackdropPipeline(device: MTLDevice, functions: RhythmShaderFunctions, colorPixelFormat: MTLPixelFormat) -> RhythmPipelinePair? {
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "Rhythm Backdrop"
         descriptor.vertexFunction = functions.fullscreenVertex
@@ -2548,7 +2911,7 @@ private final class RhythmMetalRenderer {
         descriptor.colorAttachments[0].isBlendingEnabled = false
         descriptor.colorAttachments[1].pixelFormat = .rgba16Float
         descriptor.colorAttachments[1].isBlendingEnabled = false
-        return try? device.makeRenderPipelineState(descriptor: descriptor)
+        return makePipelinePair(device: device, descriptor: descriptor)
     }
 
     private static func makeFullscreenPipeline(
@@ -2743,15 +3106,23 @@ private final class RhythmMetalRenderer {
         return functions
     }
 
-    func draw(model: RhythmRenderModel, in view: MTKView) {
+    var targetFPS: Int { quality.targetFPS }
+
+    /// True when every scene pipeline has a variant without the bloom bright attachment.
+    private var directPipelinesAvailable: Bool {
+        scenePipeline.direct != nil &&
+            diamondInstancePipeline.direct != nil &&
+            particleInstancePipeline.direct != nil &&
+            backdropPipeline.direct != nil
+    }
+
+    /// Runs on the render thread.
+    func draw(model: RhythmRenderModel, layer: CAMetalLayer, drawableSize: CGSize) {
 #if DEBUG
         let drawSignpost = signposter.beginInterval("Draw")
         defer { signposter.endInterval("Draw", drawSignpost) }
 #endif
         guard !dynamicBuffers.isEmpty else { return }
-        if view.preferredFramesPerSecond != quality.targetFPS {
-            view.preferredFramesPerSecond = max(1, quality.targetFPS)
-        }
 
 #if DEBUG
         let buildSignpost = signposter.beginInterval("BuildScene")
@@ -2760,7 +3131,7 @@ private final class RhythmMetalRenderer {
         vertices.removeAll(keepingCapacity: true)
         diamondInstances.removeAll(keepingCapacity: true)
         particleInstances.removeAll(keepingCapacity: true)
-        viewportAspect = Float(view.drawableSize.width / max(1, view.drawableSize.height))
+        viewportAspect = Float(drawableSize.width / max(1, drawableSize.height))
         updateStaticStageCacheIfNeeded(model: model)
         var visibleNoteCount = 0
         var dynamicForegroundStart = 0
@@ -2788,21 +3159,22 @@ private final class RhythmMetalRenderer {
 
         let dynamicVertexLimit = max(0, quality.maxVertices - staticVertexCount)
         let vertexCount = min(vertices.count, dynamicVertexLimit)
-        guard targets.resizeIfNeeded(
-            device: device,
-            drawableSize: view.drawableSize,
-            scenePixelFormat: view.colorPixelFormat
-        ),
-              let scenePassDescriptor = targets.makeScenePassDescriptor(),
-              let sceneTexture = targets.sceneTexture,
-              let brightTexture = targets.brightTexture,
-              let bloomA = targets.bloomA,
-              let bloomB = targets.bloomB else {
-            return
+
+        // With bloom off, the composite pass would only copy the scene to the screen, so draw the
+        // scene straight to the drawable and skip the offscreen targets.
+        let drawDirect = !quality.bloomEnabled && directPipelinesAvailable
+        if !drawDirect {
+            guard targets.resizeIfNeeded(
+                device: device,
+                drawableSize: drawableSize,
+                scenePixelFormat: layer.pixelFormat
+            ) else {
+                return
+            }
         }
 
         // Wait for a free buffer slot before taking a drawable, so a drawable is never held while
-        // the GPU catches up. The drawable is only acquired for the composite pass below.
+        // the GPU catches up. The drawable is only acquired for the pass that writes to it.
         let inFlightWaitStart = CACurrentMediaTime()
         inFlightSemaphore.wait()
         profiler.setInFlightWait(ms: (CACurrentMediaTime() - inFlightWaitStart) * 1000)
@@ -2834,77 +3206,81 @@ private final class RhythmMetalRenderer {
             }
         }
 
-        profiler.beginEncode()
-        let sceneEncodeStart = CACurrentMediaTime()
-        if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: scenePassDescriptor) {
-            encoder.label = "Rhythm Scene Pass"
-            encodeBackdropIfAvailable(encoder: encoder, drawableSize: view.drawableSize, tint: model.themeTint)
-            encoder.setRenderPipelineState(scenePipeline)
-            if let staticStageBuffer, staticStageVertexCount > 0 {
-                encoder.setVertexBuffer(staticStageBuffer, offset: 0, index: 0)
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: staticStageVertexCount)
-            }
-            let underlayVertexCount = min(dynamicForegroundStart, vertexCount)
-            if underlayVertexCount > 0 {
-                encoder.setVertexBuffer(buffer, offset: 0, index: 0)
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: underlayVertexCount)
-            }
-            if let staticStageOverlayBuffer, staticStageOverlayVertexCount > 0 {
-                encoder.setVertexBuffer(staticStageOverlayBuffer, offset: 0, index: 0)
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: staticStageOverlayVertexCount)
-            }
-            let foregroundVertexCount = vertexCount - underlayVertexCount
-            if diamondInstanceCount > 0 {
-                encoder.setRenderPipelineState(diamondInstancePipeline)
-                encoder.setVertexBuffer(instanceBuffer, offset: 0, index: 0)
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: diamondInstanceCount)
-                encoder.setRenderPipelineState(scenePipeline)
-            }
-            if foregroundVertexCount > 0 {
-                encoder.setVertexBuffer(buffer, offset: 0, index: 0)
-                encoder.drawPrimitives(type: .triangle, vertexStart: underlayVertexCount, vertexCount: foregroundVertexCount)
-            }
-            if particleInstanceCount > 0 {
-                encoder.setRenderPipelineState(particleInstancePipeline)
-                encoder.setVertexBuffer(particleBuffer, offset: 0, index: 0)
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: particleInstanceCount)
-                encoder.setRenderPipelineState(scenePipeline)
-            }
-            encoder.endEncoding()
-        }
-        let sceneEncodeMs = (CACurrentMediaTime() - sceneEncodeStart) * 1000
-
-        let bloomEncodeMs = encodeBloomPasses(commandBuffer: commandBuffer, brightTexture: brightTexture, bloomA: bloomA, bloomB: bloomB)
-
-        // Acquire the drawable as late as possible: only the composite pass writes to it.
-        profiler.beginDrawableWait()
-        let currentDescriptor = view.currentRenderPassDescriptor
-        let currentDrawable = view.currentDrawable
-        profiler.endDrawableWait()
-        guard let descriptor = currentDescriptor,
-              let drawable = currentDrawable,
-              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
-            inFlightSemaphore.signal()
-            return
-        }
-
-        var uniforms = makeBloomUniforms(
-            width: max(1, bloomA.width),
-            height: max(1, bloomA.height),
-            direction: SIMD2<Float>(0, 0)
+        let sceneGeometry = RhythmSceneGeometry(
+            vertexBuffer: buffer,
+            vertexCount: vertexCount,
+            foregroundStart: dynamicForegroundStart,
+            diamondInstanceBuffer: instanceBuffer,
+            diamondInstanceCount: diamondInstanceCount,
+            particleInstanceBuffer: particleBuffer,
+            particleInstanceCount: particleInstanceCount
         )
-        if !quality.bloomEnabled {
-            uniforms.intensity = 0
+
+        profiler.beginEncode()
+        var sceneEncodeMs = 0.0
+        var bloomEncodeMs = 0.0
+        var compositeEncodeMs = 0.0
+        let drawable: CAMetalDrawable
+
+        if drawDirect {
+            guard let pass = nextDrawablePass(layer: layer, loadAction: .clear),
+                  let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass.descriptor) else {
+                inFlightSemaphore.signal()
+                return
+            }
+            drawable = pass.drawable
+            let sceneEncodeStart = CACurrentMediaTime()
+            encoder.label = "Rhythm Scene Pass (Direct)"
+            encodeScene(encoder: encoder, direct: true, geometry: sceneGeometry, drawableSize: drawableSize, tint: model.themeTint)
+            encoder.endEncoding()
+            sceneEncodeMs = (CACurrentMediaTime() - sceneEncodeStart) * 1000
+        } else {
+            guard let scenePassDescriptor = targets.makeScenePassDescriptor(),
+                  let sceneTexture = targets.sceneTexture,
+                  let brightTexture = targets.brightTexture,
+                  let bloomA = targets.bloomA,
+                  let bloomB = targets.bloomB else {
+                inFlightSemaphore.signal()
+                return
+            }
+
+            let sceneEncodeStart = CACurrentMediaTime()
+            if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: scenePassDescriptor) {
+                encoder.label = "Rhythm Scene Pass"
+                encodeScene(encoder: encoder, direct: false, geometry: sceneGeometry, drawableSize: drawableSize, tint: model.themeTint)
+                encoder.endEncoding()
+            }
+            sceneEncodeMs = (CACurrentMediaTime() - sceneEncodeStart) * 1000
+
+            bloomEncodeMs = encodeBloomPasses(commandBuffer: commandBuffer, brightTexture: brightTexture, bloomA: bloomA, bloomB: bloomB)
+
+            // The composite covers every pixel, so the drawable doesn't need clearing first.
+            guard let pass = nextDrawablePass(layer: layer, loadAction: .dontCare),
+                  let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass.descriptor) else {
+                inFlightSemaphore.signal()
+                return
+            }
+            drawable = pass.drawable
+
+            var uniforms = makeBloomUniforms(
+                width: max(1, bloomA.width),
+                height: max(1, bloomA.height),
+                direction: SIMD2<Float>(0, 0)
+            )
+            if !quality.bloomEnabled {
+                uniforms.intensity = 0
+            }
+            let compositeEncodeStart = CACurrentMediaTime()
+            encoder.label = "Rhythm Composite Pass"
+            encoder.setRenderPipelineState(compositePipeline)
+            encoder.setFragmentTexture(sceneTexture, index: 0)
+            encoder.setFragmentTexture(bloomA, index: 1)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<RhythmBloomUniforms>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+            compositeEncodeMs = (CACurrentMediaTime() - compositeEncodeStart) * 1000
         }
-        let compositeEncodeStart = CACurrentMediaTime()
-        encoder.label = "Rhythm Composite Pass"
-        encoder.setRenderPipelineState(compositePipeline)
-        encoder.setFragmentTexture(sceneTexture, index: 0)
-        encoder.setFragmentTexture(bloomA, index: 1)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<RhythmBloomUniforms>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        let compositeEncodeMs = (CACurrentMediaTime() - compositeEncodeStart) * 1000
+
         commandBuffer.present(drawable)
         profiler.setEncodeBreakdown(sceneMs: sceneEncodeMs, bloomMs: bloomEncodeMs, compositeMs: compositeEncodeMs)
         profiler.endEncode()
@@ -2929,7 +3305,67 @@ private final class RhythmMetalRenderer {
         commandBuffer.commit()
     }
 
-    private func encodeBackdropIfAvailable(encoder: MTLRenderCommandEncoder, drawableSize: CGSize, tint: SIMD3<Float>) {
+    /// Takes the next drawable from the layer (this can block until one is free) and a pass that
+    /// renders into it.
+    private func nextDrawablePass(layer: CAMetalLayer, loadAction: MTLLoadAction) -> (drawable: CAMetalDrawable, descriptor: MTLRenderPassDescriptor)? {
+        profiler.beginDrawableWait()
+        let drawable = layer.nextDrawable()
+        profiler.endDrawableWait()
+        guard let drawable else { return nil }
+        let descriptor = MTLRenderPassDescriptor()
+        descriptor.colorAttachments[0].texture = drawable.texture
+        descriptor.colorAttachments[0].loadAction = loadAction
+        descriptor.colorAttachments[0].storeAction = .store
+        descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0.02, green: 0.02, blue: 0.04, alpha: 1)
+        return (drawable, descriptor)
+    }
+
+    private func encodeScene(
+        encoder: MTLRenderCommandEncoder,
+        direct: Bool,
+        geometry: RhythmSceneGeometry,
+        drawableSize: CGSize,
+        tint: SIMD3<Float>
+    ) {
+        let scene = scenePipeline.state(direct: direct)
+        encodeBackdropIfAvailable(encoder: encoder, direct: direct, drawableSize: drawableSize, tint: tint)
+        encoder.setRenderPipelineState(scene)
+        if let staticStageBuffer, staticStageVertexCount > 0 {
+            encoder.setVertexBuffer(staticStageBuffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: staticStageVertexCount)
+        }
+        let underlayVertexCount = min(geometry.foregroundStart, geometry.vertexCount)
+        if underlayVertexCount > 0 {
+            encoder.setVertexBuffer(geometry.vertexBuffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: underlayVertexCount)
+        }
+        if let staticStageOverlayBuffer, staticStageOverlayVertexCount > 0 {
+            encoder.setVertexBuffer(staticStageOverlayBuffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: staticStageOverlayVertexCount)
+        }
+        let foregroundVertexCount = geometry.vertexCount - underlayVertexCount
+        if geometry.diamondInstanceCount > 0 {
+            encoder.setRenderPipelineState(diamondInstancePipeline.state(direct: direct))
+            encoder.setVertexBuffer(geometry.diamondInstanceBuffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: geometry.diamondInstanceCount)
+            encoder.setRenderPipelineState(scene)
+        }
+        if foregroundVertexCount > 0 {
+            encoder.setVertexBuffer(geometry.vertexBuffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: underlayVertexCount, vertexCount: foregroundVertexCount)
+        }
+        if geometry.particleInstanceCount > 0 {
+            encoder.setRenderPipelineState(particleInstancePipeline.state(direct: direct))
+            encoder.setVertexBuffer(geometry.particleInstanceBuffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: geometry.particleInstanceCount)
+            encoder.setRenderPipelineState(scene)
+        }
+    }
+
+    private func encodeBackdropIfAvailable(encoder: MTLRenderCommandEncoder, direct: Bool, drawableSize: CGSize, tint: SIMD3<Float>) {
+        backdropLock.lock()
+        let backdropTexture = self.backdropTexture
+        backdropLock.unlock()
         guard let backdropTexture else { return }
         var uniforms = RhythmBackdropUniforms(
             textureSize: SIMD2(Float(backdropTexture.width), Float(backdropTexture.height)),
@@ -2937,7 +3373,7 @@ private final class RhythmMetalRenderer {
             tint: liftedColor(tint, minimumBrightness: 0.38),
             opacity: 1
         )
-        encoder.setRenderPipelineState(backdropPipeline)
+        encoder.setRenderPipelineState(backdropPipeline.state(direct: direct))
         encoder.setFragmentTexture(backdropTexture, index: 0)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<RhythmBackdropUniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
