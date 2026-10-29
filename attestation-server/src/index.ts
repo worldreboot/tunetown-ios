@@ -26,6 +26,10 @@ const BUNDLE_IDENTIFIER = process.env.BUNDLE_IDENTIFIER || "com.liglius.tunetown
 // The certificate shows: 5X83WQBKD2.com.liglius.tunetown
 // node-app-attest verifies SHA256(TeamID.BundleID), so both must match exactly
 const TEAM_IDENTIFIER = process.env.TEAM_IDENTIFIER || "5X83WQBKD2";
+// Development-signed builds attest in Apple's development environment. Accepting it is safe because
+// the app identity above is pinned (only apps signed by this team can match it). Set to "false" to
+// accept App Store/TestFlight attestations only.
+const ALLOW_DEVELOPMENT_ENVIRONMENT = process.env.ALLOW_DEVELOPMENT_ENVIRONMENT !== "false";
 
 // ============================================================================
 // STATELESS VERIFICATION SERVICE
@@ -271,7 +275,7 @@ app.post('/verify/attestation', (req: Request, res: Response) => {
       console.log(`🔐 [Server] EXPECTED Bundle ID: ${BUNDLE_IDENTIFIER}`);
       if (actualBundleId !== BUNDLE_IDENTIFIER) {
         console.error(`❌ [Server] BUNDLE ID MISMATCH! Actual: "${actualBundleId}", Expected: "${BUNDLE_IDENTIFIER}"`);
-        console.error(`⚠️ [Server] Using EXTRACTED Bundle ID for verification: "${actualBundleId}"`);
+        console.error(`⚠️ [Server] Verifying against the configured Bundle ID, so this attestation will be rejected`);
       }
     }
     
@@ -281,22 +285,19 @@ app.post('/verify/attestation', (req: Request, res: Response) => {
       if (actualTeamId !== TEAM_IDENTIFIER) {
         console.error(`❌ [Server] TEAM ID MISMATCH! Actual: "${actualTeamId}", Expected: "${TEAM_IDENTIFIER}"`);
         console.error(`⚠️ [Server] CRITICAL: node-app-attest verifies SHA256(TeamID.BundleID)`);
-        console.error(`⚠️ [Server] Using EXTRACTED Team ID for verification: "${actualTeamId}"`);
+        console.error(`⚠️ [Server] Verifying against the configured Team ID, so this attestation will be rejected`);
       }
     }
-    
-    // Use extracted values if available, otherwise use configured ones
-    // CRITICAL: node-app-attest verifies SHA256(TeamID.BundleID), so both must match exactly
-    const bundleIdToUse = actualBundleId || BUNDLE_IDENTIFIER;
-    const teamIdToUse = actualTeamId || TEAM_IDENTIFIER;
-    
-    // Try verification with the extracted/configured values
+
+    // Always verify against the configured app identity. The IDs extracted above come from the
+    // attestation itself, which any app on any team can produce, so they're only used for logging.
+    // node-app-attest checks that the attestation's app ID hash is SHA256(TeamID.BundleID).
+    const bundleIdToUse = BUNDLE_IDENTIFIER;
+    const teamIdToUse = TEAM_IDENTIFIER;
+
     try {
       console.log(`🔐 [Server] Attempting verification with BundleID: "${bundleIdToUse}"`);
       console.log(`🔐 [Server] TeamID: "${teamIdToUse}"`);
-      if (actualTeamId && actualTeamId !== TEAM_IDENTIFIER) {
-        console.error(`⚠️ [Server] Using EXTRACTED Team ID instead of configured: "${teamIdToUse}"`);
-      }
       console.log(`🔐 [Server] KeyID: "${body.key_id}"`);
       console.log(`🔐 [Server] Challenge: "${body.challenge}"`);
       console.log(`🔐 [Server] Attestation length: ${body.attestation_base64.length} chars`);
@@ -311,8 +312,8 @@ app.post('/verify/attestation', (req: Request, res: Response) => {
         challenge: body.challenge,
         keyId: body.key_id,
         bundleIdentifier: normalizedBundleId,
-        teamIdentifier: teamIdToUse.trim(), // Use extracted Team ID if available
-        allowDevelopmentEnvironment: true, // Important for dev builds
+        teamIdentifier: teamIdToUse.trim(),
+        allowDevelopmentEnvironment: ALLOW_DEVELOPMENT_ENVIRONMENT,
       });
 
     console.log('✅ [Server] Attestation valid');
