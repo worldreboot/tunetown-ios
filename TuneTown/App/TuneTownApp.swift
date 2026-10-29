@@ -7,6 +7,9 @@ struct TuneTownApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
     init() {
+        // Start crash reporting first so it catches crashes during SDK setup
+        CrashReporting.start()
+
         // Configure Superwall SDK
         // API key is read from Info.plist (SuperwallAPIKey)
         if let apiKey = Bundle.main.object(forInfoDictionaryKey: "SuperwallAPIKey") as? String, !apiKey.isEmpty {

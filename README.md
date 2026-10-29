@@ -4,6 +4,8 @@ This directory contains the Swift source code for a native iOS version of the Tu
 
 ## Quick Setup
 
+**On Windows (no Mac):** Codemagic builds and uploads to TestFlight on every push to `main`, and logs and crashes are readable from Windows. See [docs/release-build/CODEMAGIC_SETUP.md](docs/release-build/CODEMAGIC_SETUP.md).
+
 ### Option 1: Automated Setup (Recommended)
 
 If you have `xcodegen` installed:

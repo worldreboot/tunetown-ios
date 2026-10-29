@@ -448,7 +448,8 @@ struct RhythmInputEvent {
     let hostTime: UInt64
 }
 
-#if DEBUG
+/// Logs fps, input latency and audio drift every 2 seconds. Runs in Debug and TestFlight
+/// builds (see AppDiagnostics) so timing can be checked on a real device from Windows.
 private struct RhythmSessionPerfStats {
     private var intervalStart = CACurrentMediaTime()
     private var lastFrameTime = CACurrentMediaTime()
@@ -528,7 +529,6 @@ private struct RhythmSessionPerfStats {
         maxInputAudioLatencyMs = 0
     }
 }
-#endif
 
 final class MetalRhythmSession: ObservableObject {
     @Published private(set) var hudSnapshot = RhythmSessionSnapshot(
@@ -591,8 +591,8 @@ final class MetalRhythmSession: ObservableObject {
     private var audioRouteChangeObserver: NSObjectProtocol?
 #if DEBUG
     private let signposter = OSSignposter(subsystem: "TuneTown", category: "RhythmSession")
-    private var perfStats = RhythmSessionPerfStats()
 #endif
+    private var perfStats = RhythmSessionPerfStats()
 
     init() {
         audioEngine.attach(playerNode)
@@ -912,9 +912,9 @@ final class MetalRhythmSession: ObservableObject {
 
         writeRenderModel(into: model, audioTime: renderTime)
         updateHUDSnapshot()
-#if DEBUG
-        perfStats.recordFrame(audioTime: audioTime, hostTime: RhythmHostClock.now(), pendingInputCount: inputEvents.count)
-#endif
+        if AppDiagnostics.isEnabled {
+            perfStats.recordFrame(audioTime: audioTime, hostTime: RhythmHostClock.now(), pendingInputCount: inputEvents.count)
+        }
     }
 
     private func drainInputEvents(audioTime: Double) {
@@ -922,12 +922,12 @@ final class MetalRhythmSession: ObservableObject {
         let frameHostTime = RhythmHostClock.now()
         while let event = inputEvents.pop() {
             let eventAudioTime = songTime(forInputHostTime: event.hostTime, fallbackAudioTime: audioTime)
-#if DEBUG
-            perfStats.recordInputLatency(
-                processLatency: RhythmHostClock.seconds(from: event.hostTime, to: frameHostTime),
-                audioLatency: audioTime - eventAudioTime
-            )
-#endif
+            if AppDiagnostics.isEnabled {
+                perfStats.recordInputLatency(
+                    processLatency: RhythmHostClock.seconds(from: event.hostTime, to: frameHostTime),
+                    audioLatency: audioTime - eventAudioTime
+                )
+            }
             switch event.phase {
             case .down:
                 handleTouchDown(pointerId: event.pointerId, x: event.x, y: event.y, audioTime: eventAudioTime)
@@ -1240,9 +1240,9 @@ final class MetalRhythmSession: ObservableObject {
             }
         }
         lastHUDSnapshotPublishHostTime = RhythmHostClock.now()
-#if DEBUG
-        perfStats.recordHUDPublish()
-#endif
+        if AppDiagnostics.isEnabled {
+            perfStats.recordHUDPublish()
+        }
         if Thread.isMainThread {
             hudSnapshot = snapshot
         } else {

@@ -1,0 +1,69 @@
+# Codemagic CI: builds TuneTown on a cloud Mac and uploads it to TestFlight.
+# One-time account setup: docs/release-build/CODEMAGIC_SETUP.md
+workflows:
+  ios-testflight:
+    name: iOS TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      # Name of the App Store Connect API key added in Codemagic (Team settings > Integrations)
+      app_store_connect: Tune64 App Store Connect
+    environment:
+      groups:
+        - ios_signing # CERTIFICATE_PRIVATE_KEY
+        - sentry # SENTRY_DSN, SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT
+      vars:
+        BUNDLE_ID: com.liglius.tunetown
+        XCODE_PROJECT: TuneTown.xcodeproj
+        XCODE_SCHEME: TuneTown
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Set up code signing
+        script: |
+          keychain initialize
+          # Without --strict-match-identifier this also covers the
+          # com.liglius.tunetown.OneSignalNotificationServiceExtension profile.
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Set build number
+        script: |
+          APP_ID=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json | jq -r '.[0].id')
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_ID" || echo 0)
+          NEXT=$((LATEST + 1))
+          echo "Build number: $NEXT"
+          for plist in TuneTown/Info.plist OneSignalNotificationServiceExtension/Info.plist; do
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEXT" "$plist"
+          done
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --archive-xcargs "SENTRY_DSN=$SENTRY_DSN"
+      - name: Upload debug symbols to Sentry
+        script: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN not set, skipping dSYM upload"
+            exit 0
+          fi
+          brew install getsentry/tools/sentry-cli
+          sentry-cli debug-files upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" build/ios/xcarchive
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
