@@ -47,6 +47,48 @@ Push to `main`, or start the **iOS TestFlight** workflow in Codemagic. A build t
 
 The build number is set automatically to the latest TestFlight build + 1. The version (`CFBundleShortVersionString`) still comes from `TuneTown/Info.plist`.
 
+## Installing builds straight onto your iPhone (no TestFlight)
+
+`scripts/windows/install-build.ps1` starts the `ios-dev-device` workflow on Codemagic for your current branch, waits for it, downloads the development-signed IPA and installs it over USB. It skips TestFlight's processing wait, and the default Debug build includes all the `#if DEBUG` tooling.
+
+### One-time setup
+
+1. Install **Apple Devices** from the Microsoft Store and Python 3, plug in the iPhone, unlock it and tap **Trust**.
+2. Get the iPhone's UDID:
+
+   ```bash
+   powershell -ExecutionPolicy Bypass -File scripts/windows/install-build.ps1 -DeviceId
+   ```
+
+   Add it in Codemagic → **Environment variables** as `IOS_DEVICE_UDID` in the `ios_signing` group. The workflow registers it as a development device.
+3. Turn on **Developer Mode** on the iPhone: Settings → Privacy & Security → Developer Mode, then restart. If the switch isn't there, run `scripts\windows\.venv\Scripts\pymobiledevice3.exe amfi reveal-developer-mode` (it exists after the first run of either script).
+4. In Codemagic, copy your API token from **User settings → Integrations → Codemagic API**, and the app ID from the app's URL (`codemagic.io/app/<app id>`). Save both for your Windows user:
+
+   ```bash
+   setx CODEMAGIC_API_TOKEN "your-token"
+   ```
+
+   ```bash
+   setx CODEMAGIC_APP_ID "your-app-id"
+   ```
+
+   Open a new terminal afterwards so they take effect.
+
+### Using it
+
+Push your branch first (Codemagic builds from GitHub), then:
+
+```bash
+powershell -ExecutionPolicy Bypass -File scripts/windows/install-build.ps1
+```
+
+- `-Release`: optimized build. Use it to judge rhythm-game timing, since Debug builds run noticeably slower.
+- `-Latest`: install the newest finished dev build of the branch without starting a new one.
+- `-Ipa path\to\TuneTown.ipa`: install an IPA you downloaded from Codemagic yourself.
+- `-Branch name`: build a branch other than the one checked out.
+
+Development builds use Apple's sandbox for push notifications and purchases. If you register another iPhone later, delete the development provisioning profile Codemagic created (developer.apple.com → Profiles) so the next build makes one that includes the new device.
+
 ## Debugging from Windows
 
 ### Live logs from your iPhone

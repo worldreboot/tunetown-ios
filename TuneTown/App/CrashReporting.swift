@@ -1,7 +1,7 @@
 import Foundation
 import Sentry
 
-/// Sentry crash reporting for Debug and TestFlight builds.
+/// Sentry crash reporting for Debug, development-installed and TestFlight builds.
 /// The DSN comes from the SENTRY_DSN build setting (set by Codemagic) via Info.plist.
 /// App Store builds don't start Sentry, so the App Privacy answers don't change.
 enum CrashReporting {
