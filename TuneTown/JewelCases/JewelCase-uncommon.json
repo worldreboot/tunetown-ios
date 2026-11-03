@@ -1,0 +1,631 @@
+{
+ "tier": "uncommon",
+ "source": "artist_edition_olivia_rodrigo.blend",
+ "texts": [
+  {
+   "anchor": "TXT_00",
+   "source": "ARTIST \u2022 Album on spine",
+   "original": "you seem pretty sad for a girl so in love",
+   "template": "{album}",
+   "size": 0.19,
+   "extrude": 0.001,
+   "lineSpacing": 1.0,
+   "align": "LEFT",
+   "boundsMin": [
+    0.0014,
+    -0.0299
+   ],
+   "boundsMax": [
+    2.4177,
+    0.102
+   ],
+   "fitWidth": 10.5,
+   "materialRoles": [],
+   "material": {
+    "baseColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "metallic": 0.1,
+    "roughness": 0.35,
+    "emissionColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "emissionStrength": 0.15
+   }
+  },
+  {
+   "anchor": "TXT_01",
+   "source": "ARTIST \u2022 Name",
+   "original": "OLIVIA RODRIGO",
+   "template": "{ARTIST}",
+   "size": 0.42,
+   "extrude": 0.001,
+   "lineSpacing": 0.83,
+   "align": "LEFT",
+   "boundsMin": [
+    0.0121,
+    -0.0042
+   ],
+   "boundsMax": [
+    2.4491,
+    0.2141
+   ],
+   "fitWidth": 7.5,
+   "materialRoles": [],
+   "material": {
+    "baseColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "metallic": 0.1,
+    "roughness": 0.35,
+    "emissionColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "emissionStrength": 0.15
+   }
+  },
+  {
+   "anchor": "TXT_02",
+   "source": "ARTIST \u2022 Song title",
+   "original": "the cure",
+   "template": "{track}",
+   "size": 0.65,
+   "extrude": 0.001,
+   "lineSpacing": 1.0,
+   "align": "LEFT",
+   "boundsMin": [
+    0.0078,
+    -0.0062
+   ],
+   "boundsMax": [
+    1.7024,
+    0.3417
+   ],
+   "fitWidth": 7.5,
+   "materialRoles": [],
+   "material": {
+    "baseColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "metallic": 0.1,
+    "roughness": 0.35,
+    "emissionColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "emissionStrength": 0.15
+   }
+  },
+  {
+   "anchor": "TXT_03",
+   "source": "Edition number",
+   "original": "08",
+   "template": "{NUM}",
+   "size": 1.17,
+   "extrude": 0.001,
+   "lineSpacing": 0.83,
+   "align": "LEFT",
+   "boundsMin": [
+    0.035,
+    -0.0111
+   ],
+   "boundsMax": [
+    0.9168,
+    0.617
+   ],
+   "fitWidth": 1.1464,
+   "materialRoles": [],
+   "material": {
+    "baseColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "metallic": 0.1,
+    "roughness": 0.35,
+    "emissionColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "emissionStrength": 0.15
+   }
+  },
+  {
+   "anchor": "TXT_04",
+   "source": "Hologram caption",
+   "original": "ARTIST EDITION",
+   "template": "ARTIST EDITION",
+   "size": 0.09,
+   "extrude": 0.001,
+   "lineSpacing": 0.83,
+   "align": "LEFT",
+   "boundsMin": [
+    -0.001,
+    -0.0014
+   ],
+   "boundsMax": [
+    0.5156,
+    0.0487
+   ],
+   "fitWidth": 0.6716,
+   "materialRoles": [],
+   "material": {
+    "baseColor": [
+     0.8,
+     0.84,
+     0.9
+    ],
+    "metallic": 0.5,
+    "roughness": 0.32,
+    "emissionColor": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "emissionStrength": 0
+   }
+  },
+  {
+   "anchor": "TXT_05",
+   "source": "Hologram monogram",
+   "original": "OR",
+   "template": "{INITIALS}",
+   "size": 0.48,
+   "extrude": 0.001,
+   "lineSpacing": 0.83,
+   "align": "LEFT",
+   "boundsMin": [
+    0.0164,
+    -0.0049
+   ],
+   "boundsMax": [
+    0.5244,
+    0.2569
+   ],
+   "fitWidth": 0.6604,
+   "materialRoles": [],
+   "material": {
+    "baseColor": [
+     0.8,
+     0.84,
+     0.9
+    ],
+    "metallic": 0.5,
+    "roughness": 0.32,
+    "emissionColor": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "emissionStrength": 0
+   }
+  },
+  {
+   "anchor": "TXT_06",
+   "source": "Label footer",
+   "original": "THE CURE",
+   "template": "{TRACK}",
+   "size": 0.115,
+   "extrude": 0.001,
+   "lineSpacing": 0.83,
+   "align": "LEFT",
+   "boundsMin": [
+    0.0014,
+    -0.0016
+   ],
+   "boundsMax": [
+    0.4269,
+    0.062
+   ],
+   "fitWidth": 0.5532,
+   "materialRoles": [],
+   "material": {
+    "baseColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "metallic": 0.1,
+    "roughness": 0.35,
+    "emissionColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "emissionStrength": 0.15
+   }
+  },
+  {
+   "anchor": "TXT_07",
+   "source": "Level",
+   "original": "TRACK",
+   "template": "TRACK",
+   "size": 0.21,
+   "extrude": 0.001,
+   "lineSpacing": 0.83,
+   "align": "LEFT",
+   "boundsMin": [
+    0.003,
+    -0.0025
+   ],
+   "boundsMax": [
+    0.5226,
+    0.1127
+   ],
+   "fitWidth": 0.6754,
+   "materialRoles": [],
+   "material": {
+    "baseColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "metallic": 0.1,
+    "roughness": 0.35,
+    "emissionColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "emissionStrength": 0.15
+   }
+  },
+  {
+   "anchor": "TXT_08",
+   "source": "Seal microprint",
+   "original": "OR / 08",
+   "template": "{INITIALS} / {NUM}",
+   "size": 0.14,
+   "extrude": 0.001,
+   "lineSpacing": 0.83,
+   "align": "LEFT",
+   "boundsMin": [
+    0.0044,
+    -0.0019
+   ],
+   "boundsMax": [
+    0.3497,
+    0.0754
+   ],
+   "fitWidth": 0.4489,
+   "materialRoles": [],
+   "material": {
+    "baseColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "metallic": 0.1,
+    "roughness": 0.35,
+    "emissionColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "emissionStrength": 0.15
+   }
+  },
+  {
+   "anchor": "TXT_09",
+   "source": "Serial legend",
+   "original": "OR / 08 / 2026",
+   "template": "{INITIALS} / {NUM} / 2026",
+   "size": 0.14,
+   "extrude": 0.001,
+   "lineSpacing": 0.83,
+   "align": "LEFT",
+   "boundsMin": [
+    0.0044,
+    -0.0019
+   ],
+   "boundsMax": [
+    0.6633,
+    0.0754
+   ],
+   "fitWidth": 0.8566,
+   "materialRoles": [],
+   "material": {
+    "baseColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "metallic": 0.1,
+    "roughness": 0.35,
+    "emissionColor": [
+     0.94,
+     0.95,
+     0.77
+    ],
+    "emissionStrength": 0.15
+   }
+  }
+ ],
+ "materials": {
+  "M_acrylic_clear_crystal": {
+   "original": "Acrylic | clear crystal",
+   "roles": [
+    "acrylic"
+   ],
+   "baseColor": [
+    0.91,
+    0.84,
+    0.95
+   ],
+   "metallic": 0,
+   "roughness": 0.12,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_acrylic_rose_optical_edges": {
+   "original": "Acrylic | rose optical edges",
+   "roles": [
+    "acrylic"
+   ],
+   "baseColor": [
+    0.65,
+    0.12,
+    0.36
+   ],
+   "metallic": 0.05,
+   "roughness": 0.12,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_artwork_replaceable_album_cover": {
+   "original": "ARTWORK \u2022 Replaceable album cover",
+   "roles": [
+    "albumArt"
+   ],
+   "baseColor": [
+    0.8,
+    0.8,
+    0.8
+   ],
+   "metallic": 0.03,
+   "roughness": 0.48,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_backdrop_midnight_plum": {
+   "original": "Backdrop | midnight plum",
+   "roles": [],
+   "baseColor": [
+    0.009,
+    0.006,
+    0.02
+   ],
+   "metallic": 0.05,
+   "roughness": 0.85,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_circular_seal_angle_shifting_holographic_foil": {
+   "original": "Circular seal | angle-shifting holographic foil",
+   "roles": [
+    "holographic"
+   ],
+   "baseColor": [
+    0.8,
+    0.8,
+    0.8
+   ],
+   "metallic": 0.88,
+   "roughness": 0.24,
+   "emissionColor": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_disc_champagne_interference_coating": {
+   "original": "Disc | champagne interference coating",
+   "roles": [
+    "discCoating"
+   ],
+   "baseColor": [
+    0.58,
+    0.48,
+    0.22
+   ],
+   "metallic": 0.83,
+   "roughness": 0.29,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_edge_foil_fuchsia": {
+   "original": "Edge foil | fuchsia",
+   "roles": [],
+   "baseColor": [
+    0.62,
+    0.014,
+    0.33
+   ],
+   "metallic": 0.7,
+   "roughness": 0.22,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_front_cover_optically_clear_acrylic": {
+   "original": "Front cover | optically clear acrylic",
+   "roles": [
+    "acrylic"
+   ],
+   "baseColor": [
+    0.45,
+    0.15,
+    0.32
+   ],
+   "metallic": 0.2,
+   "roughness": 0.16,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_level_08_clear_polyester_backing": {
+   "original": "LEVEL 08 | clear polyester backing",
+   "roles": [
+    "acrylic"
+   ],
+   "baseColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "metallic": 0,
+   "roughness": 0.045,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_print_warm_ivory": {
+   "original": "Print | warm ivory",
+   "roles": [],
+   "baseColor": [
+    0.94,
+    0.95,
+    0.77
+   ],
+   "metallic": 0.1,
+   "roughness": 0.35,
+   "emissionColor": [
+    0.94,
+    0.95,
+    0.77
+   ],
+   "emissionStrength": 0.15
+  },
+  "M_seal_print_silver_ink": {
+   "original": "Seal print | silver ink",
+   "roles": [],
+   "baseColor": [
+    0.8,
+    0.84,
+    0.9
+   ],
+   "metallic": 0.5,
+   "roughness": 0.32,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_security_tape_lavender": {
+   "original": "Security tape | lavender",
+   "roles": [],
+   "baseColor": [
+    0.59,
+    0.22,
+    0.72
+   ],
+   "metallic": 0.25,
+   "roughness": 0.4,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_spindle_platinum": {
+   "original": "Spindle | platinum",
+   "roles": [],
+   "baseColor": [
+    0.65,
+    0.59,
+    0.58
+   ],
+   "metallic": 0.8,
+   "roughness": 0.2,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_top_seal_reflective_holographic_foil": {
+   "original": "Top seal | reflective holographic foil",
+   "roles": [
+    "holographic"
+   ],
+   "baseColor": [
+    0.82,
+    0.85,
+    0.9
+   ],
+   "metallic": 1.0,
+   "roughness": 0.16,
+   "emissionColor": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emissionStrength": 0
+  },
+  "M_tray_translucent_graphite": {
+   "original": "Tray | translucent graphite",
+   "roles": [
+    "tray"
+   ],
+   "baseColor": [
+    0.055,
+    0.045,
+    0.027
+   ],
+   "metallic": 0.35,
+   "roughness": 0.28,
+   "emissionColor": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "emissionStrength": 0
+  }
+ }
+}

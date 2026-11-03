@@ -4,10 +4,13 @@ import UIKit
 
 /// Prototype: a drop shown as a 3D CD jewel case.
 ///
-/// The geometry follows the Blender model (create_model.py in the "3d modelling" folder, where
-/// 1 Blender unit = 1 cm), scaled so 1 SceneKit unit = 10 cm. The album art, edition number and
-/// tier materials are applied at runtime, so one model covers every song. Drag to turn the case,
-/// double-tap to flip it and see the disc through the back.
+/// Uses the original Blender designs exported to TuneTown/JewelCases (one per rarity tier, see
+/// scripts/jewel-cases/export_jewel_cases.py). At runtime the drop's album art goes on the disc
+/// print, the design's text (artist, song, album, edition number, seal print) is rebuilt with the
+/// drop's details in the same place and font, and the effects USD can't carry (clear acrylic,
+/// holographic foil, metallic coatings) are recreated in SceneKit. If a design isn't bundled, a
+/// simplified case is built in code instead (1 SceneKit unit = 10 cm in both).
+/// Drag to turn the case, double-tap to flip it and see the disc through the back.
 struct JewelCaseView: UIViewRepresentable {
     let card: UserCard
 
@@ -50,6 +53,8 @@ struct JewelCaseView: UIViewRepresentable {
         /// Rotated by gestures and the idle sway; the case geometry hangs off this node.
         private let caseNode = SCNNode()
         private let insertMaterial = SCNMaterial()
+        /// Materials that show the album cover: the design's disc print, or the fallback insert.
+        private var albumArtMaterials: [SCNMaterial] = []
         private var artTask: Task<Void, Never>?
         private var isFlipped = false
         private var dragStartEuler = SCNVector3Zero
@@ -77,7 +82,7 @@ struct JewelCaseView: UIViewRepresentable {
                       !Task.isCancelled,
                       let image = UIImage(data: response.0) else { return }
                 await MainActor.run {
-                    self?.insertMaterial.diffuse.contents = image
+                    self?.albumArtMaterials.forEach { $0.diffuse.contents = image }
                 }
             }
         }
@@ -172,8 +177,184 @@ struct JewelCaseView: UIViewRepresentable {
 
             caseNode.eulerAngles = Self.restEuler
             scene.rootNode.addChildNode(caseNode)
-            buildCase()
+            if !loadOriginalDesign() {
+                buildCase()
+            }
             startIdleSway()
+        }
+
+        // MARK: Original design
+
+        /// Loads this tier's exported Blender design. Returns false if it isn't bundled or can't be read.
+        private func loadOriginalDesign() -> Bool {
+            let name = "JewelCase-\(style.tierKey)"
+            guard let modelURL = Bundle.main.url(forResource: name, withExtension: "usdz"),
+                  let metadataURL = Bundle.main.url(forResource: name, withExtension: "json"),
+                  let metadataData = try? Data(contentsOf: metadataURL),
+                  let design = try? JSONDecoder().decode(JewelCaseDesign.self, from: metadataData),
+                  let modelScene = try? SCNScene(url: modelURL, options: nil) else {
+                return false
+            }
+
+            let content = SCNNode()
+            for child in modelScene.rootNode.childNodes {
+                content.addChildNode(child)
+            }
+
+            // The design faces +Z (Blender's front). If the importer converted it to Y-up, the
+            // case's thin axis is Y; turn it back so the front faces the camera.
+            let (rawMin, rawMax) = content.boundingBox
+            let rawExtents = SCNVector3(rawMax.x - rawMin.x, rawMax.y - rawMin.y, rawMax.z - rawMin.z)
+            if rawExtents.y < rawExtents.x && rawExtents.y < rawExtents.z {
+                content.eulerAngles.x = .pi / 2
+            }
+
+            // Centre it and scale it to the same size as the fallback case (14.2 cm wide).
+            let oriented = SCNNode()
+            oriented.addChildNode(content)
+            let (boundsMin, boundsMax) = oriented.boundingBox
+            let width = max(boundsMax.x - boundsMin.x, boundsMax.y - boundsMin.y)
+            guard width > 0 else { return false }
+            oriented.pivot = SCNMatrix4MakeTranslation(
+                (boundsMin.x + boundsMax.x) / 2,
+                (boundsMin.y + boundsMax.y) / 2,
+                (boundsMin.z + boundsMax.z) / 2
+            )
+            let scale = Float(cm(14.2)) / width
+            oriented.scale = SCNVector3(scale, scale, scale)
+            caseNode.addChildNode(oriented)
+
+            applyMaterialRoles(in: content, design: design)
+            addTexts(in: content, design: design)
+            return true
+        }
+
+        private func applyMaterialRoles(in root: SCNNode, design: JewelCaseDesign) {
+            root.enumerateHierarchy { node, _ in
+                guard let geometry = node.geometry else { return }
+                geometry.materials = geometry.materials.map { material in
+                    guard let info = design.material(named: material.name) else { return material }
+                    return self.material(replacing: material, info: info)
+                }
+            }
+        }
+
+        /// Recreates the effects USD can't carry; everything else keeps its exported material.
+        private func material(replacing material: SCNMaterial, info: JewelCaseDesign.MaterialInfo) -> SCNMaterial {
+            let roles = Set(info.roles)
+            let tint = info.values.baseColor ?? .white
+            let original = info.original.lowercased()
+
+            if roles.contains("albumArt") {
+                material.lightingModel = .physicallyBased
+                material.diffuse.contents = style.placeholderColor
+                material.roughness.contents = 0.4
+                albumArtMaterials.append(material)
+                return material
+            }
+            if roles.contains("holographic") {
+                // The Tune64 icon decal carries its own texture; keep it.
+                if original.contains("decal") {
+                    material.lightingModel = .physicallyBased
+                    return material
+                }
+                return JewelCaseMaterials.holographic()
+            }
+            if roles.contains("acrylic") {
+                return JewelCaseMaterials.acrylic(tint: tint, opacity: original.contains("front cover") ? 0.08 : 0.3)
+            }
+            if roles.contains("tray") {
+                return JewelCaseMaterials.smokedTray()
+            }
+            if roles.contains("discCoating") {
+                return JewelCaseMaterials.metal(tint, roughness: 0.27)
+            }
+            if roles.contains("gold") {
+                return JewelCaseMaterials.metal(tint, roughness: CGFloat(info.values.roughness ?? 0.2), glow: 0.15)
+            }
+            if roles.contains("neon") {
+                return JewelCaseMaterials.neon(info.values.emissionColor ?? tint)
+            }
+            material.lightingModel = .physicallyBased
+            return material
+        }
+
+        /// Rebuilds the design's text with this drop's details, in the same place and font.
+        private func addTexts(in root: SCNNode, design: JewelCaseDesign) {
+            let number = card.craftNumber.map { String(format: "%02d", $0) } ?? "01"
+            let initials = card.artistName
+                .split(separator: " ")
+                .prefix(2)
+                .compactMap(\.first)
+                .map { String($0).uppercased() }
+                .joined()
+            let replacements = [
+                "{ARTIST}": card.artistName.uppercased(),
+                "{TRACK}": card.trackName.uppercased(),
+                "{track}": card.trackName,
+                "{album}": card.albumName ?? card.trackName,
+                "{INITIALS}": initials.isEmpty ? "T" : initials,
+                "{NUM}": number
+            ]
+            for spec in design.texts {
+                guard let anchor = root.childNode(withName: spec.anchor, recursively: true) else { continue }
+                var string = spec.template
+                for (token, value) in replacements {
+                    string = string.replacingOccurrences(of: token, with: value)
+                }
+                anchor.addChildNode(textNode(string, spec: spec))
+            }
+        }
+
+        private func textNode(_ string: String, spec: JewelCaseDesign.TextSpec) -> SCNNode {
+            // SCNText tessellates poorly at tiny point sizes, so build it at 10 and scale down.
+            let buildSize: CGFloat = 10
+            let depth = max(CGFloat(spec.extrude) * 2, 0.002) / CGFloat(spec.size) * buildSize
+            let geometry = SCNText(string: string, extrusionDepth: depth)
+            geometry.font = JewelCaseFonts.monument(size: buildSize)
+            geometry.flatness = 0.05
+            geometry.materials = [textMaterial(spec)]
+
+            let node = SCNNode(geometry: geometry)
+            let (textMin, textMax) = geometry.boundingBox
+            var scale = Float(spec.size) / Float(buildSize)
+            let width = (textMax.x - textMin.x) * scale
+            if width > Float(spec.fitWidth), width > 0 {
+                scale *= Float(spec.fitWidth) / width
+            }
+            node.scale = SCNVector3(scale, scale, scale)
+
+            // Match the original text's bounds: left, centre or right edge, and its bottom.
+            let x: Float
+            switch spec.align {
+            case "CENTER":
+                x = Float(spec.boundsMin[0] + spec.boundsMax[0]) / 2 - (textMin.x + textMax.x) / 2 * scale
+            case "RIGHT":
+                x = Float(spec.boundsMax[0]) - textMax.x * scale
+            default:
+                x = Float(spec.boundsMin[0]) - textMin.x * scale
+            }
+            node.position = SCNVector3(
+                x,
+                Float(spec.boundsMin[1]) - textMin.y * scale,
+                -(textMax.z - textMin.z) * scale / 2
+            )
+            return node
+        }
+
+        private func textMaterial(_ spec: JewelCaseDesign.TextSpec) -> SCNMaterial {
+            let color = spec.material.baseColor ?? UIColor(red: 0.94, green: 0.95, blue: 0.77, alpha: 1)
+            if spec.materialRoles.contains("gold") {
+                return JewelCaseMaterials.metal(color, roughness: CGFloat(spec.material.roughness ?? 0.2), glow: 0.2)
+            }
+            let material = SCNMaterial()
+            material.lightingModel = .physicallyBased
+            material.diffuse.contents = color
+            material.metalness.contents = spec.material.metallic ?? 0
+            material.roughness.contents = spec.material.roughness ?? 0.4
+            material.emission.contents = color
+            material.emission.intensity = 0.15
+            return material
         }
 
         private func addLight(type: SCNLight.LightType, color: UIColor, intensity: CGFloat, position: SCNVector3, lookAt: Bool) {
@@ -225,6 +406,7 @@ struct JewelCaseView: UIViewRepresentable {
             addDisc()
 
             // Full square album cover on the front insert, the way a real jewel case shows it.
+            albumArtMaterials.append(insertMaterial)
             insertMaterial.lightingModel = .physicallyBased
             insertMaterial.diffuse.contents = style.placeholderColor
             insertMaterial.roughness.contents = 0.55
@@ -317,6 +499,8 @@ private struct JewelCaseStyle {
     }
 
     let finish: Finish
+    /// Picks the bundled design: JewelCase-<tierKey>.usdz/.json.
+    let tierKey: String
     let tierName: String
     let neonColor: UIColor
     let shellTint: UIColor
@@ -331,7 +515,8 @@ private struct JewelCaseStyle {
         placeholderColor = card.albumArtPalettes?.backgroundColor.flatMap { Color(hex: $0) }.map { UIColor($0) }
             ?? UIColor(white: 0.12, alpha: 1)
 
-        switch normalizeRarity(card.rarityTier) {
+        tierKey = normalizeRarity(card.rarityTier)
+        switch tierKey {
         case "epic":
             finish = .holographic
             tierName = "EPIC"
@@ -513,6 +698,90 @@ private enum JewelCaseTextures {
             ]
             ("LIMITED \(tierName)" as NSString).draw(at: CGPoint(x: 36, y: 370), withAttributes: footer)
         }
+    }
+}
+
+/// Sidecar written next to each exported design by export_jewel_cases.py.
+private struct JewelCaseDesign: Decodable {
+    /// Principled BSDF values from Blender. Colours are linear in the file; these are sRGB.
+    struct MaterialValues: Decodable {
+        let baseColor: UIColor?
+        let metallic: CGFloat?
+        let roughness: CGFloat?
+        let emissionColor: UIColor?
+
+        private enum CodingKeys: String, CodingKey {
+            case baseColor, metallic, roughness, emissionColor
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            baseColor = try container.decodeIfPresent([Double].self, forKey: .baseColor).flatMap(Self.color)
+            metallic = try container.decodeIfPresent(Double.self, forKey: .metallic).map { CGFloat($0) }
+            roughness = try container.decodeIfPresent(Double.self, forKey: .roughness).map { CGFloat($0) }
+            emissionColor = try container.decodeIfPresent([Double].self, forKey: .emissionColor).flatMap(Self.color)
+        }
+
+        private static func color(_ linear: [Double]) -> UIColor? {
+            guard linear.count >= 3 else { return nil }
+            let srgb = linear.prefix(3).map { CGFloat(pow(max(0, $0), 1 / 2.2)) }
+            return UIColor(red: srgb[0], green: srgb[1], blue: srgb[2], alpha: 1)
+        }
+    }
+
+    struct MaterialInfo: Decodable {
+        let original: String
+        let roles: [String]
+        let values: MaterialValues
+
+        private enum CodingKeys: String, CodingKey {
+            case original, roles
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            original = try container.decode(String.self, forKey: .original)
+            roles = try container.decode([String].self, forKey: .roles)
+            values = try MaterialValues(from: decoder)
+        }
+    }
+
+    struct TextSpec: Decodable {
+        let anchor: String
+        let template: String
+        let size: Double
+        let extrude: Double
+        let align: String
+        let boundsMin: [Double]
+        let boundsMax: [Double]
+        let fitWidth: Double
+        let materialRoles: [String]
+        let material: MaterialValues
+    }
+
+    let texts: [TextSpec]
+    let materials: [String: MaterialInfo]
+
+    /// Exported material names are plain ASCII; importers may add suffixes, so allow a prefix match.
+    func material(named name: String?) -> MaterialInfo? {
+        guard let name, !name.isEmpty else { return nil }
+        if let exact = materials[name] {
+            return exact
+        }
+        return materials.first { name.hasPrefix($0.key) }?.value
+    }
+}
+
+private enum JewelCaseFonts {
+    /// The designs use Monument Extended, which the app already bundles.
+    static func monument(size: CGFloat) -> UIFont {
+        let names = ["MonumentExtended-Regular", "MonumentExtended", "monument-extended", "Monument Extended", "Monument Extended Regular"]
+        for name in names {
+            if let font = UIFont(name: name, size: size) {
+                return font
+            }
+        }
+        return UIFont.systemFont(ofSize: size, weight: .black)
     }
 }
 
