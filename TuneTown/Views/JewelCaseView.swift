@@ -221,28 +221,37 @@ struct JewelCaseView: UIViewRepresentable {
             sweepNode.runAction(.repeatForever(.sequence([pass, .wait(duration: isEpic ? 1.6 : 3.4)])))
         }
 
-        /// Epic: a rainbow halo behind the case that slowly turns. It stays behind the case, so
-        /// it doesn't swing with it. Still (not turning) with Reduce Motion.
+        /// Epic: a soft white glow around the case that breathes in and out, matching the white
+        /// aura behind epic cards in CardView (scale 1.0–1.15, opacity 0.5–0.8, 2.6 s each way).
+        /// It moves with the case. Held steady with Reduce Motion.
         private func addEpicAura() {
             let material = SCNMaterial()
             material.lightingModel = .constant
             material.diffuse.contents = JewelCaseTextures.epicAura
             material.blendMode = .add
             material.writesToDepthBuffer = false
-            // A halo hugging the case, not a full-screen wash, so the cover still reads.
+            material.isDoubleSided = true
             let plane = SCNPlane(width: cm(24), height: cm(24))
             plane.materials = [material]
             let auraNode = SCNNode(geometry: plane)
             auraNode.name = "Epic aura"
-            auraNode.position = cmVector(0, 0, -3)
+            auraNode.position = cmVector(0, 0, -1.5)
             auraNode.renderingOrder = -10
-            scene.rootNode.addChildNode(auraNode)
-            if !reduceMotion {
-                auraNode.runAction(.repeatForever(.rotateBy(x: 0, y: 0, z: .pi * 2, duration: 24)))
+            caseNode.addChildNode(auraNode)
+
+            guard !reduceMotion else {
+                auraNode.opacity = 0.65
+                return
             }
+            auraNode.opacity = 0.5
+            let grow = SCNAction.group([.scale(to: 1.15, duration: 2.6), .fadeOpacity(to: 0.8, duration: 2.6)])
+            grow.timingMode = .easeInEaseOut
+            let settle = SCNAction.group([.scale(to: 1.0, duration: 2.6), .fadeOpacity(to: 0.5, duration: 2.6)])
+            settle.timingMode = .easeInEaseOut
+            auraNode.runAction(.repeatForever(.sequence([grow, settle])))
         }
 
-        /// Epic: rainbow sparkles that pop off the edges of the case and drift away.
+        /// Epic: white sparkles that pop off the edges of the case and drift away.
         /// Off with Reduce Motion.
         private func addEpicSparkles() {
             guard !reduceMotion else { return }
@@ -260,9 +269,9 @@ struct JewelCaseView: UIViewRepresentable {
             sparkles.spreadingAngle = 180
             sparkles.particleAngularVelocity = 120
             sparkles.particleAngularVelocityVariation = 90
-            sparkles.particleColor = UIColor(red: 1, green: 0.35, blue: 0.8, alpha: 1)
-            // Full hue range, so the sparkles come out in every colour.
-            sparkles.particleColorVariation = SCNVector4(1, 0.15, 0, 0)
+            sparkles.particleColor = .white
+            // A little brightness variation so they twinkle rather than look uniform.
+            sparkles.particleColorVariation = SCNVector4(0, 0, 0.3, 0)
             sparkles.blendMode = .additive
             sparkles.isLightingEnabled = false
             let fade = CAKeyframeAnimation()
@@ -793,25 +802,35 @@ private enum JewelCaseMaterials {
 }
 
 private enum JewelCaseTextures {
-    /// Epic's halo: rainbow glows arranged in a ring on black, so turning the plane cycles the colours.
+    /// Epic's halo: a soft white glow around the case outline, like the white aura behind epic
+    /// cards. Dark in the middle so it doesn't shine through the clear case.
     static let epicAura: UIImage = {
-        let size = CGSize(width: 512, height: 512)
-        return UIGraphicsImageRenderer(size: size).image { context in
+        let side: CGFloat = 512
+        // The plane is 24 cm square and the case is 14.2 × 12.5 cm.
+        let caseSize = CGSize(width: side * 14.2 / 24, height: side * 12.5 / 24)
+        let caseRect = CGRect(
+            x: (side - caseSize.width) / 2,
+            y: (side - caseSize.height) / 2,
+            width: caseSize.width,
+            height: caseSize.height
+        )
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
             let cg = context.cgContext
             UIColor.black.setFill()
-            context.fill(CGRect(origin: .zero, size: size))
+            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            // Stacked translucent outlines add up to a falloff that's brightest at the case edge;
+            // the largest one stays inside the plane so the glow never ends in a hard edge.
             cg.setBlendMode(.plusLighter)
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let glows = 7
-            for index in 0..<glows {
-                let angle = CGFloat(index) / CGFloat(glows) * .pi * 2
-                // Offset + radius stays under 256 so every glow fades out before the plane's edge.
-                let glowCenter = CGPoint(x: center.x + cos(angle) * 100, y: center.y + sin(angle) * 100)
-                let hue = UIColor(hue: CGFloat(index) / CGFloat(glows), saturation: 0.85, brightness: 0.38, alpha: 1)
-                let colors = [hue.cgColor, UIColor.black.cgColor] as CFArray
-                guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) else { continue }
-                cg.drawRadialGradient(gradient, startCenter: glowCenter, startRadius: 0, endCenter: glowCenter, endRadius: 145, options: [])
+            // 30 steps of 1.6 px: a halo about 2 cm wide around the case, similar in proportion to
+            // the 35 pt blur around epic cards.
+            UIColor(white: 1, alpha: 0.035).setFill()
+            for step in 0..<30 {
+                let spread = CGFloat(step) * 1.6
+                UIBezierPath(roundedRect: caseRect.insetBy(dx: -spread, dy: -spread), cornerRadius: 12 + spread).fill()
             }
+            cg.setBlendMode(.normal)
+            UIColor.black.setFill()
+            UIBezierPath(roundedRect: caseRect.insetBy(dx: 6, dy: 6), cornerRadius: 10).fill()
         }
     }()
 
