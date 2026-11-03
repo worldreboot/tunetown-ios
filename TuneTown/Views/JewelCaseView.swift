@@ -36,6 +36,7 @@ struct JewelCaseView: UIViewRepresentable {
         view.addGestureRecognizer(doubleTap)
 
         context.coordinator.loadAlbumArt()
+        context.coordinator.playEntranceHaptic()
         return view
     }
 
@@ -166,9 +167,10 @@ struct JewelCaseView: UIViewRepresentable {
             camera.zNear = 0.1
             camera.zFar = 50
             camera.wantsHDR = true
-            camera.bloomIntensity = 0.9
-            camera.bloomThreshold = 0.85
-            camera.bloomBlurRadius = 10
+            // Epic blooms harder so its glow spills well past the case.
+            camera.bloomIntensity = isEpic ? 1.6 : 0.9
+            camera.bloomThreshold = isEpic ? 0.7 : 0.85
+            camera.bloomBlurRadius = isEpic ? 16 : 10
             camera.wantsExposureAdaptation = false
             cameraNode.camera = camera
             // Close enough that the case fills most of the view, with room for the sway.
@@ -186,14 +188,21 @@ struct JewelCaseView: UIViewRepresentable {
                 buildCase()
             }
             addLightSweep()
+            if isEpic {
+                addEpicAura()
+                addEpicSparkles()
+            }
             startIdleSway()
         }
 
+        private var isEpic: Bool { style.finish == .holographic }
+
         /// Rare and epic: a bright band glides across the front every few seconds, the familiar
         /// "shiny card" cue. Drawn additively over the front of the case; off with Reduce Motion.
+        /// Epic's is brighter and comes round more often.
         private func addLightSweep() {
             guard let sweepColor = style.lightSweepColor, !reduceMotion else { return }
-            let material = JewelCaseMaterials.lightSweep(color: sweepColor)
+            let material = JewelCaseMaterials.lightSweep(color: sweepColor, strength: isEpic ? 0.6 : 0.45)
             let plane = SCNPlane(width: cm(13.9), height: cm(12.25))
             plane.materials = [material]
             let sweepNode = SCNNode(geometry: plane)
@@ -209,7 +218,72 @@ struct JewelCaseView: UIViewRepresentable {
                 let progress = Float(elapsed) / Float(duration)
                 material.diffuse.contentsTransform = SCNMatrix4MakeTranslation(1.1 - progress * 2.2, 0, 0)
             }
-            sweepNode.runAction(.repeatForever(.sequence([pass, .wait(duration: 3.4)])))
+            sweepNode.runAction(.repeatForever(.sequence([pass, .wait(duration: isEpic ? 1.6 : 3.4)])))
+        }
+
+        /// Epic: a rainbow halo behind the case that slowly turns. It stays behind the case, so
+        /// it doesn't swing with it. Still (not turning) with Reduce Motion.
+        private func addEpicAura() {
+            let material = SCNMaterial()
+            material.lightingModel = .constant
+            material.diffuse.contents = JewelCaseTextures.epicAura
+            material.blendMode = .add
+            material.writesToDepthBuffer = false
+            // A halo hugging the case, not a full-screen wash, so the cover still reads.
+            let plane = SCNPlane(width: cm(24), height: cm(24))
+            plane.materials = [material]
+            let auraNode = SCNNode(geometry: plane)
+            auraNode.name = "Epic aura"
+            auraNode.position = cmVector(0, 0, -3)
+            auraNode.renderingOrder = -10
+            scene.rootNode.addChildNode(auraNode)
+            if !reduceMotion {
+                auraNode.runAction(.repeatForever(.rotateBy(x: 0, y: 0, z: .pi * 2, duration: 24)))
+            }
+        }
+
+        /// Epic: rainbow sparkles that pop off the edges of the case and drift away.
+        /// Off with Reduce Motion.
+        private func addEpicSparkles() {
+            guard !reduceMotion else { return }
+            let sparkles = SCNParticleSystem()
+            sparkles.particleImage = JewelCaseTextures.sparkle
+            sparkles.birthRate = 36
+            sparkles.particleLifeSpan = 1.6
+            sparkles.particleLifeSpanVariation = 0.6
+            sparkles.emitterShape = SCNBox(width: cm(15), height: cm(13.2), length: cm(1.2), chamferRadius: 0)
+            sparkles.birthLocation = .surface
+            sparkles.particleSize = cm(0.32)
+            sparkles.particleSizeVariation = cm(0.22)
+            sparkles.particleVelocity = cm(1.4)
+            sparkles.particleVelocityVariation = cm(0.8)
+            sparkles.spreadingAngle = 180
+            sparkles.particleAngularVelocity = 120
+            sparkles.particleAngularVelocityVariation = 90
+            sparkles.particleColor = UIColor(red: 1, green: 0.35, blue: 0.8, alpha: 1)
+            // Full hue range, so the sparkles come out in every colour.
+            sparkles.particleColorVariation = SCNVector4(1, 0.15, 0, 0)
+            sparkles.blendMode = .additive
+            sparkles.isLightingEnabled = false
+            let fade = CAKeyframeAnimation()
+            fade.values = [0, 1, 1, 0]
+            fade.keyTimes = [0, 0.15, 0.7, 1]
+            sparkles.propertyControllers = [.opacity: SCNParticlePropertyController(animation: fade)]
+            caseNode.addParticleSystem(sparkles)
+        }
+
+        /// Epic: a short, heavy-then-bright haptic when the case appears.
+        func playEntranceHaptic() {
+            guard isEpic else { return }
+            let heavy = UIImpactFeedbackGenerator(style: .heavy)
+            heavy.prepare()
+            heavy.impactOccurred()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                heavy.impactOccurred(intensity: 0.7)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
         }
 
         // MARK: Original design
@@ -343,6 +417,10 @@ struct JewelCaseView: UIViewRepresentable {
                 var string = spec.template
                 for (token, value) in replacements {
                     string = string.replacingOccurrences(of: token, with: value)
+                }
+                // The epic design started as a gold edition; say what it is.
+                if isEpic {
+                    string = string.replacingOccurrences(of: "GOLD", with: "EPIC")
                 }
                 anchor.addChildNode(textNode(string, spec: spec))
             }
@@ -664,25 +742,27 @@ private enum JewelCaseMaterials {
 
     /// Surface shader modifier: blends in a rainbow whose hue depends on how directly the surface
     /// faces the camera, like iridescent foil, with a glow that's strongest at grazing angles.
-    /// When animated, the hue also drifts slowly over time.
+    /// When animated, the hue drifts over time and the glow pulses.
     static func iridescentShader(animated: Bool) -> String {
-        let drift = animated ? "scn_frame.time * 0.04" : "0.0"
+        let drift = animated ? "scn_frame.time * 0.08" : "0.0"
+        let pulse = animated ? "(1.0 + 0.4 * sin(scn_frame.time * 3.0))" : "1.0"
         return """
         float3 iridNormal = normalize(_surface.normal);
         float3 iridView = normalize(_surface.view);
         float iridFacing = 1.0 - saturate(abs(dot(iridNormal, iridView)));
         float iridHue = fract(iridFacing * 1.8 + \(drift));
         float3 iridColor = saturate(abs(fmod(iridHue * 6.0 + float3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0);
-        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, iridColor, 0.55);
-        _surface.emission.rgb += iridColor * (0.12 + iridFacing * 0.45);
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, iridColor, 0.75);
+        _surface.emission.rgb += iridColor * (0.25 + iridFacing * 0.8) * \(pulse);
         """
     }
 
     /// Additive band for the light sweep; its texture is slid across by an action.
-    static func lightSweep(color: UIColor) -> SCNMaterial {
+    /// `strength` is the band's peak brightness (0–1).
+    static func lightSweep(color: UIColor, strength: CGFloat) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .constant
-        material.diffuse.contents = JewelCaseTextures.sweepBand(color: color)
+        material.diffuse.contents = JewelCaseTextures.sweepBand(color: color, strength: strength)
         // Clamped so the black edges show when the band is slid off the plane.
         material.diffuse.wrapS = .clamp
         material.diffuse.wrapT = .clamp
@@ -713,15 +793,53 @@ private enum JewelCaseMaterials {
 }
 
 private enum JewelCaseTextures {
+    /// Epic's halo: rainbow glows arranged in a ring on black, so turning the plane cycles the colours.
+    static let epicAura: UIImage = {
+        let size = CGSize(width: 512, height: 512)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            UIColor.black.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            cg.setBlendMode(.plusLighter)
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let glows = 7
+            for index in 0..<glows {
+                let angle = CGFloat(index) / CGFloat(glows) * .pi * 2
+                // Offset + radius stays under 256 so every glow fades out before the plane's edge.
+                let glowCenter = CGPoint(x: center.x + cos(angle) * 100, y: center.y + sin(angle) * 100)
+                let hue = UIColor(hue: CGFloat(index) / CGFloat(glows), saturation: 0.85, brightness: 0.38, alpha: 1)
+                let colors = [hue.cgColor, UIColor.black.cgColor] as CFArray
+                guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) else { continue }
+                cg.drawRadialGradient(gradient, startCenter: glowCenter, startRadius: 0, endCenter: glowCenter, endRadius: 145, options: [])
+            }
+        }
+    }()
+
+    /// A four-point star with a soft core, for epic's sparkles.
+    static let sparkle: UIImage = {
+        let size = CGSize(width: 64, height: 64)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            let cg = context.cgContext
+            let center = CGPoint(x: 32, y: 32)
+            let colors = [UIColor.white.cgColor, UIColor.white.withAlphaComponent(0).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                cg.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: 12, options: [])
+            }
+            UIColor.white.setFill()
+            UIBezierPath(ovalIn: CGRect(x: 30, y: 2, width: 4, height: 60)).fill()
+            UIBezierPath(ovalIn: CGRect(x: 2, y: 30, width: 60, height: 4)).fill()
+        }
+    }()
+
     /// A soft diagonal stripe on black (black adds nothing under additive blending).
-    static func sweepBand(color: UIColor) -> UIImage {
+    static func sweepBand(color: UIColor, strength: CGFloat) -> UIImage {
         let size = CGSize(width: 512, height: 512)
         return UIGraphicsImageRenderer(size: size).image { context in
             UIColor.black.setFill()
             context.fill(CGRect(origin: .zero, size: size))
             let colors = [
                 UIColor.black.cgColor,
-                color.withAlphaComponent(1).blended(with: .black, amount: 0.55).cgColor,
+                color.withAlphaComponent(1).blended(with: .black, amount: 1 - strength).cgColor,
                 UIColor.black.cgColor
             ] as CFArray
             guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.4, 0.5, 0.6]) else { return }
