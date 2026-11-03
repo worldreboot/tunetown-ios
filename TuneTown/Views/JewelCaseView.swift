@@ -58,6 +58,9 @@ struct JewelCaseView: UIViewRepresentable {
         private var artTask: Task<Void, Never>?
         private var isFlipped = false
         private var dragStartEuler = SCNVector3Zero
+        /// With Reduce Motion on: no idle sway, no light sweep, and the foil only shifts as the
+        /// user turns the case.
+        private let reduceMotion = UIAccessibility.isReduceMotionEnabled
 
         private static let swayKey = "idleSway"
         private static let restEuler = SCNVector3(-0.16, 0.22, 0.03)
@@ -139,8 +142,10 @@ struct JewelCaseView: UIViewRepresentable {
             }
         }
 
-        /// A slow sway like the Blender turntable loops (about ±20° of yaw).
+        /// A slow sway like the Blender turntable loops (about ±20° of yaw). Off with Reduce Motion;
+        /// the case still turns when dragged.
         private func startIdleSway() {
+            guard !reduceMotion else { return }
             let baseYaw = CGFloat((isFlipped ? Float.pi : 0) + Self.restEuler.y)
             let swingA = SCNAction.rotateTo(x: -0.12, y: baseYaw + 0.32, z: 0.05, duration: 2.6, usesShortestUnitArc: true)
             let swingB = SCNAction.rotateTo(x: -0.2, y: baseYaw - 0.28, z: 0.01, duration: 2.6, usesShortestUnitArc: true)
@@ -180,7 +185,31 @@ struct JewelCaseView: UIViewRepresentable {
             if !loadOriginalDesign() {
                 buildCase()
             }
+            addLightSweep()
             startIdleSway()
+        }
+
+        /// Rare and epic: a bright band glides across the front every few seconds, the familiar
+        /// "shiny card" cue. Drawn additively over the front of the case; off with Reduce Motion.
+        private func addLightSweep() {
+            guard let sweepColor = style.lightSweepColor, !reduceMotion else { return }
+            let material = JewelCaseMaterials.lightSweep(color: sweepColor)
+            let plane = SCNPlane(width: cm(13.9), height: cm(12.25))
+            plane.materials = [material]
+            let sweepNode = SCNNode(geometry: plane)
+            sweepNode.name = "Light sweep"
+            // Just in front of the lid (the case is about 1 cm deep, centred on z = 0).
+            sweepNode.position = cmVector(0, 0, 0.56)
+            sweepNode.renderingOrder = 10
+            caseNode.addChildNode(sweepNode)
+
+            let duration: TimeInterval = 1.3
+            let pass = SCNAction.customAction(duration: duration) { _, elapsed in
+                // Slide the band texture from off one side to off the other.
+                let progress = Float(elapsed) / Float(duration)
+                material.diffuse.contentsTransform = SCNMatrix4MakeTranslation(1.1 - progress * 2.2, 0, 0)
+            }
+            sweepNode.runAction(.repeatForever(.sequence([pass, .wait(duration: 3.4)])))
         }
 
         // MARK: Original design
@@ -258,10 +287,15 @@ struct JewelCaseView: UIViewRepresentable {
                     material.lightingModel = .physicallyBased
                     return material
                 }
-                return JewelCaseMaterials.holographic()
+                return iridescentIfEpic(JewelCaseMaterials.holographic())
             }
             if roles.contains("acrylic") {
-                return JewelCaseMaterials.acrylic(tint: tint, opacity: original.contains("front cover") ? 0.08 : 0.3)
+                let isLid = original.contains("front cover")
+                let acrylic = JewelCaseMaterials.acrylic(tint: tint, opacity: isLid ? 0.08 : 0.3)
+                // The case body shifts colour on epic; the lid and clear labels stay clear so
+                // the art and edition number read.
+                let isClearPrint = original.contains("polyester") || original.contains("vellum")
+                return isLid || isClearPrint ? acrylic : iridescentIfEpic(acrylic)
             }
             if roles.contains("tray") {
                 return JewelCaseMaterials.smokedTray()
@@ -276,6 +310,14 @@ struct JewelCaseView: UIViewRepresentable {
                 return JewelCaseMaterials.neon(info.values.emissionColor ?? tint)
             }
             material.lightingModel = .physicallyBased
+            return material
+        }
+
+        /// Epic gets a finish whose colour shifts with the viewing angle, so it's a different
+        /// material family from rare's gold rather than "more gold".
+        private func iridescentIfEpic(_ material: SCNMaterial) -> SCNMaterial {
+            guard style.finish == .holographic else { return material }
+            material.shaderModifiers = [.surface: JewelCaseMaterials.iridescentShader(animated: !reduceMotion)]
             return material
         }
 
@@ -377,10 +419,10 @@ struct JewelCaseView: UIViewRepresentable {
         }
 
         private func buildCase() {
-            let shell = JewelCaseMaterials.acrylic(tint: style.shellTint, opacity: 0.32)
-            let wall = JewelCaseMaterials.acrylic(tint: style.shellTint, opacity: 0.45)
+            let shell = iridescentIfEpic(JewelCaseMaterials.acrylic(tint: style.shellTint, opacity: 0.32))
+            let wall = iridescentIfEpic(JewelCaseMaterials.acrylic(tint: style.shellTint, opacity: 0.45))
             let tray = JewelCaseMaterials.smokedTray()
-            let edge = style.edgeMaterial()
+            let edge = iridescentIfEpic(style.edgeMaterial())
             let lid = JewelCaseMaterials.acrylic(tint: .white, opacity: 0.1)
 
             // Back of the case and the tray holding the disc.
@@ -544,6 +586,15 @@ private struct JewelCaseStyle {
         }
     }
 
+    /// Colour of the light sweep; nil for tiers without one.
+    var lightSweepColor: UIColor? {
+        switch finish {
+        case .gold: return UIColor(red: 1, green: 0.84, blue: 0.55, alpha: 1)
+        case .holographic: return UIColor(white: 1, alpha: 1)
+        case .albumPalette, .silver: return nil
+        }
+    }
+
     func edgeMaterial() -> SCNMaterial {
         switch finish {
         case .albumPalette: return JewelCaseMaterials.metal(paletteColor, roughness: 0.3)
@@ -611,6 +662,36 @@ private enum JewelCaseMaterials {
         return material
     }
 
+    /// Surface shader modifier: blends in a rainbow whose hue depends on how directly the surface
+    /// faces the camera, like iridescent foil, with a glow that's strongest at grazing angles.
+    /// When animated, the hue also drifts slowly over time.
+    static func iridescentShader(animated: Bool) -> String {
+        let drift = animated ? "scn_frame.time * 0.04" : "0.0"
+        return """
+        float3 iridNormal = normalize(_surface.normal);
+        float3 iridView = normalize(_surface.view);
+        float iridFacing = 1.0 - saturate(abs(dot(iridNormal, iridView)));
+        float iridHue = fract(iridFacing * 1.8 + \(drift));
+        float3 iridColor = saturate(abs(fmod(iridHue * 6.0 + float3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0);
+        _surface.diffuse.rgb = mix(_surface.diffuse.rgb, iridColor, 0.55);
+        _surface.emission.rgb += iridColor * (0.12 + iridFacing * 0.45);
+        """
+    }
+
+    /// Additive band for the light sweep; its texture is slid across by an action.
+    static func lightSweep(color: UIColor) -> SCNMaterial {
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = JewelCaseTextures.sweepBand(color: color)
+        // Clamped so the black edges show when the band is slid off the plane.
+        material.diffuse.wrapS = .clamp
+        material.diffuse.wrapT = .clamp
+        material.blendMode = .add
+        material.writesToDepthBuffer = false
+        material.readsFromDepthBuffer = false
+        return material
+    }
+
     static func neon(_ color: UIColor) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .constant
@@ -632,6 +713,27 @@ private enum JewelCaseMaterials {
 }
 
 private enum JewelCaseTextures {
+    /// A soft diagonal stripe on black (black adds nothing under additive blending).
+    static func sweepBand(color: UIColor) -> UIImage {
+        let size = CGSize(width: 512, height: 512)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let colors = [
+                UIColor.black.cgColor,
+                color.withAlphaComponent(1).blended(with: .black, amount: 0.55).cgColor,
+                UIColor.black.cgColor
+            ] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.4, 0.5, 0.6]) else { return }
+            context.cgContext.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: 0, y: size.height),
+                end: CGPoint(x: size.width, y: 0),
+                options: []
+            )
+        }
+    }
+
     /// Rainbow foil used for holographic edges, discs and seals.
     static let holographicFoil: UIImage = {
         let size = CGSize(width: 512, height: 64)
