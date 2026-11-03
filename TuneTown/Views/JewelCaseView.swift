@@ -190,7 +190,6 @@ struct JewelCaseView: UIViewRepresentable {
             addLightSweep()
             if isEpic {
                 addEpicAura()
-                addEpicSparkles()
             }
             startIdleSway()
         }
@@ -249,36 +248,6 @@ struct JewelCaseView: UIViewRepresentable {
             let settle = SCNAction.group([.scale(to: 1.0, duration: 2.6), .fadeOpacity(to: 0.5, duration: 2.6)])
             settle.timingMode = .easeInEaseOut
             auraNode.runAction(.repeatForever(.sequence([grow, settle])))
-        }
-
-        /// Epic: white sparkles that pop off the edges of the case and drift away.
-        /// Off with Reduce Motion.
-        private func addEpicSparkles() {
-            guard !reduceMotion else { return }
-            let sparkles = SCNParticleSystem()
-            sparkles.particleImage = JewelCaseTextures.sparkle
-            sparkles.birthRate = 36
-            sparkles.particleLifeSpan = 1.6
-            sparkles.particleLifeSpanVariation = 0.6
-            sparkles.emitterShape = SCNBox(width: cm(15), height: cm(13.2), length: cm(1.2), chamferRadius: 0)
-            sparkles.birthLocation = .surface
-            sparkles.particleSize = cm(0.32)
-            sparkles.particleSizeVariation = cm(0.22)
-            sparkles.particleVelocity = cm(1.4)
-            sparkles.particleVelocityVariation = cm(0.8)
-            sparkles.spreadingAngle = 180
-            sparkles.particleAngularVelocity = 120
-            sparkles.particleAngularVelocityVariation = 90
-            sparkles.particleColor = .white
-            // A little brightness variation so they twinkle rather than look uniform.
-            sparkles.particleColorVariation = SCNVector4(0, 0, 0.3, 0)
-            sparkles.blendMode = .additive
-            sparkles.isLightingEnabled = false
-            let fade = CAKeyframeAnimation()
-            fade.values = [0, 1, 1, 0]
-            fade.keyTimes = [0, 0.15, 0.7, 1]
-            sparkles.propertyControllers = [.opacity: SCNParticlePropertyController(animation: fade)]
-            caseNode.addParticleSystem(sparkles)
         }
 
         /// Epic: a short, heavy-then-bright haptic when the case appears.
@@ -845,22 +814,6 @@ private enum JewelCaseTextures {
             cg.setBlendMode(.normal)
             UIColor.black.setFill()
             UIBezierPath(roundedRect: caseRect.insetBy(dx: 6, dy: 6), cornerRadius: 10).fill()
-        }
-    }()
-
-    /// A four-point star with a soft core, for epic's sparkles.
-    static let sparkle: UIImage = {
-        let size = CGSize(width: 64, height: 64)
-        return UIGraphicsImageRenderer(size: size).image { context in
-            let cg = context.cgContext
-            let center = CGPoint(x: 32, y: 32)
-            let colors = [UIColor.white.cgColor, UIColor.white.withAlphaComponent(0).cgColor] as CFArray
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
-                cg.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: 12, options: [])
-            }
-            UIColor.white.setFill()
-            UIBezierPath(ovalIn: CGRect(x: 30, y: 2, width: 4, height: 60)).fill()
-            UIBezierPath(ovalIn: CGRect(x: 2, y: 30, width: 60, height: 4)).fill()
         }
     }()
 
