@@ -12,6 +12,7 @@ struct CardDetailsView: View {
     @State private var isGeneratingDesign = false
     @State private var errorMessage: String?
     @State private var audioPlayer: AVPlayer? // Audio player for background preview playback
+    @State private var showJewelCase = false // Prototype: show the drop as a 3D jewel case
 
     var body: some View {
         ZStack {
@@ -36,31 +37,48 @@ struct CardDetailsView: View {
                 }
             } else if let cardData = cardData {
                 // Expanded card view - centered on screen
+                let card = UserCard(
+                    id: cardData.id,
+                    imageUrl: cardData.imageUrl,
+                    trackName: cardData.trackName,
+                    artistName: cardData.artistName,
+                    albumName: cardData.albumName,
+                    rarityTier: cardData.rarityTier,
+                    craftNumber: cardData.craftNumber,
+                    spotifyPopularity: cardData.spotifyPopularity,
+                    spotifyTrackId: cardData.spotifyTrackId,
+                    artistSpotifyId: cardData.artistSpotifyId,
+                    paletteAlbumSpotifyId: cardData.paletteAlbumSpotifyId,
+                    albumArtPalettes: cardData.albumArtPalettes,
+                    generatedCardDesign: cardData.generatedCardDesign,
+                    albumCardTemplate: cardData.albumCardTemplate,
+                    droppedAt: nil
+                )
                 VStack {
                     Spacer()
 
-                    CardView(
-                        card: UserCard(
-                            id: cardData.id,
-                            imageUrl: cardData.imageUrl,
-                            trackName: cardData.trackName,
-                            artistName: cardData.artistName,
-                            albumName: cardData.albumName,
-                            rarityTier: cardData.rarityTier,
-                            craftNumber: cardData.craftNumber,
-                            spotifyPopularity: cardData.spotifyPopularity,
-                            spotifyTrackId: cardData.spotifyTrackId,
-                            artistSpotifyId: cardData.artistSpotifyId,
-                            paletteAlbumSpotifyId: cardData.paletteAlbumSpotifyId,
-                            albumArtPalettes: cardData.albumArtPalettes,
-                            generatedCardDesign: cardData.generatedCardDesign,
-                            albumCardTemplate: cardData.albumCardTemplate,
-                            droppedAt: nil
-                        ),
-                        cardWidth: min(UIScreen.main.bounds.width * 0.75, 300),
-                        cardHeight: min(UIScreen.main.bounds.width * 0.75 * 1.6, 480),
-                        onPress: {}
-                    )
+                    if showJewelCase {
+                        JewelCaseView(card: card)
+                            .frame(height: min(UIScreen.main.bounds.width * 1.05, 460))
+                            .padding(.horizontal, 8)
+                        Text(card.trackName)
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 24)
+                        Text(card.artistName)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(.white.opacity(0.6))
+                            .lineLimit(1)
+                            .padding(.horizontal, 24)
+                    } else {
+                        CardView(
+                            card: card,
+                            cardWidth: min(UIScreen.main.bounds.width * 0.75, 300),
+                            cardHeight: min(UIScreen.main.bounds.width * 0.75 * 1.6, 480),
+                            onPress: {}
+                        )
+                    }
 
                     if isGeneratingDesign {
                         ProgressView()
@@ -82,6 +100,20 @@ struct CardDetailsView: View {
                     Image(systemName: "arrow.left")
                         .foregroundColor(.white)
                         .font(.system(size: 20))
+                }
+            }
+            // Prototype toggle between the card and the 3D jewel case.
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if cardData != nil {
+                    Button(action: {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            showJewelCase.toggle()
+                        }
+                    }) {
+                        Image(systemName: showJewelCase ? "rectangle.portrait" : "opticaldisc")
+                            .foregroundColor(.white)
+                            .font(.system(size: 20))
+                    }
                 }
             }
         }
