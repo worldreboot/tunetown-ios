@@ -473,17 +473,18 @@ struct JewelCaseView: UIViewRepresentable {
 
         private func textMaterial(_ spec: JewelCaseDesign.TextSpec) -> SCNMaterial {
             let color = spec.material.baseColor ?? UIColor(red: 0.94, green: 0.95, blue: 0.77, alpha: 1)
-            // The artist and song title stay readable at every angle: glowing white on epic (like
-            // the white title glow on epic cards) and glowing gold on rare. Lit metal lettering
-            // goes dark when the case is turned.
+            // Text that must stay readable at every angle uses an unlit glowing material, since lit
+            // metal lettering goes dark when the case is turned:
+            // - rare: all of the case text glows gold (in the design's gold);
+            // - epic: the artist and song title glow white, like the white title glow on epic cards.
             let isHeadline = spec.template.contains("{ARTIST}") || spec.template.contains("{track}")
-            if isHeadline && (style.finish == .holographic || style.finish == .gold) {
+            if style.finish == .gold || (isEpic && isHeadline) {
                 let glowColor = isEpic ? UIColor.white : color
                 let material = SCNMaterial()
                 material.lightingModel = .constant
                 material.diffuse.contents = glowColor
                 material.emission.contents = glowColor
-                material.emission.intensity = isEpic ? 0.6 : 0.5
+                material.emission.intensity = isEpic ? 0.6 : (isHeadline ? 0.5 : 0.35)
                 return material
             }
             if spec.materialRoles.contains("gold") {
