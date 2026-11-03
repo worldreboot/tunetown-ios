@@ -161,7 +161,8 @@ struct JewelCaseView: UIViewRepresentable {
             camera.bloomBlurRadius = 10
             camera.wantsExposureAdaptation = false
             cameraNode.camera = camera
-            cameraNode.position = SCNVector3(0, 0, 4.6)
+            // Close enough that the case fills most of the view, with room for the sway.
+            cameraNode.position = SCNVector3(0, 0, 3.4)
             scene.rootNode.addChildNode(cameraNode)
 
             addLight(type: .directional, color: UIColor(red: 1, green: 0.86, blue: 0.63, alpha: 1), intensity: 900, position: SCNVector3(-0.6, 0.4, 2), lookAt: true)
