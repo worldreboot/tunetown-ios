@@ -387,6 +387,16 @@ struct RhythmAudioClock {
         gameplaySongTime - calibration.inputOffsetSeconds + calibration.visualOffsetSeconds
     }
 
+    /// Visual song time worked out from the host clock alone: seconds since `startHostTime`
+    /// (negative before it), corrected for output latency and calibration the same way
+    /// songTime + visualSongTime are. Used before the song is audible, where the audio clock
+    /// is pinned at 0. Ignores pauses, which can't happen before the song starts.
+    func hostVisualSongTime(from startHostTime: UInt64, at hostTime: UInt64) -> Double {
+        let rawSongTime = RhythmHostClock.seconds(from: startHostTime, to: hostTime)
+        let gameplaySongTime = rawSongTime - systemOutputLatencySeconds + calibration.inputOffsetSeconds
+        return previewSongTime(forGameplaySongTime: gameplaySongTime)
+    }
+
     private func activeElapsedSeconds(from start: UInt64, to hostTime: UInt64) -> Double {
         guard hostTime > start else { return 0 }
         var elapsed = RhythmHostClock.seconds(from: start, to: hostTime) - accumulatedPauseSeconds
@@ -875,6 +885,9 @@ final class MetalRhythmSession: ObservableObject {
                 countdownPreviewStartHostTime = RhythmHostClock.now()
                 // A new countdown: the caller picks the new start next (scheduledStartHostTime).
                 plannedStartHostTime = nil
+                // Read the current output latency now (it changes with headphones), so the
+                // preview and the run correct for the same value.
+                audioClock.refreshCalibration()
                 shouldPrewarmHitEffects = true
             } else if text == nil {
                 countdownPreviewStartHostTime = nil
@@ -1407,16 +1420,22 @@ final class MetalRhythmSession: ObservableObject {
 
     private func visualSongTime(audioTime: Double, at hostTime: UInt64) -> Double {
         guard countdownText != nil, let countdownPreviewStartHostTime else {
+            // Until the song is audible the audio clock is pinned at 0 (it subtracts the output
+            // latency and can't go negative), which froze the notes for a moment after "GO".
+            // Use the host clock from the actual start instead; it reads the same once the song
+            // is audible, so the hand-over is seamless.
+            if case .running = state, audioTime <= 0, let runStartHostTime {
+                return audioClock.hostVisualSongTime(from: runStartHostTime, at: hostTime)
+            }
             return audioClock.visualSongTime(forGameplaySongTime: audioTime)
         }
         if let plannedStartHostTime {
-            // Count down to the song's actual planned start (negative until then), with the same
-            // calibration offsets gameplay uses, so the notes are exactly where the audio clock
-            // puts them when the song starts. It used to assume the song started
+            // Count down to the song's planned start (negative until then), corrected for audio
+            // output latency and calibration exactly like gameplay, so the notes are where the
+            // audio clock will put them. It used to assume the song started
             // countdownPreviewSeconds (3.5 s) after the countdown, but the countdown is 3 s, so
             // every note jumped half a second at "GO".
-            let secondsToStart = RhythmHostClock.seconds(from: plannedStartHostTime, to: hostTime)
-            return audioClock.previewSongTime(forGameplaySongTime: secondsToStart)
+            return audioClock.hostVisualSongTime(from: plannedStartHostTime, at: hostTime)
         }
         let elapsed = RhythmHostClock.seconds(from: countdownPreviewStartHostTime, to: hostTime)
         return min(0, elapsed - RhythmRules.countdownPreviewSeconds)
@@ -1436,7 +1455,9 @@ final class MetalRhythmSession: ObservableObject {
             return target
         }
         let leadSeconds = min(0.05, max(0, RhythmHostClock.seconds(from: frameHostTime, to: presentationHostTime)))
-        let target = visualSongTime(audioTime: audioTime, at: presentationHostTime) + leadSeconds
+        // audioTime was sampled when the frame was built, so the host-clock fallback in
+        // visualSongTime is read at the same moment; leadSeconds then moves both to presentation.
+        let target = visualSongTime(audioTime: audioTime, at: frameHostTime) + leadSeconds
         return visualClock.advance(to: presentationHostTime, target: target)
     }
 

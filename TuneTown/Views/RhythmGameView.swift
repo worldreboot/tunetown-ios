@@ -501,7 +501,10 @@ struct RhythmGameView: View {
         session.setCountdownText("3")
         isRunning = false
         
-        let startHostTime = session.scheduledStartHostTime(after: 3.0)
+        // The song starts 0.1 s after "GO!". The countdown's sleeps always finish a little late,
+        // and a start time already in the past gets pushed back, which made the notes jump
+        // backwards slightly at the start. The extra 0.1 s keeps the planned start in the future.
+        let startHostTime = session.scheduledStartHostTime(after: 3.1)
         countdownTask = Task { @MainActor in
             let ticks: [(display: Int?, label: String?)] = [
                 (2, "2"),
