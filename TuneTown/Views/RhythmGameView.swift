@@ -80,6 +80,8 @@ struct RhythmGameView: View {
                     newBalance: newBalance,
                     onDismiss: {
                         showCoinReward = false
+                        // Right after the player sees their first reward is a good paywall moment.
+                        SuperwallManager.shared.registerFirstTime(placement: "first_run_finished")
                     }
                 )
                 .transition(.scale.combined(with: .opacity))

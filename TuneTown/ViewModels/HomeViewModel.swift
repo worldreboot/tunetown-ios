@@ -75,6 +75,7 @@ class HomeViewModel: ObservableObject {
     @Published var openingState: OpeningState = .idle
     @Published var isGetSongsModalVisible = false
     @Published var isConfirmModalVisible = false
+    @Published var isCoinShopVisible = false
     @Published var shouldReopenShopAfterConfirm = false
     
     // Navigation

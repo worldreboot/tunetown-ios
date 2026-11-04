@@ -932,7 +932,7 @@ struct InviteProUnlockBanner: View {
                     .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Invite 3 friends to Tune64 to unlock free lifetime pro!")
+                    Text("Invite friends to Tune64 and get a free month of Pro for each one who joins!")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.white)
                         .lineLimit(2)

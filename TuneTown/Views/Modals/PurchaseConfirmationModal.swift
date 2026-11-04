@@ -143,15 +143,33 @@ struct PurchaseConfirmationModal: View {
                                     .font(.monumentExtended(size: 14))
                                     .foregroundColor(.gray)
                             }
+
+                            // Odds shown before purchase
+                            CrateOddsView(crateId: crate.id)
                             
                             // Insufficient Funds Warning
                             if let currency = viewModel.inGameCurrency, currency < Double(crate.price) {
-                                HStack {
-                                    Image(systemName: "exclamationmark.circle")
-                                        .foregroundColor(Color(red: 1.0, green: 0.42, blue: 0.42))
-                                    Text("You need \(Int(Double(crate.price) - currency)) more coins")
-                                        .font(.monumentExtended(size: 14))
-                                        .foregroundColor(Color(red: 1.0, green: 0.42, blue: 0.42))
+                                VStack(spacing: 12) {
+                                    HStack {
+                                        Image(systemName: "exclamationmark.circle")
+                                            .foregroundColor(Color(red: 1.0, green: 0.42, blue: 0.42))
+                                        Text("You need \(Int(Double(crate.price) - currency)) more coins")
+                                            .font(.monumentExtended(size: 14))
+                                            .foregroundColor(Color(red: 1.0, green: 0.42, blue: 0.42))
+                                    }
+
+                                    Button(action: openCoinShop) {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "plus.circle.fill")
+                                            Text("Get Coins")
+                                                .font(.monumentExtended(size: 14))
+                                        }
+                                        .foregroundColor(.black)
+                                        .padding(.vertical, 10)
+                                        .padding(.horizontal, 20)
+                                        .background(Color(red: 1.0, green: 0.84, blue: 0.0))
+                                        .cornerRadius(10)
+                                    }
                                 }
                                 .padding()
                                 .background(Color(red: 1.0, green: 0.42, blue: 0.42).opacity(0.1))
@@ -237,6 +255,16 @@ struct PurchaseConfirmationModal: View {
         }
     }
     
+    /// Closes this sheet and the song shop, then opens the coin shop once they've gone
+    /// (SwiftUI can't present a new sheet while another is still dismissing).
+    private func openCoinShop() {
+        closeModal(reopenShop: false)
+        viewModel.isGetSongsModalVisible = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            viewModel.isCoinShopVisible = true
+        }
+    }
+
     private func closeModal(reopenShop: Bool) {
         isVisible = false
         viewModel.shouldReopenShopAfterConfirm = false
