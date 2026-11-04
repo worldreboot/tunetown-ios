@@ -66,6 +66,12 @@ let package = Package(
                 .swiftLanguageMode(.v5),
             ],
             linkerSettings: [
+                // Link SwiftUI explicitly so it is loaded before the
+                // `-framework SwiftUICore` that swiftc autolinks. Otherwise
+                // ld64.lld binds SwiftUI symbols straight to SwiftUICore
+                // (iOS 18+ only) and the app dies at launch on iOS 16/17 with
+                // "Library not loaded: .../SwiftUICore.framework/SwiftUICore".
+                .linkedFramework("SwiftUI"),
                 .linkedFramework("OpenGLES"),
             ]
         ),
