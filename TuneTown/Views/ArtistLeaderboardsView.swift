@@ -148,7 +148,7 @@ struct ArtistLeaderboardsView: View {
                                             }) {
                                                 HStack(spacing: 12) {
                                                     if let imageUrl = artist.imageUrl, let url = URL(string: imageUrl) {
-                                                        AsyncImage(url: url) { image in
+                                                        CachedAsyncImage(url: url) { image in
                                                             image
                                                                 .resizable()
                                                                 .aspectRatio(contentMode: .fill)
@@ -195,7 +195,7 @@ struct ArtistLeaderboardsView: View {
                         if let artist = selectedArtist {
                             HStack(spacing: 12) {
                                 if let imageUrl = artist.imageUrl, let url = URL(string: imageUrl) {
-                                    AsyncImage(url: url) { image in
+                                    CachedAsyncImage(url: url) { image in
                                         image
                                             .resizable()
                                             .aspectRatio(contentMode: .fill)
@@ -440,7 +440,7 @@ struct ArtistLeaderboardRow: View {
             // Avatar with rarity border and badge (matching LibraryView style)
             ZStack {
                 if let avatarUrl = entry.avatarUrl, let url = URL(string: avatarUrl) {
-                    AsyncImage(url: url) { image in
+                    CachedAsyncImage(url: url) { image in
                         image
                             .resizable()
                             .aspectRatio(contentMode: .fill)

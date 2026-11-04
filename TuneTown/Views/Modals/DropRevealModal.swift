@@ -18,7 +18,7 @@ struct DropRevealModal: View {
                 
                 VStack(spacing: 20) {
                     // Drop Card Image
-                    AsyncImage(url: URL(string: drop.imageUrl ?? "")) { image in
+                    CachedAsyncImage(url: URL(string: drop.imageUrl ?? "")) { image in
                         image
                             .resizable()
                             .aspectRatio(contentMode: .fit)

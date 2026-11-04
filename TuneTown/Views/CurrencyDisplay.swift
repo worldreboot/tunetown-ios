@@ -103,7 +103,7 @@ struct CurrencyDisplay: View {
     var body: some View {
         HStack(spacing: 8) {
             if showIcon {
-                AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                CachedAsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fit)

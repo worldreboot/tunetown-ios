@@ -162,7 +162,7 @@ struct MakeOfferModal: View {
                                     .tracking(1)
                                 
                                 HStack(spacing: 12) {
-                                    AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                                    CachedAsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                                         image
                                             .resizable()
                                             .aspectRatio(contentMode: .fit)
@@ -195,7 +195,7 @@ struct MakeOfferModal: View {
                                         .font(.system(size: 13))
                                         .foregroundColor(.white)
                                     
-                                    AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                                    CachedAsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                                         image
                                             .resizable()
                                             .aspectRatio(contentMode: .fit)

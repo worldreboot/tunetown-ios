@@ -329,7 +329,7 @@ struct ArtistDiscographyView: View {
             ZStack {
                 // Artist Image
                 if let imageUrl = data.artistImageUrl, let url = URL(string: imageUrl) {
-                    AsyncImage(url: url) { phase in
+                    CachedAsyncImage(url: url) { phase in
                         switch phase {
                         case .empty:
                             ProgressView()
@@ -1647,7 +1647,7 @@ private struct AlbumHeaderView: View {
     var body: some View {
         HStack(spacing: 12) {
             if let imageUrl = header.albumImageUrl, let url = URL(string: imageUrl) {
-                AsyncImage(url: url) { phase in
+                CachedAsyncImage(url: url) { phase in
                     switch phase {
                     case .empty:
                         ProgressView()

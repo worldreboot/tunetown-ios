@@ -43,7 +43,7 @@ struct CreateTradeModal: View {
                     VStack(spacing: 16) {
                         // User Header
                         HStack(spacing: 16) {
-                            AsyncImage(url: URL(string: currentProfile?.avatarUrl ?? "https://via.placeholder.com/48")) { phase in
+                            CachedAsyncImage(url: URL(string: currentProfile?.avatarUrl ?? "https://via.placeholder.com/48")) { phase in
                                 switch phase {
                                 case .empty:
                                     ProgressView()

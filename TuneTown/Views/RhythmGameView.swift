@@ -123,7 +123,7 @@ struct RhythmGameView: View {
     private var loadingView: some View {
         VStack(spacing: 20) {
             if let iconURL = Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png") {
-                AsyncImage(url: iconURL) { image in
+                CachedAsyncImage(url: iconURL) { image in
                     image
                         .resizable()
                         .scaledToFit()
@@ -1145,7 +1145,7 @@ private struct RhythmGameplayBackdrop: View {
                 )
 
                 if let imageURL {
-                    AsyncImage(url: imageURL) { phase in
+                    CachedAsyncImage(url: imageURL) { phase in
                         switch phase {
                         case .success(let image):
                             coverArtBackground(image, in: proxy.size)

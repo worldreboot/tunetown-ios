@@ -22,7 +22,7 @@ struct AppHeader: View {
                     onAvatarPress?()
                 }) {
                     ZStack {
-                        AsyncImage(url: URL(string: avatarUrl ?? "")) { image in
+                        CachedAsyncImage(url: URL(string: avatarUrl ?? "")) { image in
                             image
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)

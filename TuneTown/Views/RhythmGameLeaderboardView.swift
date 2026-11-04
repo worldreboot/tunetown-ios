@@ -230,7 +230,7 @@ struct LeaderboardRow: View {
     @ViewBuilder
     private var avatar: some View {
         if let avatarUrl = entry.avatarUrl, let url = URL(string: avatarUrl) {
-            AsyncImage(url: url) { image in
+            CachedAsyncImage(url: url) { image in
                 image
                     .resizable()
                     .aspectRatio(contentMode: .fill)

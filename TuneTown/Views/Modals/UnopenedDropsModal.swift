@@ -74,7 +74,7 @@ struct UnopenedDropCard: View {
         Button(action: onOpen) {
             HStack(spacing: 16) {
                 // Drop Image
-                AsyncImage(url: URL(string: drop.imageUrl ?? "")) { image in
+                CachedAsyncImage(url: URL(string: drop.imageUrl ?? "")) { image in
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fill)

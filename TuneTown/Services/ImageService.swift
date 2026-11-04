@@ -6,43 +6,19 @@ import UIKit
 class ImageService {
     static let shared = ImageService()
     
-    private var imageCache: [String: UIImage] = [:]
-    private let cacheQueue = DispatchQueue(label: "com.tunetown.imagecache")
-    
     private init() {}
-    
+
+    /// Loads through ImagePipeline (bounded memory cache, disk cache, decoded off the main
+    /// thread). This used to keep every image it ever loaded, full size, in an unbounded dictionary.
     func loadImage(from urlString: String) async -> UIImage? {
-        // Check cache first
-        if let cached = cacheQueue.sync(execute: { imageCache[urlString] }) {
-            return cached
-        }
-        
         guard let url = URL(string: urlString) else {
             return nil
         }
-        
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            guard let image = UIImage(data: data) else {
-                return nil
-            }
-            
-            // Cache the image
-            cacheQueue.async {
-                self.imageCache[urlString] = image
-            }
-            
-            return image
-        } catch {
-            print("Failed to load image from \(urlString): \(error)")
-            return nil
-        }
+        return await ImagePipeline.shared.image(for: url)
     }
-    
+
     func clearCache() {
-        cacheQueue.async {
-            self.imageCache.removeAll()
-        }
+        // ImagePipeline's memory cache is an NSCache, which empties itself under memory pressure.
     }
     
     func compressImage(_ image: UIImage, quality: CGFloat = 0.8) -> Data? {

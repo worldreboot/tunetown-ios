@@ -4630,7 +4630,7 @@ private struct ResultCardView: View {
     var body: some View {
         if let generatedImageUrl = winner.generatedCardDesign?.generatedImageUrl,
            let url = URL(string: generatedImageUrl) {
-            AsyncImage(url: url) { phase in
+            CachedAsyncImage(url: url) { phase in
                 switch phase {
                 case .empty:
                     RoundedRectangle(cornerRadius: 18, style: .continuous)

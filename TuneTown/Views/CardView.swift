@@ -146,25 +146,45 @@ struct CardView: View {
 
     // MARK: - Epic Rainbow Aura
     private var epicRainbowAura: some View {
-        ZStack {
-            Color.white
-                .blur(radius: 35) // Slight increase for softer glow
-                .scaleEffect(auraScale)
-                .opacity(auraOpacity)
-        }
-        // Frame matches card size - blur will naturally extend beyond
-        .frame(width: cardWidth, height: cardHeight)
+        // Pre-rendered glow (a white card-sized blur, radius 35) instead of a live .blur, which
+        // was re-rendered every frame while it pulsed or scrolled.
+        SoftGlowShape(size: CGSize(width: cardWidth, height: cardHeight), blurRadius: 35, color: .white)
+            .scaleEffect(auraScale)
+            .opacity(auraOpacity)
         .onAppear {
-            if !animationsPaused {
+            if runsLoopingEffects {
                 startEpicAnimations()
+            } else {
+                showStaticEpicGlow()
             }
         }
-        .onChange(of: animationsPaused) { paused in
-            if paused {
-                stopEpicAnimations()
-            } else {
+        .onChange(of: animationsPaused) { _ in
+            if runsLoopingEffects {
                 startEpicAnimations()
+            } else {
+                stopEpicAnimations()
+                showStaticEpicGlow()
             }
+        }
+    }
+
+    /// Looping effects (the epic pulse, the metallic title sheen) only run on large cards such as
+    /// card details and the reveal. In grids, many cards on screen each animating every frame kept
+    /// the main thread busy (about 50% CPU on an idle Library screen on an iPhone 8 Plus) and
+    /// dropped frames while scrolling. Grid cards show the effects at a fixed, mid-level look.
+    private var runsLoopingEffects: Bool {
+        !animationsPaused && cardWidth >= 230
+    }
+
+    /// The epic glow at a fixed level between the pulse's low and high points.
+    private func showStaticEpicGlow() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            auraScale = 1.07
+            auraOpacity = 0.65
+            titleLightOpacity = 0.5
+            titleBlurRadius = 2.0
         }
     }
     
@@ -203,11 +223,14 @@ struct CardView: View {
 
             // OPTIMIZATION 2: Shadow with opacity instead of conditional view
             // Using opacity is more performant than adding/removing views from the hierarchy
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color.black.opacity(0.3))
-                .blur(radius: 8) // Pre-calculated blur
+            // Pre-rendered once per card size instead of a live .blur(radius: 8) on every card.
+            SoftGlowShape(
+                size: CGSize(width: cardWidth, height: cardHeight),
+                cornerRadius: 28,
+                blurRadius: 8,
+                color: UIColor.black.withAlphaComponent(0.3)
+            )
                 .offset(y: 4)
-                .frame(width: cardWidth, height: cardHeight)
                 .opacity(isPressed ? 0 : 1)
 
             // Content
@@ -302,7 +325,7 @@ struct CardView: View {
     }
 
     private func generatedCardContent(imageUrl: String) -> some View {
-        AsyncImage(url: URL(string: imageUrl), transaction: Transaction(animation: nil)) { phase in
+        CachedAsyncImage(url: URL(string: imageUrl), transaction: Transaction(animation: nil)) { phase in
             if let image = phase.image {
                 ZStack {
                     image
@@ -377,7 +400,7 @@ struct CardView: View {
     private var albumFlavorBadgeRow: some View {
         HStack(spacing: max(3, cardWidth * 0.012)) {
             ForEach(albumFlavorBadgeUrls, id: \.self) { url in
-                AsyncImage(url: url, transaction: Transaction(animation: nil)) { phase in
+                CachedAsyncImage(url: url, transaction: Transaction(animation: nil)) { phase in
                     if let image = phase.image {
                         image
                             .resizable()
@@ -426,7 +449,7 @@ struct CardView: View {
         ZStack {
             // OPTIMIZATION 4: Transaction animation nil
             // Prevents fading animation when used in scrolling lists/reels
-            AsyncImage(url: URL(string: card.imageUrl), transaction: Transaction(animation: nil)) { phase in
+            CachedAsyncImage(url: URL(string: card.imageUrl), transaction: Transaction(animation: nil)) { phase in
                 if let image = phase.image {
                     image.resizable().aspectRatio(contentMode: .fill)
                 } else {
@@ -639,15 +662,15 @@ struct CardView: View {
                             .frame(width: availableTextWidth, alignment: .leading)
                     )
                     .onAppear {
-                        if !animationsPaused {
+                        if runsLoopingEffects {
                             startSheenAnimation()
                         }
                     }
-                    .onChange(of: animationsPaused) { paused in
-                        if paused {
-                            stopSheenAnimation()
-                        } else {
+                    .onChange(of: animationsPaused) { _ in
+                        if runsLoopingEffects {
                             startSheenAnimation()
+                        } else {
+                            stopSheenAnimation()
                         }
                     }
             }
@@ -973,7 +996,7 @@ struct CardFaceView: View {
 
     private var topHalfImage: some View {
         ZStack {
-            AsyncImage(url: URL(string: card.imageUrl), transaction: Transaction(animation: nil)) { phase in
+            CachedAsyncImage(url: URL(string: card.imageUrl), transaction: Transaction(animation: nil)) { phase in
                 if let image = phase.image {
                     image.resizable().aspectRatio(contentMode: .fill)
                 } else {

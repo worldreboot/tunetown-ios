@@ -388,7 +388,7 @@ struct TradeContentDebugView: View {
         VStack(spacing: 8) {
             ForEach(selectedArtists) { artist in
                 HStack(spacing: 10) {
-                    AsyncImage(url: URL(string: artist.imageUrl ?? "")) { phase in
+                    CachedAsyncImage(url: URL(string: artist.imageUrl ?? "")) { phase in
                         switch phase {
                         case .success(let image):
                             image.resizable().aspectRatio(contentMode: .fill)
@@ -454,7 +454,7 @@ struct TradeContentDebugView: View {
 
     private func artistRow(_ artist: ArtistCrate) -> some View {
         HStack(spacing: 12) {
-            AsyncImage(url: URL(string: artist.imageUrl ?? "")) { phase in
+            CachedAsyncImage(url: URL(string: artist.imageUrl ?? "")) { phase in
                 switch phase {
                 case .success(let image):
                     image.resizable().aspectRatio(contentMode: .fill)
@@ -491,7 +491,7 @@ struct TradeContentDebugView: View {
 
     private func trackRow(_ track: TradeContentDiscographyTrack) -> some View {
         HStack(spacing: 12) {
-            AsyncImage(url: URL(string: track.imageUrl ?? "")) { phase in
+            CachedAsyncImage(url: URL(string: track.imageUrl ?? "")) { phase in
                 switch phase {
                 case .success(let image):
                     image.resizable().aspectRatio(contentMode: .fill)
@@ -1443,7 +1443,7 @@ private struct FixedTradeOfferCard: View {
 
         VStack(alignment: .leading, spacing: isCompact ? 8 : 10) {
             HStack(spacing: 9) {
-                AsyncImage(url: URL(string: offer.profiles.avatarUrl ?? "")) { phase in
+                CachedAsyncImage(url: URL(string: offer.profiles.avatarUrl ?? "")) { phase in
                     switch phase {
                     case .success(let image):
                         image.resizable().aspectRatio(contentMode: .fill)
@@ -1644,7 +1644,7 @@ private struct TradeOfferScreenshotPreview: View {
 
     private var screenshotHeader: some View {
         HStack(spacing: 11) {
-            AsyncImage(url: URL(string: offer.profiles.avatarUrl ?? "")) { phase in
+            CachedAsyncImage(url: URL(string: offer.profiles.avatarUrl ?? "")) { phase in
                 switch phase {
                 case .success(let image):
                     image.resizable().aspectRatio(contentMode: .fill)
@@ -1716,7 +1716,7 @@ private struct ScreenshotDropTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            AsyncImage(url: URL(string: drop.imageUrl ?? "")) { phase in
+            CachedAsyncImage(url: URL(string: drop.imageUrl ?? "")) { phase in
                 switch phase {
                 case .success(let image):
                     image.resizable().aspectRatio(contentMode: .fill)

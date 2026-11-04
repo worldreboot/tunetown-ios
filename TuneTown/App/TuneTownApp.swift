@@ -7,6 +7,9 @@ struct TuneTownApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
     init() {
+        // Room on disk for album art (the default URLCache is 512 KB memory / 10 MB disk).
+        ImagePipeline.configureURLCache()
+
         // Configure Superwall SDK
         // API key is read from Info.plist (SuperwallAPIKey)
         if let apiKey = Bundle.main.object(forInfoDictionaryKey: "SuperwallAPIKey") as? String, !apiKey.isEmpty {

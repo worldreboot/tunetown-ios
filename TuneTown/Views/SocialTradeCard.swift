@@ -66,7 +66,7 @@ struct SocialTradeCard: View {
                     onUserPress?()
                 }) {
                     HStack(spacing: 12) {
-                        AsyncImage(url: URL(string: listing.profiles?.avatarUrl ?? "https://via.placeholder.com/40")) { phase in
+                        CachedAsyncImage(url: URL(string: listing.profiles?.avatarUrl ?? "https://via.placeholder.com/40")) { phase in
                             switch phase {
                             case .empty:
                                 ProgressView()

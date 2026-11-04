@@ -605,7 +605,7 @@ struct OfferCardView: View {
         VStack(alignment: .leading, spacing: 12) {
             // User Header
             HStack(spacing: 12) {
-                AsyncImage(url: URL(string: offer.profiles.avatarUrl ?? "https://via.placeholder.com/40")) { phase in
+                CachedAsyncImage(url: URL(string: offer.profiles.avatarUrl ?? "https://via.placeholder.com/40")) { phase in
                     switch phase {
                     case .empty:
                         ProgressView()
@@ -677,7 +677,7 @@ struct OfferCardView: View {
                 // Currency Offered
                 if let currency = offer.currencyOffered, currency > 0 {
                     HStack(spacing: 6) {
-                        AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                        CachedAsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                             image
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
@@ -943,7 +943,7 @@ struct ConfirmTradeModal: View {
                             
                             if let currency = offer.currencyOffered, currency > 0 {
                                 HStack(spacing: 10) {
-                                    AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                                    CachedAsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                                         image
                                             .resizable()
                                             .aspectRatio(contentMode: .fit)

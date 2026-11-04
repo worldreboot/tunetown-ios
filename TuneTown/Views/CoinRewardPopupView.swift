@@ -82,7 +82,7 @@ struct CoinRewardPopupView: View {
                 // Popup card
                 VStack(spacing: contentSpacing) {
                     // Coin icon
-                    AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                    CachedAsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                         image
                             .resizable()
                             .aspectRatio(contentMode: .fit)
@@ -103,7 +103,7 @@ struct CoinRewardPopupView: View {
 
                     // Coins awarded
                     HStack(spacing: 8) {
-                        AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                        CachedAsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                             image
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
@@ -131,7 +131,7 @@ struct CoinRewardPopupView: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.74)
 
-                            AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                            CachedAsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                                 image
                                     .resizable()
                                     .aspectRatio(contentMode: .fit)
