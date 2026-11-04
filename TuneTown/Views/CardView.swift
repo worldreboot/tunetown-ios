@@ -244,20 +244,21 @@ struct CardView: View {
             }
         }
         .scaleEffect(isPressed ? 0.96 : 1.0)
-        // OPTIMIZATION 2: Conditional 3D Transforms
-        // Only apply if strictly necessary, as 3D transforms force a new render pass
-        .rotation3DEffect(
-            .degrees(rotationX),
-            axis: (x: 1, y: 0, z: 0),
-            perspective: 0.5
-        )
-        .rotation3DEffect(
-            .degrees(rotationY),
-            axis: (x: 0, y: 1, z: 0),
-            perspective: 0.5
-        )
+        // 3D transforms force a separate render pass, so they're only applied on cards that can
+        // actually tilt (enable3DGestures); the angles are always 0 otherwise.
         .if(enable3DGestures) { view in
-            view.gesture(dragGesture)
+            view
+                .rotation3DEffect(
+                    .degrees(rotationX),
+                    axis: (x: 1, y: 0, z: 0),
+                    perspective: 0.5
+                )
+                .rotation3DEffect(
+                    .degrees(rotationY),
+                    axis: (x: 0, y: 1, z: 0),
+                    perspective: 0.5
+                )
+                .gesture(dragGesture)
         }
     }
 
@@ -278,7 +279,7 @@ struct CardView: View {
                 resolvedGenreIconName = nil
                 return
             }
-            flavorText = await FlavorTextService.shared.flavorText(
+            let loadedFlavorText = await FlavorTextService.shared.flavorText(
                 artistName: card.artistName,
                 trackName: card.trackName,
                 spotifyTrackId: card.spotifyTrackId
@@ -287,12 +288,12 @@ struct CardView: View {
                 spotifyTrackId: card.spotifyTrackId,
                 artistSpotifyId: card.artistSpotifyId
             )
+            guard !Task.isCancelled else { return }
+            // Set everything together so the card re-renders once, not three times, as it
+            // scrolls into view.
+            flavorText = loadedFlavorText
             resolvedGenreIconName = metadata?.genreIconName
-            if card.spotifyPopularity == nil {
-                resolvedSpotifyPopularity = metadata?.popularity
-            } else {
-                resolvedSpotifyPopularity = nil
-            }
+            resolvedSpotifyPopularity = card.spotifyPopularity == nil ? metadata?.popularity : nil
         }
     }
 
@@ -512,7 +513,11 @@ struct CardView: View {
                 bottomLeadingRadius: 28,
                 bottomTrailingRadius: 28,
                 isOpenTop: true,
-                isPaused: animationsPaused
+                // The shimmer redraws the border's Canvas every frame (TimelineView at 60 Hz),
+                // inside a drawingGroup. On grid cards that meant every visible card redrawing on
+                // the main thread each frame: 35-50% CPU on idle card screens and dropped frames
+                // while scrolling. Grid cards draw it once; large cards keep the shimmer.
+                isPaused: !runsLoopingEffects
             )
         }
         .frame(width: cardWidth, height: cardHeight * 0.4)
