@@ -29,6 +29,9 @@ struct RhythmGameView: View {
     @State private var coinsAwarded: Double = 0
     @State private var previousBalance: Double = 0
     @State private var newBalance: Double = 0
+    @State private var dailyCapReached = false
+    /// Server run token for the current run, requested when the countdown starts.
+    @State private var runIdTask: Task<String?, Never>?
     
     init(drop: OpenedDrop, preloadedChart: RhythmGameService.BeatChartResponse? = nil, width: Int = 375, height: Int = 812) {
         self.drop = drop
@@ -78,6 +81,7 @@ struct RhythmGameView: View {
                     coinsAwarded: coinsAwarded,
                     previousBalance: previousBalance,
                     newBalance: newBalance,
+                    dailyCapReached: dailyCapReached,
                     onDismiss: {
                         showCoinReward = false
                         // Right after the player sees their first reward is a good paywall moment.
@@ -499,7 +503,12 @@ struct RhythmGameView: View {
         countdown = 3
         session.setCountdownText("3")
         isRunning = false
-        
+
+        // Start the server-side run now, during the 3-second countdown, so it's recorded before
+        // the song begins. Each countdown (including replays) is a new run.
+        let dropId = drop.id
+        runIdTask = Task { await RhythmGameService.shared.startRun(dropId: dropId) }
+
         let startHostTime = session.scheduledStartHostTime(after: 3.0)
         countdownTask = Task { @MainActor in
             let ticks: [(display: Int?, label: String?)] = [
@@ -629,6 +638,10 @@ struct RhythmGameView: View {
         if let durationMs = summary.durationMs {
             payload["duration_ms"] = AnyCodable(durationMs)
         }
+        let runId = await runIdTask?.value
+        if let runId {
+            payload["run_id"] = AnyCodable(runId)
+        }
         if !replayEvents.isEmpty {
             payload["replay_data"] = AnyCodable(replayEvents.map { event in
                 [
@@ -652,6 +665,7 @@ struct RhythmGameView: View {
                 accuracy: summary.accuracy,
                 durationMs: summary.durationMs,
                 replayData: replayEvents,
+                runId: runId,
                 attestationKeyId: keyId,
                 attestationAssertion: assertion,
                 signedBodyData: signedBodyData
@@ -661,6 +675,7 @@ struct RhythmGameView: View {
                 await MainActor.run {
                     submissionErrorMessage = nil
                     coinsAwarded = response.coinsAwarded
+                    dailyCapReached = response.dailyCapReached ?? false
                     newBalance = balance
                     previousBalance = balance - response.coinsAwarded
                     showCoinReward = true

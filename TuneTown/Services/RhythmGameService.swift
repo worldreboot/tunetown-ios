@@ -175,7 +175,9 @@ class RhythmGameService {
         let trackId: String
         let maxCombo: Int
         let newBalance: Double?
-        
+        /// True when today's rhythm coin limit cut this run's reward short.
+        let dailyCapReached: Bool?
+
         enum CodingKeys: String, CodingKey {
             case coinsAwarded = "coins_awarded"
             case score
@@ -184,6 +186,7 @@ class RhythmGameService {
             case trackId = "track_id"
             case maxCombo = "max_combo"
             case newBalance = "new_balance"
+            case dailyCapReached = "daily_cap_reached"
         }
     }
     
@@ -202,6 +205,7 @@ class RhythmGameService {
         accuracy: Float,
         durationMs: Int? = nil,
         replayData: [ReplayEvent]? = nil,
+        runId: String? = nil,
         attestationKeyId: String? = nil,
         attestationAssertion: String? = nil,
         signedBodyData: Data? = nil,
@@ -225,7 +229,10 @@ class RhythmGameService {
         if let duration = durationMs {
             body["duration_ms"] = AnyCodable(duration)
         }
-        
+        if let runId {
+            body["run_id"] = AnyCodable(runId)
+        }
+
         // SECURITY FIX 2: Include replay data for backend verification
         if let replayEvents = replayData, !replayEvents.isEmpty {
             // Convert ReplayEvent array to dictionary array for JSON encoding
@@ -322,6 +329,7 @@ class RhythmGameService {
                                     accuracy: accuracy,
                                     durationMs: durationMs,
                                     replayData: replayData,
+                                    runId: runId,
                                     attestationKeyId: newKeyId,
                                     attestationAssertion: newAssertion,
                                     signedBodyData: newSignedBodyData,
@@ -451,10 +459,46 @@ class RhythmGameService {
     
     private func serverErrorMessage(from data: Data) -> String? {
         if let errorData = try? JSONDecoder().decode(ErrorResponse.self, from: data) {
+            if let code = errorData.error, let friendly = Self.friendlyRunError(code) {
+                return friendly
+            }
             return errorData.message ?? errorData.error
         }
-        
+
         return String(data: data, encoding: .utf8)
+    }
+
+    /// Player-facing text for run-token rejections from rhythm-game-submit-run.
+    private static func friendlyRunError(_ code: String) -> String? {
+        switch code {
+        case "run_token_used":
+            return "This run was already submitted."
+        case "run_token_expired":
+            return "This run took too long to submit. Play again to earn coins."
+        case "run_token_too_fast", "run_token_not_found", "run_token_invalid", "run_token_required":
+            return "This run couldn't be verified. Play again to earn coins."
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - Run tokens
+
+    /// Asks the server to start a run for a drop. Its id goes with the score submission, so the
+    /// server can check the run took as long as the song and is submitted only once.
+    /// Returns nil if the call fails; the run can still be submitted while the server accepts
+    /// runs without a token.
+    func startRun(dropId: Int) async -> String? {
+        do {
+            let runId: String = try await SupabaseManager.client
+                .rpc("start_rhythm_run", params: ["p_drop_id": AnyCodable(dropId)])
+                .execute()
+                .value
+            return runId
+        } catch {
+            print("⚠️ [RhythmGameService] Failed to start run token: \(error)")
+            return nil
+        }
     }
     
     // MARK: - Deezer API
