@@ -378,7 +378,13 @@ struct RhythmAudioClock {
     }
 
     func visualSongTime(forGameplaySongTime gameplaySongTime: Double) -> Double {
-        max(0, gameplaySongTime - calibration.inputOffsetSeconds + calibration.visualOffsetSeconds)
+        max(0, previewSongTime(forGameplaySongTime: gameplaySongTime))
+    }
+
+    /// Same as visualSongTime, but allows negative times (before the song starts), for the
+    /// countdown preview.
+    func previewSongTime(forGameplaySongTime gameplaySongTime: Double) -> Double {
+        gameplaySongTime - calibration.inputOffsetSeconds + calibration.visualOffsetSeconds
     }
 
     private func activeElapsedSeconds(from start: UInt64, to hostTime: UInt64) -> Double {
@@ -656,6 +662,9 @@ final class MetalRhythmSession: ObservableObject {
     private var audioFile: AVAudioFile?
     private var preparedAudioURL: URL?
     private var countdownPreviewStartHostTime: UInt64?
+    /// When the song is due to start, from scheduledStartHostTime(after:). The countdown preview
+    /// counts down to this, so notes reach the same spot the audio clock puts them at "GO".
+    private var plannedStartHostTime: UInt64?
     private var audioDurationSeconds: Double?
     private var audioPrepared = false
     private var lastAudioTime = 0.0
@@ -770,8 +779,13 @@ final class MetalRhythmSession: ObservableObject {
         }
     }
 
+    /// Picks the host time the song will start at and remembers it for the countdown preview.
     func scheduledStartHostTime(after seconds: Double) -> UInt64 {
-        RhythmHostClock.now() + RhythmHostClock.ticks(forSeconds: seconds)
+        locked {
+            let hostTime = RhythmHostClock.now() + RhythmHostClock.ticks(forSeconds: seconds)
+            plannedStartHostTime = hostTime
+            return hostTime
+        }
     }
 
     func startScheduled(at startHostTime: UInt64? = nil) {
@@ -790,10 +804,13 @@ final class MetalRhythmSession: ObservableObject {
             shouldPrewarmHitEffects = false
             countdownPreviewStartHostTime = nil
             let startHostTime = max(startHostTime ?? scheduledStartHostTime(after: 0.05), RhythmHostClock.now() + RhythmHostClock.ticks(forSeconds: 0.02))
+            plannedStartHostTime = nil
             runStartHostTime = startHostTime
             audioClock.start(at: startHostTime)
             lastAudioTime = 0
-            visualClock.reset()
+            // The visual clock is not reset here: the countdown preview has been counting down to
+            // this start, so it carries on into the run and eases out any small difference (for
+            // example when the countdown finished a few milliseconds late) instead of jumping.
 
             playerNode.stop()
             let startTime = AVAudioTime(hostTime: startHostTime)
@@ -846,6 +863,7 @@ final class MetalRhythmSession: ObservableObject {
             audioClock.resetForReplay()
             resetForRun()
             visualClock.reset()
+            plannedStartHostTime = nil
             state = audioPrepared ? .prepared : .idle
             updateHUDSnapshot()
         }
@@ -855,9 +873,12 @@ final class MetalRhythmSession: ObservableObject {
         locked {
             if text != nil && countdownText == nil {
                 countdownPreviewStartHostTime = RhythmHostClock.now()
+                // A new countdown: the caller picks the new start next (scheduledStartHostTime).
+                plannedStartHostTime = nil
                 shouldPrewarmHitEffects = true
             } else if text == nil {
                 countdownPreviewStartHostTime = nil
+                plannedStartHostTime = nil
             }
             countdownText = text
             updateHUDSnapshot()
@@ -1388,6 +1409,15 @@ final class MetalRhythmSession: ObservableObject {
         guard countdownText != nil, let countdownPreviewStartHostTime else {
             return audioClock.visualSongTime(forGameplaySongTime: audioTime)
         }
+        if let plannedStartHostTime {
+            // Count down to the song's actual planned start (negative until then), with the same
+            // calibration offsets gameplay uses, so the notes are exactly where the audio clock
+            // puts them when the song starts. It used to assume the song started
+            // countdownPreviewSeconds (3.5 s) after the countdown, but the countdown is 3 s, so
+            // every note jumped half a second at "GO".
+            let secondsToStart = RhythmHostClock.seconds(from: plannedStartHostTime, to: hostTime)
+            return audioClock.previewSongTime(forGameplaySongTime: secondsToStart)
+        }
         let elapsed = RhythmHostClock.seconds(from: countdownPreviewStartHostTime, to: hostTime)
         return min(0, elapsed - RhythmRules.countdownPreviewSeconds)
     }
@@ -1396,8 +1426,14 @@ final class MetalRhythmSession: ObservableObject {
     /// when it was built, and advanced smoothly frame to frame while a run is playing.
     private func visualRenderTime(audioTime: Double, frameHostTime: UInt64, presentationHostTime: UInt64) -> Double {
         guard case .running = state, countdownText == nil else {
+            let target = visualSongTime(audioTime: audioTime, at: presentationHostTime)
+            if countdownText != nil, countdownPreviewStartHostTime != nil {
+                // Countdown preview: keep the visual clock running so it hands over to the run
+                // without a jump.
+                return visualClock.advance(to: presentationHostTime, target: target)
+            }
             visualClock.reset()
-            return visualSongTime(audioTime: audioTime, at: presentationHostTime)
+            return target
         }
         let leadSeconds = min(0.05, max(0, RhythmHostClock.seconds(from: frameHostTime, to: presentationHostTime)))
         let target = visualSongTime(audioTime: audioTime, at: presentationHostTime) + leadSeconds
