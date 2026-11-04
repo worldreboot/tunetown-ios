@@ -1,6 +1,38 @@
 # Codemagic CI: builds TuneTown on a cloud Mac and uploads it to TestFlight.
 # One-time account setup: docs/release-build/CODEMAGIC_SETUP.md
 workflows:
+  # Unit tests on a simulator for every pull request. No signing, so it needs no secrets.
+  ios-tests:
+    name: iOS unit tests
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      vars:
+        XCODE_PROJECT: TuneTown.xcodeproj
+        XCODE_SCHEME: TuneTown
+      xcode: latest
+    triggering:
+      events:
+        - pull_request
+      branch_patterns:
+        - pattern: '*'
+          include: true
+          source: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Unit tests
+        script: |
+          xcode-project run-tests \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+        test_report: build/ios/test/*.xml
+    artifacts:
+      - /tmp/xcodebuild_logs/*.log
+
   ios-testflight:
     name: iOS TestFlight
     instance_type: mac_mini_m2
@@ -29,6 +61,13 @@ workflows:
         script: |
           brew install xcodegen
           xcodegen generate
+      # A failing test stops the build before anything is uploaded to TestFlight.
+      - name: Unit tests
+        script: |
+          xcode-project run-tests \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+        test_report: build/ios/test/*.xml
       - name: Set up code signing
         script: |
           keychain initialize
