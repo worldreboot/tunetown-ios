@@ -153,3 +153,178 @@ enum BSEffectData {
         SIMD3(simd_length(SIMD3(matrix.columns.0.x,matrix.columns.0.y,matrix.columns.0.z)), simd_length(SIMD3(matrix.columns.1.x,matrix.columns.1.y,matrix.columns.1.z)), simd_length(SIMD3(matrix.columns.2.x,matrix.columns.2.y,matrix.columns.2.z)))
     }
 }
+
+// MARK: - Load-time compiled samplers
+//
+// The functions above read the serialized JSON on every call. Particle systems
+// evaluate curves per particle per frame, and on iOS each dictionary read also
+// bridges Foundation containers, which made high-intensity VFX miss frames.
+// These types read the JSON once and evaluate with exactly the same arithmetic
+// as BSEffectData.curve / minMax / integral / gradient.
+
+/// Compiled AnimationCurve key list (`m_Curve`), optionally one vector component.
+struct BSCurve {
+    struct Key {
+        var time: Double
+        /// `curve` semantics: component-aware, missing → 0 / ∞ / 1/3.
+        var value: Double, inSlope: Double, outSlope: Double, inWeight: Double, outWeight: Double
+        var weightedMode: Int
+        /// `integral` semantics: scalar fields, missing → 0, null tracked separately.
+        var rawInSlope: Double, rawOutSlope: Double, inSlopeNull: Bool, outSlopeNull: Bool
+    }
+    let keys: [Key]
+
+    init(_ json: [BSEffectJSON], component: String? = nil) {
+        typealias D = BSEffectData
+        keys = json.map { key in
+            func value(_ name: String, _ fallback: Double = 0) -> Double {
+                component.map { D.number(D.object(key[name])[$0], fallback) } ?? D.number(key[name], fallback)
+            }
+            return Key(time: D.number(key["time"]), value: value("value"), inSlope: value("inSlope", .infinity), outSlope: value("outSlope", .infinity),
+                       inWeight: value("inWeight", 1 / 3), outWeight: value("outWeight", 1 / 3), weightedMode: D.integer(key["weightedMode"]),
+                       rawInSlope: D.number(key["inSlope"]), rawOutSlope: D.number(key["outSlope"]),
+                       inSlopeNull: key["inSlope"] is NSNull, outSlopeNull: key["outSlope"] is NSNull)
+        }
+    }
+
+    /// Identical to `BSEffectData.curve`.
+    func evaluate(_ time: Double) -> Double {
+        guard let first = keys.first, let last = keys.last else { return 0 }
+        if time <= first.time { return first.value }
+        if time >= last.time { return last.value }
+        guard let j = keys.firstIndex(where: { $0.time > time }), j > 0 else { return last.value }
+        let a = keys[j - 1], b = keys[j], dt = b.time - a.time
+        let av = a.value, bv = b.value, slopeA = a.outSlope, slopeB = b.inSlope
+        guard slopeA.isFinite, slopeB.isFinite, dt > 0 else { return av }
+        let t = (time - a.time) / dt
+        if a.weightedMode & 2 != 0 || b.weightedMode & 1 != 0 {
+            let wa = a.weightedMode & 2 != 0 ? a.outWeight : 1 / 3
+            let wb = b.weightedMode & 1 != 0 ? b.inWeight : 1 / 3
+            func bezier(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ t: Double) -> Double {
+                let u = 1 - t
+                return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d
+            }
+            var lo = 0.0, hi = 1.0
+            for _ in 0..<28 { let mid = (lo + hi) / 2; if bezier(0, wa, 1 - wb, 1, mid) < t { lo = mid } else { hi = mid } }
+            return bezier(av, av + slopeA * dt * wa, bv - slopeB * dt * wb, bv, (lo + hi) / 2)
+        }
+        return (2*t*t*t - 3*t*t + 1)*av + (t*t*t - 2*t*t + t)*dt*slopeA + (-2*t*t*t + 3*t*t)*bv + (t*t*t - t*t)*dt*slopeB
+    }
+
+    /// The `exact` branch of `BSEffectData.integral`.
+    func exactIntegral(_ time: Double) -> Double {
+        guard let first = keys.first, let last = keys.last else { return 0 }
+        var sum = first.value * min(time, max(0, first.time))
+        for i in keys.indices.dropFirst() {
+            let a = keys[i - 1], b = keys[i], dt = b.time - a.time
+            if time <= a.time { break }
+            guard dt > 0 else { continue }
+            let u = BSEffectData.clamp((time - a.time) / dt), av = a.value, bv = b.value
+            if a.outSlopeNull || b.inSlopeNull { sum += av * dt * u; continue }
+            let aa = 2*av - 2*bv + dt*(a.rawOutSlope + b.rawInSlope), bb = -3*av + 3*bv - dt*(2*a.rawOutSlope + b.rawInSlope), cc = dt*a.rawOutSlope
+            sum += dt*(aa*pow(u,4)/4 + bb*pow(u,3)/3 + cc*u*u/2 + av*u)
+        }
+        if time > last.time { sum += last.value * (time - max(0, last.time)) }
+        return sum
+    }
+}
+
+/// Compiled MinMaxCurve. `value` ≡ `BSEffectData.minMax`, `integral` ≡ `BSEffectData.integral`.
+struct BSMinMax {
+    let isEmpty: Bool
+    let state: Int
+    let scalar: Double, scalarOrOne: Double, minScalar: Double
+    let minCurve: BSCurve, maxCurve: BSCurve
+    let weighted: Bool
+
+    init(_ value: Any?) {
+        typealias D = BSEffectData
+        let c = D.object(value)
+        let minKeys = D.objects(D.object(c["minCurve"])["m_Curve"]), maxKeys = D.objects(D.object(c["maxCurve"])["m_Curve"])
+        isEmpty = c.isEmpty
+        state = D.integer(c["minMaxState"])
+        scalar = D.number(c["scalar"]); scalarOrOne = D.number(c["scalar"], 1); minScalar = D.number(c["minScalar"])
+        minCurve = BSCurve(minKeys); maxCurve = BSCurve(maxKeys)
+        weighted = (minKeys + maxKeys).contains { D.integer($0["weightedMode"]) != 0 }
+    }
+
+    func value(_ time: Double = 0, _ random: Double = 0.5) -> Double {
+        switch state {
+        case 1: return scalarOrOne * maxCurve.evaluate(time)
+        case 2:
+            let a = minCurve.evaluate(time), b = maxCurve.evaluate(time)
+            return scalarOrOne * (a + (b - a) * random)
+        case 3: let a = minScalar; return a + (scalar - a) * random
+        default: return scalar
+        }
+    }
+
+    func integral(_ time: Double, _ random: Double) -> Double {
+        guard !isEmpty, time > 0 else { return 0 }
+        if state == 0 || state == 3 { return value(0, random) * time }
+        if weighted {
+            let n = 24, h = time / Double(n)
+            var sum = value(0, random) + value(time, random)
+            for i in 1..<n { sum += Double(i % 2 == 0 ? 2 : 4) * value(Double(i) * h, random) }
+            return sum * h / 3
+        }
+        let b = maxCurve.exactIntegral(time), a = minCurve.exactIntegral(time)
+        return scalarOrOne * (state == 2 ? a + (b - a) * random : b)
+    }
+}
+
+/// Compiled MinMaxGradient, identical to `BSEffectData.gradient`.
+struct BSGradient {
+    private struct Keys {
+        /// Per RGBA channel: (time, value) sorted by time; empty = channel untouched.
+        var channels: [[(Double, Double)]]
+        var mode: Int
+        init(_ data: BSEffectJSON) {
+            typealias D = BSEffectData
+            channels = (0..<4).map { channel in
+                let alpha = channel == 3, count = D.integer(data[alpha ? "m_NumAlphaKeys" : "m_NumColorKeys"])
+                guard count > 0 else { return [] }
+                return (0..<count).map { i in (D.number(data[(alpha ? "atime" : "ctime") + String(i)]) / 65535, D.color(data["key" + String(i)])[channel]) }.sorted { $0.0 < $1.0 }
+            }
+            mode = D.integer(data["m_Mode"])
+        }
+        func evaluate(_ time: Double) -> SIMD4<Double> {
+            var result = SIMD4<Double>.one
+            for channel in 0..<4 {
+                let keys = channels[channel], count = keys.count
+                guard count > 0 else { continue }
+                if time <= keys[0].0 { result[channel] = keys[0].1 }
+                else if time >= keys[count-1].0 { result[channel] = keys[count-1].1 }
+                else if let j = keys.firstIndex(where: { $0.0 > time }), j > 0 {
+                    let a = keys[j-1], b = keys[j]
+                    result[channel] = mode == 1 ? a.1 : a.1 + (b.1-a.1)*(time-a.0)/(b.0-a.0)
+                }
+            }
+            return result
+        }
+    }
+    private let isEmpty: Bool
+    private let state: Int
+    private let minColor: SIMD4<Double>, maxColor: SIMD4<Double>
+    private let minGradient: Keys, maxGradient: Keys
+
+    init(_ value: Any?) {
+        typealias D = BSEffectData
+        let g = D.object(value)
+        isEmpty = g.isEmpty
+        state = D.integer(g["minMaxState"])
+        minColor = D.color(g["minColor"]); maxColor = D.color(g["maxColor"])
+        minGradient = Keys(D.object(g["minGradient"])); maxGradient = Keys(D.object(g["maxGradient"]))
+    }
+
+    func evaluate(_ time: Double = 0, _ random: Double = 0.5) -> SIMD4<Double> {
+        guard !isEmpty else { return .one }
+        switch state {
+        case 1: return maxGradient.evaluate(time)
+        case 2: return BSEffectData.mix(minColor, maxColor, random)
+        case 3: return BSEffectData.mix(minGradient.evaluate(time), maxGradient.evaluate(time), random)
+        case 4: return maxGradient.evaluate(random)
+        default: return maxColor
+        }
+    }
+}

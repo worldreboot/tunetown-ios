@@ -22,6 +22,12 @@ final class PortraitRhythmMetalHUD {
     private var prefabs: [String: (alpha: Double, scale: Double)] = [:]
     private var streakText = "", streakColor = SIMD4<Double>.one, streakScale = 1.0
     private var previousCombo = 0
+    // Read once from the manifest instead of on every frame.
+    private struct Glyph { var advance, bearingX, bearingY, width, height, rectX, rectY, rectWidth, rectHeight: Double }
+    private var glyphTables: (glyphs: [Int: Glyph], chars: [Int: Int])?
+    private lazy var font: BSEffectJSON = D.object(D.object(manifest["fonts"])["104594"])
+    private lazy var bestCurves: [BSEffectJSON] = D.objects(D.object(D.object(manifest["clips"])["765"])["m_FloatCurves"])
+    private lazy var bestEnd: Double = bestCurves.flatMap{D.objects(D.object($0["curve"])["m_Curve"])}.map{D.number($0["time"])}.max() ?? 0
     private struct Tween {
         var elapsed = 0.0, duration = 0.0, active = false
         mutating func start(_ duration: Double) { elapsed=0;self.duration=duration;active=true }
@@ -99,7 +105,7 @@ final class PortraitRhythmMetalHUD {
     private func owner(y:Double)->Box{Box(width:720,height:125.60000610351562,pivot:SIMD2(0.5,0.5),matrix:simd_double3x3(columns:(SIMD3(1,0,0),SIMD3(0,1,0),SIMD3(0,y,1))),scale:.one)}
     private func clip(_ point:SIMD2<Double>,_ viewport:CGSize)->SIMD4<Float>{SIMD4(Float(point.x/360),Float(point.y*2/(Double(viewport.height)/Double(viewport.width)*720)),0,1)}
     private func images(root:BSEffectJSON,viewport:CGSize,y:Double,age:Double?=nil,alpha:Double=1,tint:SIMD4<Double> = .one,rootScale:Double=1)->[PortraitRhythmMetalDraw]{
-        let curves=D.objects(D.object(D.object(manifest["clips"])["765"])["m_FloatCurves"])
+        let curves=bestCurves
         func animated(_ path:String,_ key:String,_ fallback:Double)->Double{guard let age,let curve=curves.first(where:{D.string($0["path"])==path&&D.string($0["attribute"])==key})else{return fallback};return D.curve(D.objects(D.object(curve["curve"])["m_Curve"]),age)}
         var result:[PortraitRhythmMetalDraw]=[]
         func walk(_ node:BSEffectJSON,_ path:String,_ parent:Box,_ isRoot:Bool=false){
@@ -126,28 +132,36 @@ final class PortraitRhythmMetalHUD {
     private struct TextGeometry {var vertices:[PortraitRhythmMetalVertex],width:Double}
     private func text(_ label:String,font:BSEffectJSON,size:Double,spacing:Double,color:SIMD4<Double>,box:Box,viewport:CGSize,geometryCenter:Bool=false,bold:Bool=false,fontScale:Double=1,offset:SIMD2<Double> = .zero,baselineOffset:Double=0)->TextGeometry {
         let face=D.object(font["m_FaceInfo"]),padding=D.number(font["m_AtlasPadding"]),glyphScale=size/D.number(face["m_PointSize"],38)*D.number(face["m_Scale"],1)*fontScale,gap=spacing*size*0.01*fontScale
-        let glyphMap=Dictionary(uniqueKeysWithValues:D.objects(font["m_GlyphTable"]).map{(D.integer($0["m_Index"]),$0)})
-        let chars=Dictionary(uniqueKeysWithValues:D.objects(font["m_CharacterTable"]).map{(D.integer($0["m_Unicode"]),D.integer($0["m_GlyphIndex"]))})
-        let glyphs=label.unicodeScalars.compactMap{chars[Int($0.value)].flatMap{glyphMap[$0]}}
-        let width=glyphs.reduce(0.0){$0+D.number(D.object($1["m_Metrics"])["m_HorizontalAdvance"])*glyphScale+gap}-(glyphs.isEmpty ? 0:gap)
-        let low=glyphs.map{let m=D.object($0["m_Metrics"]);return D.number(m["m_HorizontalBearingY"])-D.number(m["m_Height"])}.min() ?? 0
-        let high=glyphs.map{D.number(D.object($0["m_Metrics"])["m_HorizontalBearingY"])}.max() ?? 0
+        if glyphTables==nil{
+            let glyphMap=Dictionary(uniqueKeysWithValues:D.objects(font["m_GlyphTable"]).map{g->(Int,Glyph) in
+                let m=D.object(g["m_Metrics"]),r=D.object(g["m_GlyphRect"])
+                return (D.integer(g["m_Index"]),Glyph(advance:D.number(m["m_HorizontalAdvance"]),bearingX:D.number(m["m_HorizontalBearingX"]),bearingY:D.number(m["m_HorizontalBearingY"]),width:D.number(m["m_Width"]),height:D.number(m["m_Height"]),
+                    rectX:D.number(r["m_X"]),rectY:D.number(r["m_Y"]),rectWidth:D.number(r["m_Width"]),rectHeight:D.number(r["m_Height"])))}
+            )
+            let chars=Dictionary(uniqueKeysWithValues:D.objects(font["m_CharacterTable"]).map{(D.integer($0["m_Unicode"]),D.integer($0["m_GlyphIndex"]))})
+            glyphTables=(glyphMap,chars)
+        }
+        let tables=glyphTables!
+        let glyphs=label.unicodeScalars.compactMap{tables.chars[Int($0.value)].flatMap{tables.glyphs[$0]}}
+        let width=glyphs.reduce(0.0){$0+$1.advance*glyphScale+gap}-(glyphs.isEmpty ? 0:gap)
+        let low=glyphs.map{$0.bearingY-$0.height}.min() ?? 0
+        let high=glyphs.map{$0.bearingY}.max() ?? 0
         let baseline=(geometryCenter ? -(low+high)*0.5*glyphScale:-D.number(face["m_CapLine"])*0.5*glyphScale)+baselineOffset
         let widthPx=Double(viewport.width),referenceHeight=Double(viewport.height)/widthPx*720,projectionX=2.0/720,projectionY=2/referenceHeight
         let pixelScale=1/hypot(1/(widthPx*projectionX),1/(Double(viewport.height)*projectionY))*abs(glyphScale*box.scale.y)*D.number(D.object(D.object(manifest["fontMaterial"])["floats"])["_GradientScale"],4)
         var cursor = -width/2,vertices:[PortraitRhythmMetalVertex]=[]
+        let atlasWidth=D.number(font["m_AtlasWidth"],512),atlasHeight=D.number(font["m_AtlasHeight"],512)
         for glyph in glyphs {
-            let metrics=D.object(glyph["m_Metrics"]),r=D.object(glyph["m_GlyphRect"])
-            if D.number(r["m_Width"])>0,D.number(r["m_Height"])>0{
-                let left=offset.x+cursor+(D.number(metrics["m_HorizontalBearingX"])-padding)*glyphScale,right=left+(D.number(metrics["m_Width"])+padding*2)*glyphScale
-                let top=offset.y+baseline+(D.number(metrics["m_HorizontalBearingY"])+padding)*glyphScale,bottom=top-(D.number(metrics["m_Height"])+padding*2)*glyphScale
+            if glyph.rectWidth>0,glyph.rectHeight>0{
+                let left=offset.x+cursor+(glyph.bearingX-padding)*glyphScale,right=left+(glyph.width+padding*2)*glyphScale
+                let top=offset.y+baseline+(glyph.bearingY+padding)*glyphScale,bottom=top-(glyph.height+padding*2)*glyphScale
                 for uv in [SIMD2<Double>(0,0),SIMD2(1,0),SIMD2(0,1),SIMD2(0,1),SIMD2(1,0),SIMD2(1,1)]{
                     let x=left+(right-left)*uv.x,y=bottom+(top-bottom)*uv.y,p=box.matrix*SIMD3(x,y,1)
-                    let u=(D.number(r["m_X"])-padding+uv.x*(D.number(r["m_Width"])+padding*2))/D.number(font["m_AtlasWidth"],512),v=(D.number(r["m_Y"])-padding+uv.y*(D.number(r["m_Height"])+padding*2))/D.number(font["m_AtlasHeight"],512)
+                    let u=(glyph.rectX-padding+uv.x*(glyph.rectWidth+padding*2))/atlasWidth,v=(glyph.rectY-padding+uv.y*(glyph.rectHeight+padding*2))/atlasHeight
                     vertices.append(PortraitRhythmMetalVertex(position:clip(SIMD2(p.x,p.y),viewport),uv:SIMD2(Float(u),Float(v)),color:SIMD4<Float>(color),normal:SIMD4(0,0,-1,Float(pixelScale))))
                 }
             }
-            cursor+=D.number(metrics["m_HorizontalAdvance"])*glyphScale+gap
+            cursor+=glyph.advance*glyphScale+gap
         }
         return TextGeometry(vertices:vertices,width:width)
     }
@@ -158,7 +172,7 @@ final class PortraitRhythmMetalHUD {
     }
     func draws(viewport:CGSize,yFraction:Double)->[PortraitRhythmMetalDraw]{
         let y=Double(viewport.height)/Double(viewport.width)*720*(yFraction-0.5),prefab=prefabs[currentKey] ?? (alpha:0,scale:1)
-        let root=D.object(manifest["feedbackHierarchy"]),font=D.object(D.object(manifest["fonts"])["104594"])
+        let root=D.object(manifest["feedbackHierarchy"]),font=self.font
         var draws:[PortraitRhythmMetalDraw]=[]
         if !current.isEmpty,prefab.alpha>0{
             draws+=images(root:root,viewport:viewport,y:y,alpha:prefab.alpha,rootScale:prefab.scale)
@@ -179,8 +193,7 @@ final class PortraitRhythmMetalHUD {
                 }
             }
         }
-        let bestAge=currentTime-bestStart,curves=D.objects(D.object(D.object(manifest["clips"])["765"])["m_FloatCurves"])
-        let end=curves.flatMap{D.objects(D.object($0["curve"])["m_Curve"])}.map{D.number($0["time"])}.max() ?? 0
+        let bestAge=currentTime-bestStart,curves=bestCurves,end=bestEnd
         var pulseDraws:[PortraitRhythmMetalDraw]=[]
         if bestAge>=0,bestAge<end{
             let alphaCurve=curves.first{D.string($0["path"]).isEmpty&&D.string($0["attribute"])=="m_Alpha"}

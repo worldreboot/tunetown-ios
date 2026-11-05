@@ -5,6 +5,10 @@ import simd
 /// Native samplers of the configured visualizer scene, AnimationClips and HUD.
 /// TuneTown supplies four-lane judgments and measured audio. The combo adapter
 /// triggers impact 4 at the configured 3/6/10/25 thresholds.
+///
+/// Scene data is read from JSON once at load (visualizer nodes, impact clips,
+/// EQ mapping); per-frame work only evaluates the compiled curves. Results are
+/// bit-identical to sampling the JSON directly.
 final class PortraitRhythmMetalEffects {
     private typealias D = BSEffectData
     private let effects: BSEffectJSON
@@ -34,6 +38,67 @@ final class PortraitRhythmMetalEffects {
     }
     private struct Ordered { var draw: PortraitRhythmMetalDraw; var queue: Int; var depth: Double; var index: Int }
 
+    // MARK: Compiled scene data
+
+    /// SpriteRenderer geometry inputs for one node.
+    private struct Sprite { var size: [Double], pivot: [Double], texture: String, flipX: Bool, flipY: Bool }
+    private struct Milestone { var count: Int, color: String, showStreakText: Bool }
+    private struct EQResampler {
+        let entries: [(offset: Int, amount: Double)]
+        let total: Double
+        let map: BSCurve
+        let hasMap: Bool
+        init(scene: BSEffectJSON) {
+            let sorted=D.objects(scene["eqEntries"]).enumerated().sorted{D.integer($0.element["order"])<D.integer($1.element["order"])}
+            entries=sorted.map{($0.offset,D.number($0.element["amountOfEQ"]))}
+            total=entries.reduce(0.0){$0+$1.amount}
+            let keys=D.objects(D.object(scene["gainToEQMap"])["keys"])
+            map=BSCurve(keys);hasMap = !keys.isEmpty
+        }
+        func resample(_ meters: [Double], count: Int) -> [Double] {
+            guard !meters.isEmpty,total>0,count>0 else{return Array(repeating:0,count:max(0,count))}
+            var position=0.0,centers:[(Double,Double)]=[]
+            for entry in entries {let start=position;position+=entry.amount/total;centers.append(((start+position)/2,entry.offset<meters.count ? meters[entry.offset]:0))}
+            centers.insert((0,centers[0].1),at:0);centers.append((1,centers.last!.1))
+            return (0..<count).map { i in
+                let x=(Double(i)+0.5)/Double(count),j=centers.firstIndex(where:{$0.0>=x}) ?? centers.count-1,a=centers[max(0,j-1)],b=centers[j]
+                let value=a.1+(b.1-a.1)*(a.0==b.0 ? 0:(x-a.0)/(b.0-a.0))
+                return hasMap ? map.evaluate(value):value
+            }
+        }
+    }
+    private struct Plasma { var locals: [SIMD3<Double>], uvs: [SIMD2<Float>], texture: String, strength: Double }
+    private struct Equalizer {
+        var valid: Bool, rect: [Double], border: [Double]
+        var widthPerBar: Double, minHeightRatio: Double, maxHeight: Double, exponent: Double, barSpacing: Double
+        var texture: String
+    }
+    private enum VisualizerKind { case plasma(Plasma), equalizer(Equalizer), sprite(Sprite?, gradientRect: [Double]?, blend: PortraitRhythmMetalBlend, isSpeaker: Bool) }
+    private struct VisualizerNode {
+        var proto: Node
+        var scaler: (low: Double, high: Double)?
+        var rotator: (speed: Double, extra: Double)?
+        var excluded: Bool
+        var queue: Int
+        var kind: VisualizerKind
+    }
+    private struct ImpactCurve { var node: Int, property: String, attribute: String, x: BSCurve, y: BSCurve, z: BSCurve, w: BSCurve }
+    private struct ColorLink { var node: Int, source: Int?, targets: [Int?] }
+    private struct ImpactProgram {
+        var nodes: [Node], sprites: [Sprite?], curves: [ImpactCurve], duration: Double, parent: simd_double4x4, links: [ColorLink]
+    }
+
+    private let milestones: [Milestone]
+    private let visualIntensity: [Int]
+    private let transitionSeconds: Double
+    private let feedbackYFraction: Double
+    private let speakerHeight: Double, circleHeightFraction: Double, circleCenterFraction: Double
+    private let eq: EQResampler
+    private let visualizerNodes: [VisualizerNode]
+    private let plasmaFadeSeconds: Double
+    private let eqBarCount: Int, eqBarFadeStart: Double
+    private var impactPrograms: [String: ImpactProgram?] = [:]
+
     init(assetRoot: URL) throws {
         effects = try D.load(assetRoot, "assets/visuals/effects/scene.json")
         visualizer = try D.load(assetRoot, "assets/visuals/visualizer/scene.json")
@@ -41,6 +106,20 @@ final class PortraitRhythmMetalEffects {
         hud = try PortraitRhythmMetalHUD(assetRoot: assetRoot)
         particles = try PortraitRhythmMetalParticles(assetRoot: assetRoot)
         trackParticles = try PortraitRhythmMetalTrackParticles(assetRoot: assetRoot)
+
+        milestones = D.objects(D.object(rules["streakMilestones"])["5"]).map { Milestone(count: D.integer($0["count"]), color: D.string($0["color"]), showStreakText: D.flag($0["showStreakText"])) }
+        visualIntensity = D.objects(D.object(D.object(rules["background"])["streakVisuals"])["5"]).map { D.integer($0["intensity"]) }
+        transitionSeconds = D.number(D.object(rules["background"])["transitionSeconds"], 0.5)
+        feedbackYFraction = D.number(rules["accuracyFeedbackYFraction"], 0.7)
+        let speaker = D.array(effects["speakerSize"])
+        speakerHeight = speaker.count > 1 ? speaker[1] : 19.54
+        circleHeightFraction = D.number(rules["hudCircleHeightFraction"], 0.21)
+        circleCenterFraction = D.number(rules["hudCircleCenterYFraction"], 0.915)
+        eq = EQResampler(scene: visualizer)
+        plasmaFadeSeconds = D.number(visualizer["plasmaFadeSeconds"], 0.75)
+        eqBarCount = D.integer(visualizer["eqBarCount"], 32)
+        eqBarFadeStart = D.number(visualizer["eqBarFadeStart"], 0.3)
+        visualizerNodes = Self.compileVisualizer(visualizer)
     }
 
     func reset() {
@@ -50,7 +129,7 @@ final class PortraitRhythmMetalEffects {
     }
 
     private func stageBlend(_ time: Double) -> Double {
-        let duration = D.number(D.object(rules["background"])["transitionSeconds"], 0.5)
+        let duration = transitionSeconds
         return stageFrom + (stageTo-stageFrom) * pow(D.clamp((time-stageStart)/max(duration, 0.0001)), 2)
     }
 
@@ -59,10 +138,8 @@ final class PortraitRhythmMetalEffects {
             reset(); generation=configuration.generation
         }
         guard frame.generation == generation, viewport.width > 0, viewport.height > 0 else { return PortraitRhythmMetalEffectBatches() }
-        let milestones=D.objects(D.object(rules["streakMilestones"])["5"])
-        let visuals=D.objects(D.object(D.object(rules["background"])["streakVisuals"])["5"])
-        let time=frame.time, tier=milestones.lastIndex(where: { frame.combo >= D.integer($0["count"]) }) ?? -1
-        let intensity = tier>=0 && tier<visuals.count ? D.integer(visuals[tier]["intensity"]):0
+        let time=frame.time, tier=milestones.lastIndex(where: { frame.combo >= $0.count }) ?? -1
+        let intensity = tier>=0 && tier<visualIntensity.count ? visualIntensity[tier]:0
         if tier > previousTier { impacts.append((time, "4")) }
         if intensity != lastIntensity {
             let next = intensity >= 3 ? 1.0 : 0
@@ -70,8 +147,8 @@ final class PortraitRhythmMetalEffects {
             plasmaStart=time; lastIntensity=intensity
         }
         let fresh=frame.judgments.filter { seenJudgments.insert($0.id).inserted }
-        let streakColor=tier>=0 ? D.hex(D.string(milestones[tier]["color"])):SIMD4<Double>.one
-        hud.update(time: time, judgments: fresh, combo: frame.combo, priorTier: previousTier, tier: tier, showStreak: tier>=0 && D.flag(milestones[tier]["showStreakText"]), songColor: streakColor)
+        let streakColor=tier>=0 ? D.hex(milestones[tier].color):SIMD4<Double>.one
+        hud.update(time: time, judgments: fresh, combo: frame.combo, priorTier: previousTier, tier: tier, showStreak: tier>=0 && milestones[tier].showStreakText, songColor: streakColor)
         previousTier=tier; previousTime=time
         impacts.removeAll { time-$0.time > 10 }
         var background=visualizerDraws(time: time, color: D.hex(configuration.chart.color), eq: frame.eq, intensity: intensity, viewport: viewport)
@@ -80,151 +157,202 @@ final class PortraitRhythmMetalEffects {
         let trackFX=trackParticles.draws(configuration:configuration,frame:frame,projection:projection,intensity:intensity,tier:tier)
         let foreground = particles.draws(configuration: configuration, frame: frame, projection: projection, intensity: intensity)
             + trackFX.foreground
-            + hud.draws(viewport: viewport, yFraction: D.number(rules["accuracyFeedbackYFraction"], 0.7))
+            + hud.draws(viewport: viewport, yFraction: feedbackYFraction)
         return PortraitRhythmMetalEffectBatches(background: background.map(\.draw)+trackFX.background, foreground: foreground)
     }
 
     private func backgroundClip(_ world: SIMD3<Double>, _ viewport: CGSize) -> SIMD4<Float> {
-        let speaker=D.array(effects["speakerSize"]), height=Double(viewport.height), width=Double(viewport.width)
-        let scale=height*D.number(rules["hudCircleHeightFraction"],0.21)/(speaker.count>1 ? speaker[1] : 19.54)
+        let height=Double(viewport.height), width=Double(viewport.width)
+        let scale=height*circleHeightFraction/speakerHeight
         // Original injected orthographic camera. Metal depth converts [-1,1] to [0,1].
         let z=(world.z+10-0.1)/(2000-0.1)
-        return SIMD4(Float(world.x*2*scale/width), Float(world.y*2*scale/height + 2*D.number(rules["hudCircleCenterYFraction"],0.915)-1), Float(z), 1)
+        return SIMD4(Float(world.x*2*scale/width), Float(world.y*2*scale/height + 2*circleCenterFraction-1), Float(z), 1)
     }
-    private func spriteDraw(_ sprite: BSEffectJSON, node: Node, viewport: CGSize, blend: PortraitRhythmMetalBlend = .alpha, colors: [SIMD4<Double>]? = nil) -> PortraitRhythmMetalDraw? {
-        let size = D.integer(node.source["drawMode"]) == 1 ? D.array(node.source["spriteSize"]) : D.array(sprite["size"])
+    private static func sprite(_ sprite: BSEffectJSON, node: BSEffectJSON) -> Sprite? {
+        let size = D.integer(node["drawMode"]) == 1 ? D.array(node["spriteSize"]) : D.array(sprite["size"])
         let pivot=D.array(sprite["pivot"])
         guard size.count>=2, pivot.count>=2, !D.texture(sprite).isEmpty else { return nil }
-        let sx=D.flag(node.source["flipX"]) ? -1.0 : 1, sy=D.flag(node.source["flipY"]) ? -1.0 : 1
+        return Sprite(size: size, pivot: pivot, texture: D.texture(sprite), flipX: D.flag(node["flipX"]), flipY: D.flag(node["flipY"]))
+    }
+    private func spriteDraw(_ sprite: Sprite, node: Node, viewport: CGSize, blend: PortraitRhythmMetalBlend = .alpha, colors: [SIMD4<Double>]? = nil) -> PortraitRhythmMetalDraw {
+        let size=sprite.size, pivot=sprite.pivot
+        let sx=sprite.flipX ? -1.0 : 1, sy=sprite.flipY ? -1.0 : 1
         let uv: [SIMD2<Double>] = [SIMD2(0,0),SIMD2(1,0),SIMD2(0,1),SIMD2(1,1)]
         let vertices=[0,1,2,2,1,3].map { i -> PortraitRhythmMetalVertex in
             let local=SIMD3((uv[i].x-pivot[0])*size[0]*sx, (uv[i].y-pivot[1])*size[1]*sy, 0)
             return PortraitRhythmMetalVertex(position: backgroundClip(D.point(node.matrix,local),viewport), uv: SIMD2<Float>(uv[i]), color: SIMD4<Float>(colors?[i] ?? node.color))
         }
-        return PortraitRhythmMetalDraw(vertices: vertices, texture: D.texture(sprite), blend: blend, depthTest:true)
+        return PortraitRhythmMetalDraw(vertices: vertices, texture: sprite.texture, blend: blend, depthTest:true)
     }
-    private func impactDraws(id: String, age: Double, viewport: CGSize, offset: Int) -> [Ordered] {
+
+    // MARK: Impacts
+
+    private func impactProgram(_ id: String) -> ImpactProgram? {
+        if let cached = impactPrograms[id] { return cached }
+        let program = compileImpact(id)
+        impactPrograms[id] = program
+        return program
+    }
+    private func compileImpact(_ id: String) -> ImpactProgram? {
         let impact=D.object(D.object(effects["impacts"])[id]), clip=D.object(D.object(effects["clips"])[D.string(impact["clip"])])
-        guard age>=0, !impact.isEmpty else { return [] }
+        guard !impact.isEmpty else { return nil }
         var nodes:[Node]=[]
         func walk(_ node:BSEffectJSON,_ path:String,_ parent:Int) {
             let index=nodes.count; nodes.append(Node(node,path:path,parent:parent))
             for child in D.objects(node["children"]) { let name=D.string(child["name"]); walk(child,path.isEmpty ? name : path+"/"+name,index) }
         }
         walk(D.object(impact["root"]),"",-1)
-        var duration=0.0
+        var duration=0.0, curves:[ImpactCurve]=[]
         for (key,property) in [("m_PositionCurves","position"),("m_ScaleCurves","scale"),("m_RotationCurves","rotation"),("m_EulerCurves","euler"),("m_FloatCurves","float")] {
             for curve in D.objects(clip[key]) {
                 let keys=D.objects(D.object(curve["curve"])["m_Curve"])
                 duration=max(duration,D.number(keys.last?["time"]))
                 guard let index=nodes.firstIndex(where: {$0.path==D.string(curve["path"])}), !keys.isEmpty else {continue}
                 if property=="float" {
-                    let attribute=D.string(curve["attribute"]),value=D.curve(keys,age)
-                    if attribute.hasPrefix("m_Color."),let c="rgba".firstIndex(of:attribute.last ?? " ") { nodes[index].color["rgba".distance(from:"rgba".startIndex,to:c)]=value }
-                    else if attribute=="m_IsActive" {nodes[index].active=value>=0.5}
-                    else if attribute=="m_Enabled" {nodes[index].enabled=value>=0.5}
+                    curves.append(ImpactCurve(node:index,property:property,attribute:D.string(curve["attribute"]),x:BSCurve(keys),y:BSCurve([]),z:BSCurve([]),w:BSCurve([])))
                 } else {
-                    let v=SIMD3(D.curve(keys,age,component:"x"),D.curve(keys,age,component:"y"),D.curve(keys,age,component:"z"))
-                    switch property {
-                    case "position":nodes[index].position=v
-                    case "scale":nodes[index].scale=v
-                    case "rotation":nodes[index].rotation=SIMD4(v,D.curve(keys,age,component:"w"))
-                    default:nodes[index].rotation=D.euler(v * (.pi/180))
-                    }
+                    curves.append(ImpactCurve(node:index,property:property,attribute:"",x:BSCurve(keys,component:"x"),y:BSCurve(keys,component:"y"),z:BSCurve(keys,component:"z"),w:BSCurve(keys,component:"w")))
                 }
             }
         }
-        guard age<=duration else{return []}
         var parent=matrix_identity_double4x4
         for ancestor in D.objects(impact["ancestors"]).reversed() where !["Logo","PortraitRhythmVisualizer"].contains(D.string(ancestor["name"])) { parent=parent*D.compose(ancestor) }
-        for i in nodes.indices {
-            let n=nodes[i]
-            nodes[i].matrix=(n.parent<0 ? parent : nodes[n.parent].matrix)*D.compose(n.position,n.rotation,n.scale)
-            nodes[i].visible=n.active && (n.parent<0 || nodes[n.parent].visible)
-        }
         let rendererIndex=Dictionary(uniqueKeysWithValues:nodes.enumerated().compactMap { i,n -> (String,Int)? in let s=D.string(n.source["spriteRenderer"]); return s.isEmpty ? nil : (s,i) })
-        for n in nodes where n.visible {
+        var links:[ColorLink]=[]
+        for (index,n) in nodes.enumerated() {
             for component in D.objects(n.source["components"]) where D.string(component["class"])=="SpriteRendererColorLink" {
                 let data=D.object(component["data"]),source=D.string(component["key"]),file=source.split(separator:":").first.map(String.init) ?? ""
-                guard D.flag(data["m_Enabled"]),let i=rendererIndex[file+":"+String(D.integer(D.object(data["src"])["m_PathID"]))] else{continue}
-                let color=nodes[i].color
-                for target in D.objects(data["targets"]).reversed() {
-                    if let j=rendererIndex[file+":"+String(D.integer(target["m_PathID"]))] {nodes[j].enabled=color.w>0;if color.w>0{nodes[j].color=color}}
+                guard D.flag(data["m_Enabled"]) else{continue}
+                let src=rendererIndex[file+":"+String(D.integer(D.object(data["src"])["m_PathID"]))]
+                let targets=D.objects(data["targets"]).reversed().map{rendererIndex[file+":"+String(D.integer($0["m_PathID"]))]}
+                links.append(ColorLink(node:index,source:src,targets:targets))
+            }
+        }
+        let sprites=nodes.map{Self.sprite(D.object(D.object(effects["sprites"])[D.string($0.source["sprite"])]),node:$0.source)}
+        return ImpactProgram(nodes:nodes,sprites:sprites,curves:curves,duration:duration,parent:parent,links:links)
+    }
+    private func impactDraws(id: String, age: Double, viewport: CGSize, offset: Int) -> [Ordered] {
+        guard age>=0, let program=impactProgram(id) else { return [] }
+        var nodes=program.nodes
+        for curve in program.curves {
+            let index=curve.node
+            if curve.property=="float" {
+                let attribute=curve.attribute,value=curve.x.evaluate(age)
+                if attribute.hasPrefix("m_Color."),let c="rgba".firstIndex(of:attribute.last ?? " ") { nodes[index].color["rgba".distance(from:"rgba".startIndex,to:c)]=value }
+                else if attribute=="m_IsActive" {nodes[index].active=value>=0.5}
+                else if attribute=="m_Enabled" {nodes[index].enabled=value>=0.5}
+            } else {
+                let v=SIMD3(curve.x.evaluate(age),curve.y.evaluate(age),curve.z.evaluate(age))
+                switch curve.property {
+                case "position":nodes[index].position=v
+                case "scale":nodes[index].scale=v
+                case "rotation":nodes[index].rotation=SIMD4(v,curve.w.evaluate(age))
+                default:nodes[index].rotation=D.euler(v * (.pi/180))
                 }
+            }
+        }
+        guard age<=program.duration else{return []}
+        for i in nodes.indices {
+            let n=nodes[i]
+            nodes[i].matrix=(n.parent<0 ? program.parent : nodes[n.parent].matrix)*D.compose(n.position,n.rotation,n.scale)
+            nodes[i].visible=n.active && (n.parent<0 || nodes[n.parent].visible)
+        }
+        for link in program.links where nodes[link.node].visible {
+            guard let i=link.source else{continue}
+            let color=nodes[i].color
+            for target in link.targets {
+                if let j=target {nodes[j].enabled=color.w>0;if color.w>0{nodes[j].color=color}}
             }
         }
         return nodes.enumerated().compactMap { i,n in
-            guard n.visible,n.enabled,n.color.w>0,let draw=spriteDraw(D.object(D.object(effects["sprites"])[D.string(n.source["sprite"])]),node:n,viewport:viewport,blend:.additive) else{return nil}
-            return Ordered(draw:draw,queue:3000,depth:n.matrix.columns.3.z,index:offset+i)
+            guard n.visible,n.enabled,n.color.w>0,let sprite=program.sprites[i] else{return nil}
+            return Ordered(draw:spriteDraw(sprite,node:n,viewport:viewport,blend:.additive),queue:3000,depth:n.matrix.columns.3.z,index:offset+i)
         }
     }
 
+    // MARK: Visualizer
+
     static func resampleEQ(_ meters: [Double], scene: BSEffectJSON, count: Int) -> [Double] {
-        let entries=BSEffectData.objects(scene["eqEntries"])
-        let sorted=entries.enumerated().sorted{BSEffectData.integer($0.element["order"])<BSEffectData.integer($1.element["order"])}
-        let total=sorted.reduce(0.0){$0+BSEffectData.number($1.element["amountOfEQ"])}
-        guard !meters.isEmpty,total>0,count>0 else{return Array(repeating:0,count:max(0,count))}
-        var position=0.0,centers:[(Double,Double)]=[]
-        for entry in sorted {let start=position;position+=BSEffectData.number(entry.element["amountOfEQ"])/total;centers.append(((start+position)/2,entry.offset<meters.count ? meters[entry.offset]:0))}
-        centers.insert((0,centers[0].1),at:0);centers.append((1,centers.last!.1))
-        let keys=BSEffectData.objects(BSEffectData.object(scene["gainToEQMap"])["keys"])
-        return (0..<count).map { i in
-            let x=(Double(i)+0.5)/Double(count),j=centers.firstIndex(where:{$0.0>=x}) ?? centers.count-1,a=centers[max(0,j-1)],b=centers[j]
-            let value=a.1+(b.1-a.1)*(a.0==b.0 ? 0:(x-a.0)/(b.0-a.0))
-            return keys.isEmpty ? value:BSEffectData.curve(keys,value)
+        EQResampler(scene: scene).resample(meters, count: count)
+    }
+    private static func compileVisualizer(_ visualizer: BSEffectJSON) -> [VisualizerNode] {
+        D.objects(visualizer["nodes"]).map { source in
+            let proto=Node(source,path:D.string(source["path"]),parent:D.integer(source["parent"],-1))
+            let scaler=D.component(source,"VisualizerFrequencyScaler"),rotator=D.component(source,"VisualizerFrequencyRotator")
+            let materialKey=(source["materials"] as? [String])?.first ?? "",material=D.object(D.object(visualizer["materials"])[materialKey]),shader=D.string(material["shader"])
+            let queue=max(3000,D.integer(material["renderQueue"],3000))
+            let kind:VisualizerKind
+            if !D.component(source,"PlasmaVortexVfx").isEmpty {
+                let mesh=D.object(D.object(visualizer["meshes"])[D.string(source["mesh"])]),positions=mesh["vertices"] as? [[Double]] ?? [],uv=mesh["uv"] as? [[Double]] ?? [],indices=mesh["indices"] as? [Int] ?? []
+                let texBinding=D.object(D.object(material["textures"])["_NoiseTex"]),texture=D.object(D.object(visualizer["textures"])[D.string(texBinding["texture"])])
+                var locals:[SIMD3<Double>]=[],uvs:[SIMD2<Float>]=[]
+                for index in indices where index<positions.count && index<uv.count {locals.append(D.vector(positions[index]));uvs.append(SIMD2(Float(uv[index][0]),Float(uv[index][1])))}
+                kind = .plasma(Plasma(locals:locals,uvs:uvs,texture:D.texture(texture),strength:D.number(D.object(material["floats"])["_Strength"],2.41)))
+            } else if !D.component(source,"StraightEqualizer").isEmpty {
+                let settings=D.component(source,"StraightEqualizer")
+                let sprite=D.object(D.object(visualizer["sprites"])[D.string(source["equalizerSprite"])])
+                let rect=D.array(sprite["rect"]),border=D.array(sprite["border"])
+                let binding=D.object(D.object(material["textures"])["_MainTex"]),texture=D.object(D.object(visualizer["textures"])[D.string(binding["texture"])])
+                kind = .equalizer(Equalizer(valid:rect.count>=2 && border.count>=4 && rect[0]>0 && rect[1]>0,rect:rect,border:border,
+                    widthPerBar:D.number(settings["widthPerBar"],0.3),minHeightRatio:D.number(settings["minHeightRatio"],1),maxHeight:D.number(settings["maxHeight"],6),
+                    exponent:max(0,D.number(settings["test"]))+1,barSpacing:D.number(settings["barSpacing"],0.15),texture:D.texture(texture)))
+            } else {
+                let sprite=D.object(D.object(visualizer["sprites"])[D.string(source["sprite"])])
+                let gradientRect:[Double]?=shader=="Flamingo/GradientUnlit" ? D.array(sprite["sourceUVRect"]):nil
+                let mode:PortraitRhythmMetalBlend=shader.contains("Additive") ? .additive : (shader=="Flamingo/GradientUnlit" || shader=="Sprites/Default" ? .premultiplied:.alpha)
+                kind = .sprite(Self.sprite(sprite,node:source),gradientRect:gradientRect,blend:mode,isSpeaker:D.integer(source["id"])==D.integer(visualizer["speakerNode"]))
+            }
+            return VisualizerNode(proto:proto,
+                scaler:scaler.isEmpty ? nil:(D.number(scaler["minScale"],0.9),D.number(scaler["maxScale"],1.2)),
+                rotator:rotator.isEmpty ? nil:(D.number(rotator["baseRotationSpeed"],15),D.number(rotator["visualiserExtraAngle"],30)),
+                excluded:D.integer(source["id"])==534,queue:queue,kind:kind)
         }
     }
     private func visualizerDraws(time:Double,color:SIMD4<Double>,eq:[Double],intensity:Int,viewport:CGSize)->[Ordered] {
         let animationTime=max(0,time)
-        let samples=Self.resampleEQ(eq,scene:visualizer,count:32),value=Self.resampleEQ(eq,scene:visualizer,count:8).first ?? 0
+        let samples=self.eq.resample(eq,count:32),value=self.eq.resample(eq,count:8).first ?? 0
         let speaker=SIMD4((color.x*255*0.12).rounded()/255,(color.y*255*0.12).rounded()/255,(color.z*255*0.12).rounded()/255,1),blend=stageBlend(time)
         // TuneTown has no authored SongDarkColor. OriginalVisualizer's native
         // adapter fallback is black; the speaker has its separate album palette.
         let colorA=D.mix(color,.one,blend),colorB=D.mix(SIMD4(0,0,0,1),.one,blend)
-        var nodes=D.objects(visualizer["nodes"]).map{Node($0,path:D.string($0["path"]),parent:D.integer($0["parent"],-1))},result:[Ordered]=[]
+        var nodes=visualizerNodes.map(\.proto),result:[Ordered]=[]
         for i in nodes.indices {
             if nodes[i].parent<0 {nodes[i].matrix=matrix_identity_double4x4;continue}
+            let compiled=visualizerNodes[i]
             var n=nodes[i]
-            let scaler=D.component(n.source,"VisualizerFrequencyScaler"),rotator=D.component(n.source,"VisualizerFrequencyRotator")
-            if !scaler.isEmpty {let low=D.number(scaler["minScale"],0.9),high=D.number(scaler["maxScale"],1.2),s=D.clamp(low+(high-low)*value,low,high);n.scale.x*=s;n.scale.y*=s}
-            if !rotator.isEmpty {let angle=(animationTime*D.number(rotator["baseRotationSpeed"],15)).truncatingRemainder(dividingBy:360)+D.number(rotator["visualiserExtraAngle"],30)*value;n.rotation=SIMD4(0,0,sin(angle * .pi/360),cos(angle * .pi/360))}
+            if let scaler=compiled.scaler {let low=scaler.low,high=scaler.high,s=D.clamp(low+(high-low)*value,low,high);n.scale.x*=s;n.scale.y*=s}
+            if let rotator=compiled.rotator {let angle=(animationTime*rotator.speed).truncatingRemainder(dividingBy:360)+rotator.extra*value;n.rotation=SIMD4(0,0,sin(angle * .pi/360),cos(angle * .pi/360))}
             n.matrix=nodes[n.parent].matrix*D.compose(n.position,n.rotation,n.scale);n.visible=nodes[n.parent].visible&&n.active;nodes[i]=n
-            guard n.visible,n.enabled,D.integer(n.source["id"]) != 534 else{continue} // TuneTown charts are not Deluxe charts.
-            let materialKey=(n.source["materials"] as? [String])?.first ?? "",material=D.object(D.object(visualizer["materials"])[materialKey]),shader=D.string(material["shader"])
-            let queue=max(3000,D.integer(material["renderQueue"],3000)),depth=n.matrix.columns.3.z
-            if !D.component(n.source,"PlasmaVortexVfx").isEmpty {
+            guard n.visible,n.enabled,!compiled.excluded else{continue} // TuneTown charts are not Deluxe charts.
+            let queue=compiled.queue,depth=n.matrix.columns.3.z
+            switch compiled.kind {
+            case .plasma(let plasma):
                 guard intensity>=3 else{continue}
-                let mesh=D.object(D.object(visualizer["meshes"])[D.string(n.source["mesh"])]),positions=mesh["vertices"] as? [[Double]] ?? [],uv=mesh["uv"] as? [[Double]] ?? [],indices=mesh["indices"] as? [Int] ?? []
-                let texBinding=D.object(D.object(material["textures"])["_NoiseTex"]),texture=D.object(D.object(visualizer["textures"])[D.string(texBinding["texture"])])
-                let alpha=1-D.clamp((time-plasmaStart)/D.number(visualizer["plasmaFadeSeconds"],0.75))
-                let vertices=indices.compactMap{index -> PortraitRhythmMetalVertex? in guard index<positions.count,index<uv.count else{return nil};return PortraitRhythmMetalVertex(position:backgroundClip(D.point(n.matrix,D.vector(positions[index])),viewport),uv:SIMD2(Float(uv[index][0]),Float(uv[index][1])),color:SIMD4(Float(color.x),Float(color.y),Float(color.z),Float(alpha)))}
-                let draw=PortraitRhythmMetalDraw(vertices:vertices,texture:D.texture(texture),shader:.plasma,blend:.addOne,depthTest:true,material:SIMD4(Float(animationTime),Float(D.number(D.object(material["floats"])["_Strength"],2.41)),Float(alpha),0),cullBack:true,frontFace:.counterClockwise)
-                result.append(Ordered(draw:draw,queue:queue,depth:depth,index:i));continue
+                let alpha=1-D.clamp((time-plasmaStart)/plasmaFadeSeconds)
+                var vertices:[PortraitRhythmMetalVertex]=[];vertices.reserveCapacity(plasma.locals.count)
+                for (local,uv) in zip(plasma.locals,plasma.uvs) {vertices.append(PortraitRhythmMetalVertex(position:backgroundClip(D.point(n.matrix,local),viewport),uv:uv,color:SIMD4(Float(color.x),Float(color.y),Float(color.z),Float(alpha))))}
+                let draw=PortraitRhythmMetalDraw(vertices:vertices,texture:plasma.texture,shader:.plasma,blend:.addOne,depthTest:true,material:SIMD4(Float(animationTime),Float(plasma.strength),Float(alpha),0),cullBack:true,frontFace:.counterClockwise)
+                result.append(Ordered(draw:draw,queue:queue,depth:depth,index:i))
+            case .equalizer(let settings):
+                let vertices=equalizerVertices(settings,samples:samples,colorA:colorA,colorB:colorB,matrix:n.matrix,viewport:viewport)
+                result.append(Ordered(draw:PortraitRhythmMetalDraw(vertices:vertices,texture:settings.texture,depthTest:true,cullBack:true,frontFace:.counterClockwise),queue:queue,depth:depth,index:i))
+            case .sprite(let sprite, let gradientRect, let mode, let isSpeaker):
+                if isSpeaker {n.color=speaker}
+                var colors:[SIMD4<Double>]?=nil
+                if let rect=gradientRect {let v0=rect.count>3 ? rect[1]:0,v1=v0+(rect.count>3 ? rect[3]:1);colors=[v0,v0,v1,v1].map{D.mix(colorA,colorB,$0)*n.color}}
+                if let sprite {result.append(Ordered(draw:spriteDraw(sprite,node:n,viewport:viewport,blend:mode,colors:colors),queue:queue,depth:depth,index:i))}
             }
-            let equalizer=D.component(n.source,"StraightEqualizer")
-            if !equalizer.isEmpty {
-                let sprite=D.object(D.object(visualizer["sprites"])[D.string(n.source["equalizerSprite"])])
-                let vertices=equalizerVertices(settings:equalizer,sprite:sprite,samples:samples,colorA:colorA,colorB:colorB,matrix:n.matrix,viewport:viewport)
-                let binding=D.object(D.object(material["textures"])["_MainTex"]),texture=D.object(D.object(visualizer["textures"])[D.string(binding["texture"])])
-                result.append(Ordered(draw:PortraitRhythmMetalDraw(vertices:vertices,texture:D.texture(texture),depthTest:true,cullBack:true,frontFace:.counterClockwise),queue:queue,depth:depth,index:i));continue
-            }
-            let sprite=D.object(D.object(visualizer["sprites"])[D.string(n.source["sprite"])])
-            if D.integer(n.source["id"])==D.integer(visualizer["speakerNode"]) {n.color=speaker}
-            var colors:[SIMD4<Double>]?=nil
-            if shader=="Flamingo/GradientUnlit" {let rect=D.array(sprite["sourceUVRect"]),v0=rect.count>3 ? rect[1]:0,v1=v0+(rect.count>3 ? rect[3]:1);colors=[v0,v0,v1,v1].map{D.mix(colorA,colorB,$0)*n.color}}
-            let mode:PortraitRhythmMetalBlend=shader.contains("Additive") ? .additive : (shader=="Flamingo/GradientUnlit" || shader=="Sprites/Default" ? .premultiplied:.alpha)
-            if let draw=spriteDraw(sprite,node:n,viewport:viewport,blend:mode,colors:colors) {result.append(Ordered(draw:draw,queue:queue,depth:depth,index:i))}
         }
         return result
     }
-    private func equalizerVertices(settings:BSEffectJSON,sprite:BSEffectJSON,samples:[Double],colorA:SIMD4<Double>,colorB:SIMD4<Double>,matrix:simd_double4x4,viewport:CGSize)->[PortraitRhythmMetalVertex] {
-        let rect=D.array(sprite["rect"]),border=D.array(sprite["border"])
-        guard rect.count>=2,border.count>=4,rect[0]>0,rect[1]>0 else{return []}
-        let width=D.number(settings["widthPerBar"],0.3),base=width*D.number(settings["minHeightRatio"],1),naturalHeight=width*rect[1]/rect[0],bottom=border[1]/rect[1]*naturalHeight,top=border[3]/rect[1]*naturalHeight
-        let count=D.integer(visualizer["eqBarCount"],32),fadeStart=D.number(visualizer["eqBarFadeStart"],0.3)
-        var vertices:[PortraitRhythmMetalVertex]=[]
+    private func equalizerVertices(_ settings:Equalizer,samples:[Double],colorA:SIMD4<Double>,colorB:SIMD4<Double>,matrix:simd_double4x4,viewport:CGSize)->[PortraitRhythmMetalVertex] {
+        guard settings.valid else{return []}
+        let rect=settings.rect,border=settings.border
+        let width=settings.widthPerBar,base=width*settings.minHeightRatio,naturalHeight=width*rect[1]/rect[0],bottom=border[1]/rect[1]*naturalHeight,top=border[3]/rect[1]*naturalHeight
+        let count=eqBarCount,fadeStart=eqBarFadeStart
+        var vertices:[PortraitRhythmMetalVertex]=[];vertices.reserveCapacity(max(0,count)*18)
         for i in 0..<count {
-            let sample=samples.isEmpty ? 0:samples[i%samples.count],height=base+(D.number(settings["maxHeight"],6)-base)*pow(sample,max(0,D.number(settings["test"]))+1),x=Double(i)*(width+D.number(settings["barSpacing"],0.15))
+            let sample=samples.isEmpty ? 0:samples[i%samples.count],height=base+(settings.maxHeight-base)*pow(sample,settings.exponent),x=Double(i)*(width+settings.barSpacing)
             var bh=bottom,th=top
             if height<bottom+top,border[1]>0,border[3]>0 {bh=height*border[1]/border[3];th=height*border[3]/border[1]}
             let ys=[-height/2,-height/2+bh,height/2-th,height/2],vs=[0,border[1]/rect[1],1-border[3]/rect[1],1]
