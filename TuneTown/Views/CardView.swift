@@ -284,6 +284,9 @@ struct CardView: View {
                 .drawingGroup()
                 .padding(-16)
         }
+        .overlayPreferenceValue(SlidingTitleBoundsKey.self) { bounds in
+            slidingTitleOverlay(bounds)
+        }
         .task(id: "\(card.spotifyTrackId ?? "")-\(card.trackName)-\(card.artistName)") {
             guard shouldOverlayFlavorText else {
                 flavorText = nil
@@ -665,23 +668,17 @@ struct CardView: View {
     /// An endless marquee on every grid card, where almost every title overflows, kept the main
     /// thread busy re-rendering titles and their glow every frame.
     private var idleSlideTitle: some View {
-        Group {
-            if idleTitleSliding {
-                titleTextContent
-                    .fixedSize(horizontal: true, vertical: false)
-                    .offset(x: titleScrollOffset)
-                    .frame(width: gridTitleWidth, alignment: .leading)
-            } else {
-                titleTextContent
-                    .frame(width: gridTitleWidth)
+        titleTextContent
+            .frame(width: gridTitleWidth)
+            // While sliding, this copy (inside the flattened card) is hidden and the moving title
+            // is drawn on top of the card by slidingTitleOverlay, so the card's image isn't
+            // redrawn every frame of the slide.
+            .opacity(idleTitleSliding ? 0 : 1)
+            .frame(height: titleCalculatedFontSize * 1.4)
+            .anchorPreference(key: SlidingTitleBoundsKey.self, value: .bounds) { bounds in
+                idleTitleSliding ? bounds : nil
             }
-        }
-        // Room above and below for the glow, then clip, then restore the layout height.
-        .padding(.vertical, 5)
-        .frame(height: titleCalculatedFontSize * 1.4 + 10)
-        .clipped()
-        .padding(.vertical, -5)
-        .background(
+            .background(
             // Measures the full title once (hidden, plain text in the same font).
             Text(card.trackName)
                 .font(.monumentExtended(size: titleCalculatedFontSize))
@@ -702,6 +699,27 @@ struct CardView: View {
         .task(id: needsScrolling && !animationsPaused) {
             guard needsScrolling && !animationsPaused else { return }
             await runIdleTitleSlide(totalWidth: titleTextWidth)
+        }
+    }
+
+    /// The sliding title, drawn over the card at the hidden title's position.
+    @ViewBuilder
+    private func slidingTitleOverlay(_ bounds: Anchor<CGRect>?) -> some View {
+        if let bounds {
+            GeometryReader { proxy in
+                let rect = proxy[bounds]
+                titleTextContent
+                    .fixedSize(horizontal: true, vertical: false)
+                    .offset(x: titleScrollOffset)
+                    .frame(width: rect.width, alignment: .leading)
+                    // Room above and below for the glow, then clip, then restore the height.
+                    .padding(.vertical, 5)
+                    .frame(height: rect.height + 10)
+                    .clipped()
+                    .padding(.vertical, -5)
+                    .position(x: rect.midX, y: rect.midY)
+            }
+            .allowsHitTesting(false)
         }
     }
 
@@ -1002,6 +1020,14 @@ struct TextWidthPreferenceKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+/// Where a grid card's title is while it slides (nil otherwise).
+struct SlidingTitleBoundsKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
     }
 }
 
