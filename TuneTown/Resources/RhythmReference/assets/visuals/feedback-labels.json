@@ -1,0 +1,105 @@
+{
+  "normal": {
+    "6": {
+      "scoreType": 6,
+      "characterSpacing": -2.0,
+      "earlyTranslation": "scoreTypeNames-APLUS-EarlyName",
+      "lateTranslation": "scoreTypeNames-APLUS-LateName"
+    },
+    "2": {
+      "scoreType": 2,
+      "characterSpacing": -2.0,
+      "earlyTranslation": "scoreTypeNames-A-EarlyName",
+      "lateTranslation": "scoreTypeNames-A-LateName"
+    },
+    "3": {
+      "scoreType": 3,
+      "characterSpacing": 3.0,
+      "earlyTranslation": "scoreTypeNames-B-EarlyName",
+      "lateTranslation": "scoreTypeNames-B-LateName"
+    },
+    "4": {
+      "scoreType": 4,
+      "characterSpacing": -2.0,
+      "earlyTranslation": "scoreTypeNames-C-EarlyName",
+      "lateTranslation": "scoreTypeNames-C-LateName"
+    }
+  },
+  "accuracy": {
+    "6": {
+      "scoreType": 6,
+      "characterSpacing": -2.0,
+      "earlyTranslation": "scoreTypeNames-APLUS-EarlyName",
+      "lateTranslation": "scoreTypeNames-APLUS-LateName"
+    },
+    "2": {
+      "scoreType": 2,
+      "characterSpacing": -2.0,
+      "earlyTranslation": "scoreTypeNames-A-Early-Accurate",
+      "lateTranslation": "scoreTypeNames-A-Late-Accurate"
+    },
+    "3": {
+      "scoreType": 3,
+      "characterSpacing": 3.0,
+      "earlyTranslation": "scoreTypeNames-B-EarlyName",
+      "lateTranslation": "scoreTypeNames-B-LateName"
+    },
+    "4": {
+      "scoreType": 4,
+      "characterSpacing": -2.0,
+      "earlyTranslation": "scoreTypeNames-C-EarlyName",
+      "lateTranslation": "scoreTypeNames-C-LateName"
+    }
+  },
+  "translations": {
+    "accuracy-feedback-streak-lost": {
+      "en": "STREAK LOST"
+    },
+    "accuracy-feedback-streak-multiplier": {
+      "en": "<size=16>x</size>[multiplier]"
+    },
+    "accuracy-feedback-streak": {
+      "en": "[streak] STREAK"
+    },
+    "rhythm_game_perfect_plus_feedback": {
+      "en": "<sup><size=140>+</size></sup>"
+    },
+    "rhythm_game_perfect_plus_feedback_normal": {
+      "en": "+"
+    },
+    "scoreTypeNames-A-Early-Accurate": {
+      "en": "EARLY"
+    },
+    "scoreTypeNames-A-EarlyName": {
+      "en": "PERFECT"
+    },
+    "scoreTypeNames-A-Late-Accurate": {
+      "en": "LATE"
+    },
+    "scoreTypeNames-A-LateName": {
+      "en": "PERFECT"
+    },
+    "scoreTypeNames-APLUS-EarlyName": {
+      "en": "PERFECT"
+    },
+    "scoreTypeNames-APLUS-LateName": {
+      "en": "PERFECT"
+    },
+    "scoreTypeNames-B-EarlyName": {
+      "en": "GREAT"
+    },
+    "scoreTypeNames-B-LateName": {
+      "en": "GREAT"
+    },
+    "scoreTypeNames-C-EarlyName": {
+      "en": "TOO EARLY"
+    },
+    "scoreTypeNames-C-LateName": {
+      "en": "LATE"
+    }
+  },
+  "timing": {
+    "Early": 0,
+    "Late": 1
+  }
+}

@@ -118,7 +118,7 @@ private enum RhythmRules {
     static let goodWindow = 0.150
     static let missWindow = 0.200
     static let travelTime = 2.2
-    static let countdownPreviewSeconds = 3.5
+    static let countdownPreviewSeconds = 3.0
     static let comboBonusDivisor = 25.0
     static let hudPublishInterval = 0.10
 
@@ -432,6 +432,9 @@ private struct RhythmNoteState {
     var holdingPointerId: Int?
     var holdStarted = false
     var holdStartAccuracy: Float = 0
+    var visualHitTime: Double?
+    var visualCompletionTime: Double?
+    var visualResult: String?
 }
 
 enum RhythmInputPhase {
@@ -531,6 +534,10 @@ private struct RhythmSessionPerfStats {
 #endif
 
 final class MetalRhythmSession: ObservableObject {
+    /// A replay invalidates every frame from the preceding presentation.
+    private(set) var portraitRhythmGeneration = 0
+    private var portraitRhythmJudgments: [PortraitRhythmVisualJudgment] = []
+    private let portraitRhythmRenderModel = RhythmRenderModel()
     @Published private(set) var hudSnapshot = RhythmSessionSnapshot(
         score: 0,
         combo: 0,
@@ -580,6 +587,8 @@ final class MetalRhythmSession: ObservableObject {
     private var lastHUDSnapshotPublishHostTime: UInt64 = 0
 
     private let audioEngine = AVAudioEngine()
+    private let portraitRhythmAudioMeter = PortraitRhythmAudioMeter()
+    private let portraitRhythmSoundEffects = PortraitRhythmSoundEffects()
     private let playerNode = AVAudioPlayerNode()
     private var audioFile: AVAudioFile?
     private var preparedAudioURL: URL?
@@ -597,6 +606,9 @@ final class MetalRhythmSession: ObservableObject {
     init() {
         audioEngine.attach(playerNode)
         audioEngine.connect(playerNode, to: audioEngine.mainMixerNode, format: nil)
+        audioEngine.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak meter = portraitRhythmAudioMeter] buffer, _ in
+            meter?.consume(buffer)
+        }
         audioRouteChangeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification,
             object: nil,
@@ -607,6 +619,7 @@ final class MetalRhythmSession: ObservableObject {
     }
 
     deinit {
+        audioEngine.mainMixerNode.removeTap(onBus: 0)
         if let audioRouteChangeObserver {
             NotificationCenter.default.removeObserver(audioRouteChangeObserver)
         }
@@ -625,6 +638,9 @@ final class MetalRhythmSession: ObservableObject {
     }
 
     private func apply(chart: RhythmChart) {
+        portraitRhythmAudioMeter.reset()
+        portraitRhythmGeneration += 1
+        portraitRhythmJudgments.removeAll(keepingCapacity: true)
         self.chart = chart
         noteStates = Array(repeating: RhythmNoteState(), count: chart.notes.count)
         laneCursors = Array(repeating: 0, count: 4)
@@ -726,8 +742,17 @@ final class MetalRhythmSession: ObservableObject {
 
     func pause() {
         guard case .running = state else { return }
+        drainInputEvents(audioTime: currentSongTime())
+        // UIKit may cancel the touches when the app deactivates. A stale
+        // pointer must never keep earning hold credit after a pause.
+        activeTouches.removeAll(keepingCapacity: true)
+        inputEvents.removeAll()
+        for index in noteStates.indices where noteStates[index].holdStarted {
+            noteStates[index].holdingPointerId = nil
+        }
         audioClock.pause(at: RhythmHostClock.now())
         playerNode.pause()
+        portraitRhythmSoundEffects.play("pause")
         state = .paused
         updateHUDSnapshot()
     }
@@ -736,12 +761,15 @@ final class MetalRhythmSession: ObservableObject {
         guard case .paused = state else { return }
         audioClock.resume(at: RhythmHostClock.now())
         playerNode.play()
+        portraitRhythmSoundEffects.play("resume")
         state = .running
         updateHUDSnapshot()
     }
 
     func stop() {
         playerNode.stop()
+        portraitRhythmAudioMeter.reset()
+        portraitRhythmSoundEffects.stop()
         countdownText = nil
         inputEvents.removeAll()
         state = .idle
@@ -754,11 +782,19 @@ final class MetalRhythmSession: ObservableObject {
     }
 
     func restart() {
+        portraitRhythmGeneration += 1
+        portraitRhythmAudioMeter.reset()
+        portraitRhythmSoundEffects.stop()
         playerNode.stop()
         audioClock.resetForReplay()
         resetForRun()
         state = audioPrepared ? .prepared : .idle
         updateHUDSnapshot()
+    }
+
+    func rendererFailed() {
+        stop()
+        portraitRhythmSoundEffects.play("fail")
     }
 
     func setCountdownText(_ text: String?) {
@@ -797,7 +833,7 @@ final class MetalRhythmSession: ObservableObject {
         audioClock.refreshCalibration()
     }
 
-    fileprivate func queueInput(_ event: RhythmInputEvent) {
+    func queueInput(_ event: RhythmInputEvent) {
         guard case .running = state else { return }
         if inputEvents.push(event) { return }
 
@@ -824,6 +860,14 @@ final class MetalRhythmSession: ObservableObject {
         guard case .running = state, let chart else { return }
         let lane = lane(for: x)
         lanePresses[lane] = 1
+        if let suspended = chart.lanes[lane].first(where: {
+            noteStates[$0].holdStarted && noteStates[$0].holdingPointerId == nil &&
+            !noteStates[$0].hit && !noteStates[$0].missed && audioTime <= chart.endTimes[$0]
+        }) {
+            noteStates[suspended].holdingPointerId = pointerId
+            activeTouches[pointerId] = (lane, suspended)
+            return
+        }
         let noteIndex = candidateNote(in: lane, at: audioTime)
         activeTouches[pointerId] = (lane, noteIndex)
 
@@ -834,7 +878,9 @@ final class MetalRhythmSession: ObservableObject {
         if judgement == .miss {
             noteStates[noteIndex].missed = true
             let judgementTime = note.type == .hold ? chart.endTimes[noteIndex] : note.timeSeconds
-            enqueue(.miss, lane: lane, noteTime: judgementTime, inputTime: audioTime, delta: audioTime - judgementTime, coverage: 0, isHoldNote: note.type == .hold)
+            // Rejected hold heads have no release input; exporting the tail
+            // time here can turn a late head into a valid short-hold release.
+            enqueue(.miss, lane: lane, noteTime: judgementTime, inputTime: audioTime, delta: audioTime - judgementTime, coverage: 0, isHoldNote: note.type == .hold, noteIndex: noteIndex, replayable: note.type != .hold)
             advanceLaneCursor(lane)
             return
         }
@@ -843,11 +889,15 @@ final class MetalRhythmSession: ObservableObject {
             noteStates[noteIndex].holdStarted = true
             noteStates[noteIndex].holdingPointerId = pointerId
             noteStates[noteIndex].holdStartAccuracy = RhythmRules.accuracy(judgement)
+            noteStates[noteIndex].visualHitTime = audioTime
+            noteStates[noteIndex].visualResult = PortraitRhythmVisualJudgment.result(judgement)
+            recordPortraitRhythmJudgment(noteIndex: noteIndex, judgement: judgement, time: audioTime, delta: delta)
             return
         }
 
         noteStates[noteIndex].hit = true
-        enqueue(judgement, lane: lane, noteTime: note.timeSeconds, inputTime: audioTime, delta: delta, coverage: 1)
+        noteStates[noteIndex].visualHitTime = audioTime
+        enqueue(judgement, lane: lane, noteTime: note.timeSeconds, inputTime: audioTime, delta: delta, coverage: 1, noteIndex: noteIndex)
         advanceLaneCursor(lane)
     }
 
@@ -887,6 +937,40 @@ final class MetalRhythmSession: ObservableObject {
             latestDeltaSeconds: latestDeltaSeconds,
             judgementID: judgementID
         )
+    }
+
+    func portraitRhythmConfiguration(title: String, artist: String, bpm: Double?, color: String?) -> PortraitRhythmConfiguration {
+        let notes = chart?.notes.enumerated().map { index, note in
+            PortraitRhythmChartNote(id: index, lane: note.lane, time: note.timeSeconds,
+                             end: note.timeSeconds + max(0, note.durationSeconds),
+                             kind: note.type == .hold ? "hold" : "tap")
+        } ?? []
+        return PortraitRhythmConfiguration(generation: portraitRhythmGeneration, chart: PortraitRhythmChart(
+            notes: notes, bpm: bpm.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 120,
+            color: color ?? "#7390FF", title: title, artist: artist,
+            duration: max(chart?.durationSeconds ?? 0, audioDurationSeconds ?? 0)))
+    }
+
+    /// The portrait Metal renderer receives typed presentation state from
+    /// the same native audio clock, touch queue and scoring code.
+    func advancePortraitRhythmFrame(sequence: Int, afterJudgmentID: Int) -> PortraitRhythmFrame {
+        advanceFrame(into: portraitRhythmRenderModel)
+        let states = noteStates.enumerated().map { index, note in
+            PortraitRhythmNoteState(id: index, state: note.missed ? "missed" : note.hit ? "hit" : note.holdStarted ? "holding" : "pending",
+                              hitTime: note.visualHitTime, completedAt: note.visualCompletionTime, result: note.visualResult)
+        }
+        return PortraitRhythmFrame(generation: portraitRhythmGeneration, sequence: sequence,
+            time: portraitRhythmRenderModel.audioTime, state: countdownText == nil ? PortraitRhythmFrame.state(state) : "countdown", countdownText: countdownText,
+            score: score, combo: combo, maxCombo: maxCombo, accuracy: currentAccuracy,
+            notes: states, judgments: portraitRhythmJudgments.filter { $0.id > afterJudgmentID },
+            held: Array(Set(activeTouches.values.map { $0.lane })).sorted(), eq: portraitRhythmAudioMeter.levels())
+    }
+
+    private func recordPortraitRhythmJudgment(noteIndex: Int, judgement: JudgementType, time: Double, delta: Double) {
+        guard let chart, chart.notes.indices.contains(noteIndex) else { return }
+        portraitRhythmJudgments.append(PortraitRhythmVisualJudgment(id: portraitRhythmJudgments.count + 1,
+            noteId: noteIndex, lane: chart.notes[noteIndex].lane, time: time,
+            result: PortraitRhythmVisualJudgment.result(judgement), delta: delta))
     }
 
     fileprivate func advanceFrame(into model: RhythmRenderModel) {
@@ -1032,14 +1116,14 @@ final class MetalRhythmSession: ObservableObject {
                             noteStates[noteIndex].holdStarted = false
                             noteStates[noteIndex].holdingPointerId = nil
                             noteStates[noteIndex].missed = true
-                            enqueue(.miss, lane: lane, noteTime: releaseTarget, inputTime: audioTime, delta: audioTime - releaseTarget, coverage: 0, isHoldNote: true)
+                            enqueue(.miss, lane: lane, noteTime: releaseTarget, inputTime: audioTime, delta: audioTime - releaseTarget, coverage: 0, isHoldNote: true, noteIndex: noteIndex, replayable: false)
                             laneCursors[lane] += 1
                             continue
                         }
                     } else if audioTime > note.timeSeconds + RhythmRules.missWindow {
                         noteStates[noteIndex].missed = true
                         let noteTime = chart.endTimes[noteIndex]
-                        enqueue(.miss, lane: lane, noteTime: noteTime, inputTime: audioTime, delta: audioTime - noteTime, coverage: 0, isHoldNote: true)
+                        enqueue(.miss, lane: lane, noteTime: noteTime, inputTime: audioTime, delta: audioTime - noteTime, coverage: 0, isHoldNote: true, noteIndex: noteIndex, replayable: false)
                         laneCursors[lane] += 1
                         continue
                     }
@@ -1048,7 +1132,7 @@ final class MetalRhythmSession: ObservableObject {
 
                 if audioTime > note.timeSeconds + RhythmRules.missWindow {
                     noteStates[noteIndex].missed = true
-                    enqueue(.miss, lane: lane, noteTime: note.timeSeconds, inputTime: audioTime, delta: audioTime - note.timeSeconds, coverage: 0)
+                    enqueue(.miss, lane: lane, noteTime: note.timeSeconds, inputTime: audioTime, delta: audioTime - note.timeSeconds, coverage: 0, noteIndex: noteIndex, replayable: false)
                     laneCursors[lane] += 1
                     continue
                 }
@@ -1126,11 +1210,11 @@ final class MetalRhythmSession: ObservableObject {
 
         if judgement == .miss {
             noteStates[noteIndex].missed = true
-            enqueue(.miss, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: delta, coverage: 0, isHoldNote: true)
+            enqueue(.miss, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: delta, coverage: 0, isHoldNote: true, noteIndex: noteIndex)
         } else {
             noteStates[noteIndex].hit = true
             let finalAccuracy = min(startAccuracy, RhythmRules.accuracy(judgement))
-            enqueue(judgement, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: delta, coverage: finalAccuracy, isHoldNote: true)
+            enqueue(judgement, lane: note.lane, noteTime: releaseTarget, inputTime: audioTime, delta: delta, coverage: finalAccuracy, isHoldNote: true, noteIndex: noteIndex)
         }
 
         if let pointerId, var touch = activeTouches[pointerId], touch.noteIndex == noteIndex {
@@ -1152,7 +1236,7 @@ final class MetalRhythmSession: ObservableObject {
         }
     }
 
-    private func enqueue(_ judgement: JudgementType, lane: Int, noteTime: Double, inputTime: Double, delta: Double, coverage: Float, isHoldNote: Bool = false) {
+    private func enqueue(_ judgement: JudgementType, lane: Int, noteTime: Double, inputTime: Double, delta: Double, coverage: Float, isHoldNote: Bool = false, noteIndex: Int, replayable: Bool = true) {
         let comboBeforeHit = combo
         switch judgement {
         case .perfect:
@@ -1167,6 +1251,7 @@ final class MetalRhythmSession: ObservableObject {
         case .miss:
             miss += 1
             combo = 0
+            if comboBeforeHit > 0 { portraitRhythmSoundEffects.play("streakDrop") }
         }
         maxCombo = max(maxCombo, combo)
         score += RhythmRules.score(judgement, comboBeforeHit: comboBeforeHit)
@@ -1182,7 +1267,12 @@ final class MetalRhythmSession: ObservableObject {
             coverage: coverage,
             detectedDirection: .none
         )
-        replayEvents.append(event)
+        // A generated timeout is not a physical input. Sending its timestamp
+        // can incorrectly regrade an unstarted hold at the server's tail.
+        if replayable { replayEvents.append(event) }
+        noteStates[noteIndex].visualCompletionTime = inputTime
+        noteStates[noteIndex].visualResult = PortraitRhythmVisualJudgment.result(judgement)
+        recordPortraitRhythmJudgment(noteIndex: noteIndex, judgement: judgement, time: inputTime, delta: delta)
         effects.append(RhythmEffect(type: judgement, lane: lane, startTime: inputTime, duration: 0.65, isHoldNote: isHoldNote))
         latestJudgement = judgement
         latestDeltaSeconds = delta
@@ -1208,6 +1298,7 @@ final class MetalRhythmSession: ObservableObject {
 
     private func resetForRun() {
         guard let chart else { return }
+        portraitRhythmJudgments.removeAll(keepingCapacity: true)
         noteStates = Array(repeating: RhythmNoteState(), count: chart.notes.count)
         laneCursors = Array(repeating: 0, count: 4)
         visibleCursors = Array(repeating: 0, count: 4)

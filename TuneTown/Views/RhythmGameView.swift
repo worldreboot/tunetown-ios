@@ -1,6 +1,8 @@
 import SwiftUI
+import AVFoundation
 
 struct RhythmGameView: View {
+    @Environment(\.scenePhase) private var scenePhase
     let drop: OpenedDrop
     // Chart already fetched by the presenting screen (selection view), so we
     // can skip a duplicate round of Supabase queries on appear.
@@ -29,6 +31,11 @@ struct RhythmGameView: View {
     @State private var coinsAwarded: Double = 0
     @State private var previousBalance: Double = 0
     @State private var newBalance: Double = 0
+    @State private var dailyCapReached = false
+    /// Server run token for the current run, requested when the countdown starts.
+    @State private var runIdTask: Task<String?, Never>?
+    @State private var rendererReady = false
+    @State private var countdownInterrupted = false
     
     init(drop: OpenedDrop, preloadedChart: RhythmGameService.BeatChartResponse? = nil, width: Int = 375, height: Int = 812) {
         self.drop = drop
@@ -48,7 +55,7 @@ struct RhythmGameView: View {
             }
         }
         .onAppear {
-            AppDelegate.setOrientationLock(.landscape)
+            AppDelegate.setOrientationLock(.portrait)
         }
         .task {
             await loadChart()
@@ -59,7 +66,17 @@ struct RhythmGameView: View {
             AppDelegate.setOrientationLock(.portrait)
             GameState.shared.setPlaying(false)
             isPaused = false
+            rendererReady = false
             session.stop()
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { maybeStartCountdown() } else { pauseForBackground() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
+            if let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+               type == AVAudioSession.InterruptionType.began.rawValue {
+                pauseForBackground()
+            }
         }
         .overlay {
             if showTutorial {
@@ -78,6 +95,7 @@ struct RhythmGameView: View {
                     coinsAwarded: coinsAwarded,
                     previousBalance: previousBalance,
                     newBalance: newBalance,
+                    dailyCapReached: dailyCapReached,
                     onDismiss: {
                         showCoinReward = false
                         // Right after the player sees their first reward is a good paywall moment.
@@ -200,25 +218,61 @@ struct RhythmGameView: View {
                 )
             }
 
-            MetalRhythmGameView(
+            PortraitRhythmGameView(
                 session: session,
-                imageURLString: chartData?.imageUrl ?? drop.imageUrl
-            ) { summary in
-                handleRunCompleted(summary)
-            }
+                title: chartData?.trackTitle ?? drop.trackName,
+                artist: chartData?.artistName ?? drop.artistName,
+                bpm: chartData?.beats.tempo,
+                color: chartData?.colors?.border ?? chartData?.colors?.background,
+                onRendererReady: { ready in
+                    rendererReady = ready
+                    if ready { maybeStartCountdown() }
+                },
+                onRendererFailure: handleRendererFailure,
+                onRunCompleted: handleRunCompleted
+            )
             .ignoresSafeArea()
             
-            RhythmGameplayHUD(session: session)
+            PortraitRhythmGameplayHUD(session: session)
                 .opacity(isFinished ? 0 : 1)
                 .allowsHitTesting(false)
+                .ignoresSafeArea()
 
             RhythmTopControls(
                 session: session,
                 onPause: togglePause,
                 onCalibration: openCalibration
             )
-                .opacity(isFinished || countdown != nil ? 0 : 1)
-                .allowsHitTesting(!isFinished && countdown == nil)
+                .opacity(isFinished || countdown != nil || !rendererReady ? 0 : 1)
+                .allowsHitTesting(!isFinished && countdown == nil && rendererReady)
+
+            if !rendererReady && !isFinished {
+                VStack(spacing: 12) {
+                    ProgressView().tint(.white)
+                    Text("Preparing rhythm game…").font(.subheadline).foregroundColor(.white)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.opacity(0.75))
+            }
+
+            if isPaused || countdownInterrupted {
+                VStack(spacing: 20) {
+                    Text("Paused").font(.title.bold()).foregroundColor(.white)
+                    Button("Resume") {
+                        if countdownInterrupted {
+                            countdownInterrupted = false
+                            maybeStartCountdown()
+                        } else {
+                            togglePause()
+                        }
+                    }
+                    .font(.headline)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!rendererReady || scenePhase != .active)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.opacity(0.65))
+            }
             
             if countdown != nil {
                 countdownSongInfoView
@@ -335,12 +389,12 @@ struct RhythmGameView: View {
                     )
             )
             .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-            .padding(.top, 28)
+            .padding(.top, 135)
             
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.horizontal, 96)
+        .padding(.horizontal, 24)
         .animation(.easeInOut(duration: 0.18), value: countdown)
     }
     
@@ -352,6 +406,9 @@ struct RhythmGameView: View {
             isLoading = true
             errorMessage = nil
             audioPrepared = false
+            rendererReady = false
+            countdownInterrupted = false
+            session.stop()
             isFinished = false
             isRunning = false
             isPaused = false
@@ -488,18 +545,25 @@ struct RhythmGameView: View {
     }
     
     private func maybeStartCountdown() {
-        guard chartData != nil, audioPrepared else { return }
+        guard chartData != nil, audioPrepared, rendererReady, scenePhase == .active,
+              !countdownInterrupted, !showCalibration else { return }
         guard UserDefaults.standard.bool(forKey: "rhythmGameTutorialDismissed") else { return }
         guard countdown == nil, !isRunning, !isFinished else { return }
         startCountdown()
     }
     
     private func startCountdown() {
+        guard rendererReady, scenePhase == .active else { return }
         countdownTask?.cancel()
         countdown = 3
         session.setCountdownText("3")
         isRunning = false
-        
+
+        // Start the server-side run now, during the 3-second countdown, so it's recorded before
+        // the song begins. Each countdown (including replays) is a new run.
+        let dropId = drop.id
+        runIdTask = Task { await RhythmGameService.shared.startRun(dropId: dropId) }
+
         let startHostTime = session.scheduledStartHostTime(after: 3.0)
         countdownTask = Task { @MainActor in
             let ticks: [(display: Int?, label: String?)] = [
@@ -565,6 +629,8 @@ struct RhythmGameView: View {
         countdownTask?.cancel()
         countdownTask = nil
         session.restart()
+        rendererReady = false
+        countdownInterrupted = false
         isFinished = false
         isRunning = false
         isPaused = false
@@ -574,11 +640,11 @@ struct RhythmGameView: View {
         submissionErrorMessage = nil
         showCoinReward = false
         GameState.shared.setPlaying(false)
-        startCountdown()
+        // Reconfiguration acknowledges the new generation before starting.
     }
 
     private func togglePause() {
-        guard isRunning, !isFinished else { return }
+        guard isRunning, !isFinished, rendererReady, scenePhase == .active else { return }
         if isPaused {
             session.resume()
             GameState.shared.setPlaying(true)
@@ -595,6 +661,38 @@ struct RhythmGameView: View {
             togglePause()
         }
         showCalibration = true
+    }
+
+    private func pauseForBackground() {
+        guard !isFinished else { return }
+        if countdown != nil {
+            countdownTask?.cancel()
+            countdownTask = nil
+            countdown = nil
+            session.restart()
+            rendererReady = false
+            countdownInterrupted = true
+            isRunning = false
+        } else if isRunning && !isPaused {
+            session.pause()
+            isPaused = true
+        }
+        GameState.shared.setPlaying(false)
+    }
+
+    private func handleRendererFailure(_ message: String) {
+        countdownTask?.cancel()
+        countdownTask = nil
+        countdown = nil
+        runIdTask?.cancel()
+        runIdTask = nil
+        rendererReady = false
+        isRunning = false
+        isPaused = false
+        completedRun = nil
+        session.rendererFailed()
+        GameState.shared.setPlaying(false)
+        errorMessage = message
     }
     
     private func submitScore() async {
@@ -629,6 +727,10 @@ struct RhythmGameView: View {
         if let durationMs = summary.durationMs {
             payload["duration_ms"] = AnyCodable(durationMs)
         }
+        let runId = await runIdTask?.value
+        if let runId {
+            payload["run_id"] = AnyCodable(runId)
+        }
         if !replayEvents.isEmpty {
             payload["replay_data"] = AnyCodable(replayEvents.map { event in
                 [
@@ -652,6 +754,7 @@ struct RhythmGameView: View {
                 accuracy: summary.accuracy,
                 durationMs: summary.durationMs,
                 replayData: replayEvents,
+                runId: runId,
                 attestationKeyId: keyId,
                 attestationAssertion: assertion,
                 signedBodyData: signedBodyData
@@ -661,6 +764,7 @@ struct RhythmGameView: View {
                 await MainActor.run {
                     submissionErrorMessage = nil
                     coinsAwarded = response.coinsAwarded
+                    dailyCapReached = response.dailyCapReached ?? false
                     newBalance = balance
                     previousBalance = balance - response.coinsAwarded
                     showCoinReward = true
@@ -695,6 +799,37 @@ struct RhythmGameView: View {
             let authSession = try await SupabaseManager.client.auth.session
             try await AttestationService.shared.registerDevice(userId: authSession.user.id.uuidString)
             return try await AttestationService.shared.signRequest(body: payload)
+        }
+    }
+}
+
+/// Native account score stays separate from the original canvas judgment VFX.
+private struct PortraitRhythmGameplayHUD: View {
+    @ObservedObject var session: MetalRhythmSession
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                VStack(spacing: 3) {
+                    Text(session.hudSnapshot.score.formatted())
+                        .font(.system(size: 23, weight: .heavy, design: .rounded))
+                        .monospacedDigit()
+                    Text(String(format: "%.1f%%", session.hudSnapshot.accuracy))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                }
+                .foregroundColor(.white)
+                .shadow(color: .black.opacity(0.6), radius: 4)
+                .position(x: geometry.size.width * 0.5, y: geometry.size.height * 0.085)
+
+                if let text = session.hudSnapshot.countdownText {
+                    Text(text)
+                        .font(.system(size: 64, weight: .black, design: .rounded))
+                        .foregroundColor(.white)
+                        .shadow(color: .black.opacity(0.6), radius: 12)
+                        .position(x: geometry.size.width * 0.5, y: geometry.size.height * 0.45)
+                }
+            }
         }
     }
 }

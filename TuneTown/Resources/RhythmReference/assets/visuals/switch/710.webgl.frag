@@ -1,0 +1,44 @@
+#version 100
+
+precision highp float;
+precision highp int;
+#define HLSLCC_ENABLE_UNIFORM_BUFFERS 1
+#if HLSLCC_ENABLE_UNIFORM_BUFFERS
+#define UNITY_UNIFORM
+#else
+#define UNITY_UNIFORM uniform
+#endif
+#define UNITY_SUPPORTS_UNIFORM_LOCATION 0
+#if UNITY_SUPPORTS_UNIFORM_LOCATION
+#define UNITY_LOCATION(x) layout(location = x)
+#define UNITY_BINDING(x) layout(binding = x, std140)
+#else
+#define UNITY_LOCATION(x)
+#define UNITY_BINDING(x) layout(std140)
+#endif
+uniform 	float _AdditiveScale;
+uniform 	mediump vec4 _TintColor;
+uniform 	float _InteractionAlpha;
+uniform 	mediump float _SolidColorOverride;
+uniform 	mediump vec4 _SolidColor;
+UNITY_LOCATION(0) uniform mediump sampler2D _HazeTexture;
+varying highp float vs_FLOAT0;
+varying highp vec2 vs_TEXCOORD0;
+#define SV_Target0 gl_FragColor
+vec4 u_xlat0;
+mediump vec4 u_xlat16_0;
+vec4 u_xlat1;
+void main()
+{
+    u_xlat16_0 = texture2D(_HazeTexture, vs_TEXCOORD0.xy);
+    u_xlat1 = vec4(_AdditiveScale) * _TintColor;
+    u_xlat0 = u_xlat16_0 * u_xlat1;
+    u_xlat1 = u_xlat0 * _SolidColor;
+    u_xlat16_0 = (-u_xlat0) * _SolidColor + _SolidColor;
+    u_xlat16_0 = vec4(_SolidColorOverride) * u_xlat16_0 + u_xlat1;
+    u_xlat1.x = vs_FLOAT0 * _InteractionAlpha;
+    u_xlat1.x = u_xlat16_0.w * u_xlat1.x;
+    SV_Target0.xyz = u_xlat16_0.xyz;
+    SV_Target0.w = u_xlat1.x;
+    return;
+}

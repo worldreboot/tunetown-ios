@@ -39,12 +39,12 @@ struct RhythmGameTutorialView: View {
                             description: "Tap notes as they reach the bottom of the lane. Hit them at the right time for better accuracy!"
                         )
                         
-                        // Swipe notes
+                        // The app's existing chart contract has four lanes.
                         TutorialSection(
-                            icon: "arrow.up.arrow.down",
+                            icon: "hand.tap",
                             iconColor: .green,
-                            title: "Swipe Notes",
-                            description: "Swipe in the direction shown for swipe notes. Follow the arrow direction!"
+                            title: "Four Lanes",
+                            description: "Tap the matching lane when a note reaches the Perfect line. Use two fingers for notes arriving together."
                         )
                         
                         // Hold notes

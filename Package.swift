@@ -61,6 +61,11 @@ let package = Package(
                 "Native/INTEGRATION_COMPLETE.md",
                 "Query/README.md",
                 "Views/RhythmGameNativeView.swift",
+                // Browser implementation is retained only as reference QA.
+                "Resources/RhythmReference",
+                // xtool.yml copies this intact to Bundle.main, matching the
+                // Xcode folder reference (native JSON/PNG/WAV assets).
+                "Resources/RhythmNative",
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5),
