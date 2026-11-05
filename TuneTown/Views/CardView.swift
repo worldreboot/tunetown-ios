@@ -584,7 +584,12 @@ struct CardView: View {
             ZStack(alignment: .leading) {
                 titleTextContent
                     .offset(x: currentTitleOffset) // Use helper
-                sheenOverlay
+                // The sheen only shows while it sweeps. On grid cards it sat off-screen but still
+                // rendered a mask built from a second copy of every title layer, blur included:
+                // the biggest single cost of a card scrolling into view.
+                if runsLoopingEffects {
+                    sheenOverlay
+                }
             }
             .frame(height: titleCalculatedFontSize * 1.4)
         } else {
@@ -725,7 +730,7 @@ struct CardView: View {
                             .drawingGroup()
                     }
 
-                    PremiumCraftBadge(craftNumber: craftNumber, fontSize: craftCalculatedFontSize, rarityTier: card.rarityTier)
+                    PremiumCraftBadge(craftNumber: craftNumber, fontSize: craftCalculatedFontSize, rarityTier: card.rarityTier, animated: runsLoopingEffects)
                         .overlay(
                             ZStack {
                                 // Rare "Soft Gold Bloom" for Badge (behind text)
