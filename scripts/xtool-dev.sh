@@ -26,11 +26,14 @@ fi
 
 echo "==> Syncing $REPO -> $WORK"
 mkdir -p "$WORK"
+# Leading "/" anchors a pattern to the repo root. Unanchored names match at any
+# depth, and a bare 'assets/' used to strip TuneTown/Resources/RhythmNative/assets
+# (every rhythm texture and sound) from the build.
 rsync -a --delete \
-  --exclude '.git/' --exclude '.build/' --exclude 'xtool/Info.plist' \
-  --exclude 'xtool/resources/' --exclude 'TuneTown.xcodeproj/' \
-  --exclude 'attestation-server/' --exclude 'docs/' --exclude 'assets/' \
-  --exclude 'tune64/' --exclude '.agents/' \
+  --exclude '.git/' --exclude '.build/' --exclude '/xtool/Info.plist' \
+  --exclude '/xtool/resources/' --exclude '/TuneTown.xcodeproj/' \
+  --exclude '/attestation-server/' --exclude '/docs/' --exclude '/assets/' \
+  --exclude '/tune64/' --exclude '/.agents/' \
   "$REPO/" "$WORK/"
 
 echo "==> Generating xtool/Info.plist from TuneTown/Info.plist"

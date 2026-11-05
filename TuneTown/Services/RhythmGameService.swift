@@ -477,6 +477,8 @@ class RhythmGameService {
             return "This run took too long to submit. Play again to earn coins."
         case "run_token_too_fast", "run_token_not_found", "run_token_invalid", "run_token_required":
             return "This run couldn't be verified. Play again to earn coins."
+        case "replay_data_required", "not_enough_notes":
+            return "Hit a few more notes to earn coins."
         default:
             return nil
         }

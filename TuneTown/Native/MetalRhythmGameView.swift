@@ -219,6 +219,10 @@ struct RhythmAudioClock {
     private var lastCorrectedSongTime = 0.0
     private var pauseStartedHostTime: UInt64?
     private var accumulatedPauseSeconds = 0.0
+    /// Song position (seconds) where the player's current schedule begins.
+    /// Zero for a full-file schedule; non-zero after resuming mid-song on a
+    /// restarted engine, where the player's sampleTime restarts at 0.
+    private var segmentOffsetSeconds = 0.0
     private var calibration = RhythmLatencyCalibration.current
     private var systemOutputLatencySeconds = 0.0
 
@@ -253,6 +257,7 @@ struct RhythmAudioClock {
         lastCorrectedSongTime = 0
         pauseStartedHostTime = nil
         accumulatedPauseSeconds = 0
+        segmentOffsetSeconds = 0
         refreshCalibration()
     }
 
@@ -275,6 +280,7 @@ struct RhythmAudioClock {
         lastCorrectedSongTime = 0
         pauseStartedHostTime = nil
         accumulatedPauseSeconds = 0
+        segmentOffsetSeconds = 0
     }
 
     mutating func resetForReplay() {
@@ -284,11 +290,21 @@ struct RhythmAudioClock {
         lastCorrectedSongTime = 0
         pauseStartedHostTime = nil
         accumulatedPauseSeconds = 0
+        segmentOffsetSeconds = 0
         refreshCalibration()
     }
 
+    /// Raw (uncorrected) song position last observed; frozen while paused.
+    var rawSongPosition: Double { lastRawSongTime }
+
+    /// Call after rescheduling the player to start at `songPosition`.
+    mutating func rebase(toSongPosition songPosition: Double) {
+        segmentOffsetSeconds = max(0, songPosition)
+        lastRenderHostTime = nil
+    }
+
     mutating func songTime(playerTime: AVAudioTime, renderHostTime: UInt64?, nowHostTime: UInt64) -> Double {
-        let rawSongTimeAtRender = Double(playerTime.sampleTime) / playerTime.sampleRate
+        let rawSongTimeAtRender = Double(playerTime.sampleTime) / playerTime.sampleRate + segmentOffsetSeconds
         guard rawSongTimeAtRender.isFinite else {
             return lastCorrectedSongTime
         }
@@ -441,6 +457,9 @@ enum RhythmInputPhase {
     case down
     case move
     case up
+    /// The system took the touch (Notification/Control Center, an alert):
+    /// the finger was not lifted, so it must not be judged as a release.
+    case cancel
 }
 
 struct RhythmInputEvent {
@@ -692,6 +711,12 @@ final class MetalRhythmSession: ObservableObject {
                 self.audioFile = preparedFile
                 self.audioDurationSeconds = Double(preparedFile.length) / preparedFile.fileFormat.sampleRate
                 self.audioPrepared = true
+                // A failed first attempt (e.g. an expired preview URL) leaves
+                // .failed behind; the renderer treats that as fatal, so a
+                // successful retry must clear it.
+                if case .failed = self.state {
+                    self.state = self.chart != nil ? .prepared : .idle
+                }
                 self.updateHUDSnapshot()
             }
         } catch {
@@ -715,7 +740,7 @@ final class MetalRhythmSession: ObservableObject {
     }
 
     func startScheduled(at startHostTime: UInt64? = nil) {
-        guard audioPrepared, let audioFile else {
+        guard audioPrepared, let audioFile, startAudioEngineIfNeeded() else {
             state = .failed("Audio unavailable. Check your connection and try again.")
             updateHUDSnapshot()
             return
@@ -757,13 +782,46 @@ final class MetalRhythmSession: ObservableObject {
         updateHUDSnapshot()
     }
 
-    func resume() {
-        guard case .paused = state else { return }
+    /// Returns false (and stays paused) when audio can't be restarted yet,
+    /// e.g. a phone call still holds the audio session.
+    @discardableResult
+    func resume() -> Bool {
+        guard case .paused = state else { return false }
+        if !audioEngine.isRunning {
+            // An interruption (call, Siri, another app's audio) stopped the
+            // engine. Calling play() on a stopped engine raises an exception,
+            // and the stop also discards the player's schedule, so restart and
+            // continue the song from the paused position.
+            guard let audioFile, startAudioEngineIfNeeded() else { return false }
+            let position = audioClock.rawSongPosition
+            let startFrame = min(audioFile.length, max(0, AVAudioFramePosition(position * audioFile.processingFormat.sampleRate)))
+            let remainingFrames = min(audioFile.length - startFrame, AVAudioFramePosition(AVAudioFrameCount.max))
+            playerNode.stop()
+            if remainingFrames > 0 {
+                playerNode.scheduleSegment(audioFile, startingFrame: startFrame, frameCount: AVAudioFrameCount(remainingFrames), at: nil, completionHandler: nil)
+            }
+            audioClock.rebase(toSongPosition: position)
+        }
         audioClock.resume(at: RhythmHostClock.now())
         playerNode.play()
         portraitRhythmSoundEffects.play("resume")
         state = .running
         updateHUDSnapshot()
+        return true
+    }
+
+    private func startAudioEngineIfNeeded() -> Bool {
+        if audioEngine.isRunning { return true }
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            try audioEngine.start()
+            return true
+        } catch {
+#if DEBUG
+            print("[RhythmAudio] engine restart failed: \(error.localizedDescription)")
+#endif
+            return false
+        }
     }
 
     func stop() {
@@ -915,6 +973,19 @@ final class MetalRhythmSession: ObservableObject {
         completeHold(noteIndex: noteIndex, audioTime: audioTime)
     }
 
+    private func handleTouchCancel(pointerId: Int) {
+        guard let touch = activeTouches.removeValue(forKey: pointerId) else { return }
+        lanePresses[touch.lane] = 0.35
+        // Suspend the hold the same way pause() does: a fresh press on the
+        // lane before the tail picks it back up (handleTouchDown), otherwise
+        // update() times it out. Judging it here would score an early release
+        // the player never made.
+        if let noteIndex = touch.noteIndex, noteStates.indices.contains(noteIndex),
+           noteStates[noteIndex].holdingPointerId == pointerId {
+            noteStates[noteIndex].holdingPointerId = nil
+        }
+    }
+
     func pollCompletedRun() -> RhythmRunSummary? {
         let summary = completedRun
         completedRun = nil
@@ -1019,6 +1090,8 @@ final class MetalRhythmSession: ObservableObject {
                 handleTouchMove(pointerId: event.pointerId, x: event.x, y: event.y)
             case .up:
                 handleTouchUp(pointerId: event.pointerId, x: event.x, y: event.y, audioTime: eventAudioTime)
+            case .cancel:
+                handleTouchCancel(pointerId: event.pointerId)
             }
         }
     }

@@ -236,7 +236,7 @@ private final class PortraitRhythmTouchSurface: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, phase: .down) }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, phase: .move) }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, phase: .up) }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, phase: .up) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, phase: .cancel) }
 
     private func send(_ touches: Set<UITouch>, phase: RhythmInputPhase) {
         guard let session else { return }
@@ -247,7 +247,7 @@ private final class PortraitRhythmTouchSurface: UIView {
             session.queueInput(RhythmInputEvent(phase: phase, pointerId: pointer,
                 x: PortraitRhythmTouchGeometry.normalizedX(point.x, width: bounds.width, perfectWidthFraction: perfectWidthFraction),
                 y: Float(point.y / max(1, bounds.height)), hostTime: PortraitRhythmTouchGeometry.hostTime(timestamp: touch.timestamp)))
-            if phase == .up { pointers.removeValue(forKey: touch) }
+            if phase == .up || phase == .cancel { pointers.removeValue(forKey: touch) }
         }
     }
 }

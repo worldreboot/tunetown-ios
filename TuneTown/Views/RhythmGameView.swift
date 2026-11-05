@@ -646,7 +646,8 @@ struct RhythmGameView: View {
     private func togglePause() {
         guard isRunning, !isFinished, rendererReady, scenePhase == .active else { return }
         if isPaused {
-            session.resume()
+            // Stays paused if audio can't restart yet (e.g. a call is still active).
+            guard session.resume() else { return }
             GameState.shared.setPlaying(true)
             isPaused = false
         } else {
@@ -713,7 +714,12 @@ struct RhythmGameView: View {
                 lane: event.lane
             )
         }
-        
+
+        // Timeout misses aren't replay events, so a run with no taps has nothing to submit.
+        // The server would count every note as a miss and award nothing, so skip the call
+        // instead of showing a "replay_data_required" error.
+        guard !replayEvents.isEmpty else { return }
+
         var payload: [String: AnyCodable] = [
             "drop_id": AnyCodable(drop.id),
             "perfect": AnyCodable(summary.perfect),
