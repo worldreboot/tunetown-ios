@@ -29,6 +29,7 @@ struct CardView: View {
     @State private var titleScrollOffset: CGFloat = 0
     @State private var titleTextWidth: CGFloat = 0
     @State private var needsScrolling: Bool = false
+    @State private var idleTitleSliding = false
     @State private var titleShimmerOffset: CGFloat = -100
 
     // Epic Animation States
@@ -588,10 +589,7 @@ struct CardView: View {
 
     @ViewBuilder
     private var titleView: some View {
-        // Grid cards truncate long titles instead of scrolling them. At grid size almost every
-        // title overflows, so nearly every card ran an endless marquee that re-rendered its
-        // blurred glow and sheen mask each frame (most of the Library's idle CPU and scroll jank).
-        if !enableScrollAnimation || !runsLoopingEffects {
+        if !enableScrollAnimation {
             ZStack(alignment: .leading) {
                 titleTextContent
                     .offset(x: currentTitleOffset) // Use helper
@@ -603,6 +601,8 @@ struct CardView: View {
                 }
             }
             .frame(height: titleCalculatedFontSize * 1.4)
+        } else if !runsLoopingEffects {
+            idleSlideTitle
         } else {
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
@@ -652,6 +652,87 @@ struct CardView: View {
                     titleScrollOffset = 0
                 }
             }
+        }
+    }
+
+    // MARK: - Grid card title
+
+    /// Width the title gets inside a card (textContentArea pads 18 pt on each side).
+    private var gridTitleWidth: CGFloat { cardWidth - 36 }
+
+    /// Grid cards show long titles cut off with "…". Once nothing has scrolled for a second, the
+    /// title slides once to show the full name and back (a couple of cards at a time).
+    /// An endless marquee on every grid card, where almost every title overflows, kept the main
+    /// thread busy re-rendering titles and their glow every frame.
+    private var idleSlideTitle: some View {
+        Group {
+            if idleTitleSliding {
+                titleTextContent
+                    .fixedSize(horizontal: true, vertical: false)
+                    .offset(x: titleScrollOffset)
+                    .frame(width: gridTitleWidth, alignment: .leading)
+            } else {
+                titleTextContent
+                    .frame(width: gridTitleWidth)
+            }
+        }
+        // Room above and below for the glow, then clip, then restore the layout height.
+        .padding(.vertical, 5)
+        .frame(height: titleCalculatedFontSize * 1.4 + 10)
+        .clipped()
+        .padding(.vertical, -5)
+        .background(
+            // Measures the full title once (hidden, plain text in the same font).
+            Text(card.trackName)
+                .font(.monumentExtended(size: titleCalculatedFontSize))
+                .fontWeight(.bold)
+                .lineLimit(1)
+                .fixedSize()
+                .hidden()
+                .background(
+                    GeometryReader { textGeo in
+                        Color.clear.preference(key: TextWidthPreferenceKey.self, value: textGeo.size.width)
+                    }
+                )
+        )
+        .onPreferenceChange(TextWidthPreferenceKey.self) { width in
+            titleTextWidth = width
+            needsScrolling = width > gridTitleWidth
+        }
+        .task(id: needsScrolling && !animationsPaused) {
+            guard needsScrolling && !animationsPaused else { return }
+            await runIdleTitleSlide(totalWidth: titleTextWidth)
+        }
+    }
+
+    @MainActor
+    private func runIdleTitleSlide(totalWidth: CGFloat) async {
+        let slides = TitleSlideCoordinator.shared
+        guard await slides.beginSlide(afterStillFor: 1.0) else { return }
+        defer { slides.endSlide() }
+
+        let overflow = totalWidth - gridTitleWidth + 4
+        let duration = max(2.0, Double(overflow) / 30.0)
+
+        // Swap in the full-width title first, so the slide animates from its starting position.
+        idleTitleSliding = true
+        try? await Task.sleep(for: .milliseconds(50))
+
+        withAnimation(.easeInOut(duration: duration)) { titleScrollOffset = -overflow }
+        guard await slides.sleepWhileStill(duration + 1.0) else { return endIdleTitleSlide() }
+        withAnimation(.easeInOut(duration: duration)) { titleScrollOffset = 0 }
+        guard await slides.sleepWhileStill(duration) else { return endIdleTitleSlide() }
+        endIdleTitleSlide()
+    }
+
+    /// Back to the cut-off title, with no animation (also when scrolling starts mid-slide).
+    @MainActor
+    private func endIdleTitleSlide() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            titleScrollOffset = 0
+            idleTitleSliding = false
         }
     }
 
@@ -921,6 +1002,52 @@ struct TextWidthPreferenceKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+/// Lets long titles on grid cards slide only while nothing is scrolling, a couple at a time.
+@MainActor
+final class TitleSlideCoordinator {
+    static let shared = TitleSlideCoordinator()
+
+    /// Each sliding title re-renders its (flattened) card every frame, so keep it to a few.
+    private let maxConcurrentSlides = 2
+    private var activeSlides = 0
+
+    /// UIScrollView runs the main run loop in tracking mode while dragging and decelerating.
+    var isScrolling: Bool { RunLoop.main.currentMode == .tracking }
+
+    /// Waits until nothing has scrolled for `seconds` and a slide slot is free.
+    /// Returns false if the waiting task was cancelled (the card went away).
+    func beginSlide(afterStillFor seconds: Double) async -> Bool {
+        while !Task.isCancelled {
+            var still = 0.0
+            while still < seconds {
+                try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return false }
+                still = isScrolling ? 0 : still + 0.1
+            }
+            if activeSlides < maxConcurrentSlides {
+                activeSlides += 1
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return false
+    }
+
+    func endSlide() {
+        activeSlides = max(0, activeSlides - 1)
+    }
+
+    /// Sleeps, returning false early if scrolling starts or the task is cancelled.
+    func sleepWhileStill(_ seconds: Double) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled || isScrolling { return false }
+        }
+        return true
     }
 }
 
