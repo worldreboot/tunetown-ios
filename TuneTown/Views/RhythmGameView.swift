@@ -54,6 +54,7 @@ struct RhythmGameView: View {
                 gameView
             }
         }
+        .modifier(RhythmGameplaySystemGestures(active: isRunning && !isPaused && !isFinished))
         .onAppear {
             AppDelegate.setOrientationLock(.portrait)
         }
@@ -1099,6 +1100,24 @@ private struct RhythmGameplayHUD: View {
         case .good, .okay: return Color(red: 0.48, green: 0.76, blue: 1)
         case .miss: return Color.white.opacity(0.48)
         }
+    }
+}
+
+/// While a song is playing, edge swipes (home indicator, Notification and Control
+/// Center) need a second swipe and the home indicator hides. Without this, iOS
+/// holds back touches near the screen edges while it decides whether a swipe is
+/// starting, which delays or drops taps on the lanes there.
+private struct RhythmGameplaySystemGestures: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .defersSystemGestures(on: active ? .all : [])
+            .persistentSystemOverlays(active ? .hidden : .automatic)
+        #else
+        content
+        #endif
     }
 }
 

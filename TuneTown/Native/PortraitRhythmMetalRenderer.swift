@@ -83,6 +83,12 @@ final class PortraitRhythmMetalRenderer {
         self.configuration = configuration
     }
 
+    /// Highway edges by screen height for this drawable, from the same projection
+    /// the frame is drawn with. Used to map touches to the lane under the finger.
+    func laneEdges(drawableSize: CGSize) throws -> RhythmLaneEdges {
+        RhythmLaneEdges(projection: try geometry.projection(width: Double(drawableSize.width), height: Double(drawableSize.height)))
+    }
+
     /// false means no drawable or all three streaming buffers are in flight.
     /// Native gameplay continues from its audio clock; renderer never waits GPU.
     @discardableResult

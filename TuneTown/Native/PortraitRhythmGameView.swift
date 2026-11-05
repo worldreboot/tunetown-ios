@@ -82,6 +82,7 @@ struct PortraitRhythmGameView: UIViewRepresentable {
         private var sequence = 0
         private var acknowledgedJudgment = 0
         private var readyGeneration = -1
+        private var laneEdgesSize = CGSize.zero
 
         init(parent: PortraitRhythmGameView) { self.parent = parent }
 
@@ -142,6 +143,10 @@ struct PortraitRhythmGameView: UIViewRepresentable {
                     readyGeneration = -1
                     try renderer.configure(parent.session.portraitRhythmConfiguration(
                         title: parent.title, artist: parent.artist, bpm: parent.bpm, color: parent.color))
+                }
+                if view.drawableSize != laneEdgesSize, view.drawableSize.width > 0, view.drawableSize.height > 0 {
+                    laneEdgesSize = view.drawableSize
+                    surface?.laneEdges = try renderer.laneEdges(drawableSize: view.drawableSize)
                 }
                 sequence += 1
                 let frame = parent.session.advancePortraitRhythmFrame(sequence: sequence, afterJudgmentID: acknowledgedJudgment)
@@ -214,7 +219,13 @@ final class PortraitRhythmNativeSurface: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
     func configure(layout: PortraitRhythmNativeLayout) {
-        touchSurface.perfectWidthFraction = CGFloat(layout.perfectWidthFraction)
+        touchSurface.laneEdges = RhythmLaneEdges(perfectWidthFraction: Float(layout.perfectWidthFraction))
+    }
+
+    /// Perspective-correct highway edges once the renderer knows the drawable size.
+    var laneEdges: RhythmLaneEdges {
+        get { touchSurface.laneEdges }
+        set { touchSurface.laneEdges = newValue }
     }
 }
 
@@ -222,7 +233,7 @@ private final class PortraitRhythmTouchSurface: UIView {
     private weak var session: MetalRhythmSession?
     private var pointers: [UITouch: Int] = [:]
     private var nextPointer = 0
-    var perfectWidthFraction: CGFloat = 1
+    var laneEdges = RhythmLaneEdges(perfectWidthFraction: 1)
 
     init(session: MetalRhythmSession) {
         self.session = session
@@ -244,9 +255,11 @@ private final class PortraitRhythmTouchSurface: UIView {
             if phase == .down { pointers[touch] = nextPointer; nextPointer += 1 }
             guard let pointer = pointers[touch] else { continue }
             let point = touch.location(in: self)
+            let xFraction = Float(point.x / max(1, bounds.width)), yFraction = Float(point.y / max(1, bounds.height))
+            // x is the lane coordinate across the highway at the touch's height, as 0...1.
             session.queueInput(RhythmInputEvent(phase: phase, pointerId: pointer,
-                x: PortraitRhythmTouchGeometry.normalizedX(point.x, width: bounds.width, perfectWidthFraction: perfectWidthFraction),
-                y: Float(point.y / max(1, bounds.height)), hostTime: PortraitRhythmTouchGeometry.hostTime(timestamp: touch.timestamp)))
+                x: laneEdges.lanePosition(x: xFraction, y: yFraction) / 4,
+                y: yFraction, hostTime: PortraitRhythmTouchGeometry.hostTime(timestamp: touch.timestamp)))
             if phase == .up || phase == .cancel { pointers.removeValue(forKey: touch) }
         }
     }

@@ -117,6 +117,11 @@ private enum RhythmRules {
     static let greatWindow = 0.100
     static let goodWindow = 0.150
     static let missWindow = 0.200
+    /// Extra time before a note times out. Taps are judged by their own
+    /// timestamp, but UIKit can deliver one a frame or two late (a main-thread
+    /// hitch); without this the note was already marked missed when a tap that
+    /// was inside the window arrived. Judgment windows are unchanged.
+    static let timeoutGrace = 0.050
     static let travelTime = 2.2
     static let countdownPreviewSeconds = 3.0
     static let comboBonusDivisor = 25.0
@@ -916,17 +921,41 @@ final class MetalRhythmSession: ObservableObject {
 
     private func handleTouchDown(pointerId: Int, x: Float, y: Float, audioTime: Double) {
         guard case .running = state, let chart else { return }
-        let lane = lane(for: x)
-        lanePresses[lane] = 1
-        if let suspended = chart.lanes[lane].first(where: {
-            noteStates[$0].holdStarted && noteStates[$0].holdingPointerId == nil &&
-            !noteStates[$0].hit && !noteStates[$0].missed && audioTime <= chart.endTimes[$0]
-        }) {
+        func suspendedHold(in lane: Int) -> Int? {
+            chart.lanes[lane].first(where: {
+                noteStates[$0].holdStarted && noteStates[$0].holdingPointerId == nil &&
+                !noteStates[$0].hit && !noteStates[$0].missed && audioTime <= chart.endTimes[$0]
+            })
+        }
+        // The touched lane, then (near a lane edge) the neighbour across that edge.
+        let lanes = RhythmLaneAssist.lanes(for: x * 4)
+        var lane = lanes[0]
+        var noteIndex: Int?
+        if let suspended = suspendedHold(in: lane) {
+            lanePresses[lane] = 1
             noteStates[suspended].holdingPointerId = pointerId
             activeTouches[pointerId] = (lane, suspended)
             return
         }
-        let noteIndex = candidateNote(in: lane, at: audioTime)
+        noteIndex = candidateNote(in: lane, at: audioTime)
+        if noteIndex == nil, lanes.count > 1 {
+            // Only when the touched lane has nothing to hit: a tap just across the
+            // edge of a lane with a note counts for that lane instead of nothing.
+            // A neighbour note it would only MISS is left for a real attempt.
+            let neighbour = lanes[1]
+            if let suspended = suspendedHold(in: neighbour) {
+                lanePresses[neighbour] = 1
+                noteStates[suspended].holdingPointerId = pointerId
+                activeTouches[pointerId] = (neighbour, suspended)
+                return
+            }
+            if let candidate = candidateNote(in: neighbour, at: audioTime),
+               abs(audioTime - chart.notes[candidate].timeSeconds) <= RhythmRules.goodWindow {
+                lane = neighbour
+                noteIndex = candidate
+            }
+        }
+        lanePresses[lane] = 1
         activeTouches[pointerId] = (lane, noteIndex)
 
         guard let noteIndex else { return }
@@ -1185,7 +1214,7 @@ final class MetalRhythmSession: ObservableObject {
                             completeHold(noteIndex: noteIndex, audioTime: audioTime)
                             continue
                         }
-                        if audioTime > releaseTarget + RhythmRules.missWindow {
+                        if audioTime > releaseTarget + RhythmRules.missWindow + RhythmRules.timeoutGrace {
                             noteStates[noteIndex].holdStarted = false
                             noteStates[noteIndex].holdingPointerId = nil
                             noteStates[noteIndex].missed = true
@@ -1193,7 +1222,7 @@ final class MetalRhythmSession: ObservableObject {
                             laneCursors[lane] += 1
                             continue
                         }
-                    } else if audioTime > note.timeSeconds + RhythmRules.missWindow {
+                    } else if audioTime > note.timeSeconds + RhythmRules.missWindow + RhythmRules.timeoutGrace {
                         noteStates[noteIndex].missed = true
                         let noteTime = chart.endTimes[noteIndex]
                         enqueue(.miss, lane: lane, noteTime: noteTime, inputTime: audioTime, delta: audioTime - noteTime, coverage: 0, isHoldNote: true, noteIndex: noteIndex, replayable: false)
@@ -1203,7 +1232,7 @@ final class MetalRhythmSession: ObservableObject {
                     break
                 }
 
-                if audioTime > note.timeSeconds + RhythmRules.missWindow {
+                if audioTime > note.timeSeconds + RhythmRules.missWindow + RhythmRules.timeoutGrace {
                     noteStates[noteIndex].missed = true
                     enqueue(.miss, lane: lane, noteTime: note.timeSeconds, inputTime: audioTime, delta: audioTime - note.timeSeconds, coverage: 0, noteIndex: noteIndex, replayable: false)
                     laneCursors[lane] += 1
@@ -1214,7 +1243,7 @@ final class MetalRhythmSession: ObservableObject {
         }
 
         let chartEnd = max(chart.durationSeconds, audioDurationSeconds ?? chart.durationSeconds)
-        if audioTime > chartEnd + RhythmRules.missWindow {
+        if audioTime > chartEnd + RhythmRules.missWindow + RhythmRules.timeoutGrace {
             finishRun()
         }
     }
