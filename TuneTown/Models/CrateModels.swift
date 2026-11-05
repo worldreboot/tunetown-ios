@@ -196,16 +196,7 @@ struct PurchasedCrate: Identifiable, Codable {
     let openedAt: String?
     let predeterminedDrop: PredeterminedDropData?
     let predeterminedUserDropId: Int?
-    let generatedCardDesign: GeneratedCardDesign?
     let dropPool: [CrateDrop]
-
-    var isGeneratedCardReady: Bool {
-        generatedCardDesign?.isCompleted == true
-    }
-
-    var isPreparingGeneratedCard: Bool {
-        predeterminedUserDropId != nil && !isGeneratedCardReady
-    }
 
     var purchaseIdForOpening: Int? {
         if let originalPurchaseId {
@@ -347,100 +338,6 @@ struct PrepareCrateDropResponse: Codable {
         }
         // If success field is not present, treat absence of error as success
         return error == nil
-    }
-}
-
-struct PreparedGeneratedCrateDropResponse: Codable {
-    let success: Bool?
-    let reused: Bool?
-    let reservedUserDropId: Int?
-    let albumKey: String?
-    let albumTemplate: AlbumCardTemplate?
-    let predeterminedDrop: PredeterminedDropData?
-    let dropPool: [AnyCodable]?
-    let remainingQuantity: Int?
-    let design: GeneratedCardDesign?
-    let isReady: Bool?
-    let status: String?
-    let message: String?
-    let error: String?
-
-    enum CodingKeys: String, CodingKey {
-        case success
-        case reused
-        case reservedUserDropId = "reserved_user_drop_id"
-        case albumKey = "album_key"
-        case albumTemplate = "album_template"
-        case predeterminedDrop = "predetermined_drop"
-        case dropPool = "drop_pool"
-        case remainingQuantity = "remaining_quantity"
-        case design
-        case isReady = "is_ready"
-        case status
-        case message
-        case error
-    }
-
-    var isSuccessful: Bool {
-        success == true && error == nil
-    }
-
-    var completedDesign: GeneratedCardDesign? {
-        guard design?.isCompleted == true else { return nil }
-        return design
-    }
-}
-
-struct FinalizeCrateUnboxResponse: Codable {
-    let success: Bool?
-    let drop: FinalizedDrop?
-    let dropId: Int?
-    let generatedImageUrl: String?
-    let error: String?
-    let dailyLimit: Int?
-    let opensToday: Int?
-    let isPro: Bool?
-    
-    enum CodingKeys: String, CodingKey {
-        case success
-        case drop
-        case dropId = "drop_id"
-        case generatedImageUrl = "generated_image_url"
-        case error
-        case dailyLimit = "daily_limit"
-        case opensToday = "opens_today"
-        case isPro = "is_pro"
-    }
-    
-    // Computed property to determine if the operation was successful
-    var isSuccessful: Bool {
-        if let success = success {
-            return success
-        }
-        // If success field is not present, treat absence of error as success
-        return error == nil
-    }
-}
-
-struct FinalizedDrop: Codable {
-    let id: Int?
-    let trackName: String?
-    let artistName: String?
-    let albumName: String?
-    let rarityTier: String?
-    let imageUrl: String?
-    let craftNumber: Int?
-    let generatedImageUrl: String?
-    
-    enum CodingKeys: String, CodingKey {
-        case id
-        case trackName = "track_name"
-        case artistName = "artist_name"
-        case albumName = "album_name"
-        case rarityTier = "rarity_tier"
-        case imageUrl = "image_url"
-        case craftNumber = "craft_number"
-        case generatedImageUrl = "generated_image_url"
     }
 }
 

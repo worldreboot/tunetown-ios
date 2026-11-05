@@ -37,7 +37,6 @@ struct CrateDropUI: Identifiable, Equatable {
     let borderColor: String
     let isWinner: Bool
     let craftNumber: Int?
-    let generatedCardDesign: GeneratedCardDesign?
 
     // Initialize with optional uniqueId (generates new UUID if not provided)
     init(
@@ -50,8 +49,7 @@ struct CrateDropUI: Identifiable, Equatable {
         backgroundColor: String,
         borderColor: String,
         isWinner: Bool,
-        craftNumber: Int?,
-        generatedCardDesign: GeneratedCardDesign? = nil
+        craftNumber: Int?
     ) {
         self.id = id
         self.uniqueId = uniqueId
@@ -63,7 +61,6 @@ struct CrateDropUI: Identifiable, Equatable {
         self.borderColor = borderColor
         self.isWinner = isWinner
         self.craftNumber = craftNumber
-        self.generatedCardDesign = generatedCardDesign
     }
 
     // Implement Equatable manually to ignore uniqueId if needed, or default
@@ -85,7 +82,6 @@ struct CrateDropUI: Identifiable, Equatable {
                 backgroundColor: backgroundColor,
                 borderColor: borderColor
             ),
-            generatedCardDesign: generatedCardDesign,
             droppedAt: nil
         )
     }
@@ -214,103 +210,6 @@ class CrateDetailsViewModel: ObservableObject {
         loadedCrateId = crateId
 
         state = .grid
-    }
-
-    private func waitForPreparedGeneratedCrate(purchaseId: Int, crateId: Int) async throws -> PreparedGeneratedCrateDropResponse {
-        var latest: PreparedGeneratedCrateDropResponse?
-        let maxAttempts = 36
-
-        for attempt in 1...maxAttempts {
-            let prepared = try await CrateService.shared.ensureGeneratedCrateDrop(
-                purchaseId: purchaseId,
-                crateId: crateId
-            )
-            latest = prepared
-
-            if prepared.completedDesign != nil {
-                return prepared
-            }
-
-            if let error = prepared.error {
-                throw NSError(domain: "CrateDetails", code: -1, userInfo: [NSLocalizedDescriptionKey: error])
-            }
-
-            if attempt < maxAttempts {
-                try await Task.sleep(nanoseconds: 5_000_000_000)
-            }
-        }
-
-        throw NSError(
-            domain: "CrateDetails",
-            code: -1,
-            userInfo: [NSLocalizedDescriptionKey: latest?.message ?? "Generated card is still preparing. Please try again shortly."]
-        )
-    }
-
-    private func applyPreparedGeneratedOpening(_ prepared: PreparedGeneratedCrateDropResponse, crate: PurchasedCrate) {
-        let generatedDesign = prepared.completedDesign
-        let winningTrackId = prepared.predeterminedDrop?.trackId
-            ?? prepared.predeterminedDrop?.spotifyTrackId
-            ?? prepared.predeterminedDrop?.id
-        let reservedDropId = prepared.reservedUserDropId.map(String.init)
-
-        let parsedDrops: [CrateDropUI] = (prepared.dropPool ?? []).compactMap { anyCard in
-            guard let dict = anyCard.value as? [String: Any] else { return nil }
-            guard let trackId = stringValue(dict["track_id"]) else { return nil }
-            let isWinner = trackId == winningTrackId
-
-            return CrateDropUI(
-                id: isWinner ? (reservedDropId ?? trackId) : trackId,
-                trackName: stringValue(dict["title"]) ?? "Unknown Track",
-                artistName: stringValue(dict["artist_name"]) ?? crate.artistName,
-                imageUrl: stringValue(dict["cover_url"]),
-                rarityTier: stringValue(dict["rarity"])?.lowercased() ?? "common",
-                backgroundColor: stringValue(dict["background_color"]) ?? "#23243A",
-                borderColor: stringValue(dict["border_color"]) ?? "#7F6CFF",
-                isWinner: isWinner,
-                craftNumber: intValue(dict["craft_number"]),
-                generatedCardDesign: isWinner ? generatedDesign : nil
-            )
-        }
-
-        if parsedDrops.isEmpty, let predetermined = prepared.predeterminedDrop {
-            let fallback = CrateDropUI(
-                id: reservedDropId ?? winningTrackId ?? UUID().uuidString,
-                trackName: predetermined.trackName ?? "Unknown Track",
-                artistName: crate.artistName,
-                imageUrl: predetermined.imageUrl,
-                rarityTier: predetermined.rarityTier ?? "common",
-                backgroundColor: predetermined.backgroundColor ?? "#23243A",
-                borderColor: predetermined.borderColor ?? "#7F6CFF",
-                isWinner: true,
-                craftNumber: predetermined.craftNumber,
-                generatedCardDesign: generatedDesign
-            )
-            drops = [fallback]
-            winnerDrop = fallback
-        } else {
-            drops = parsedDrops
-            randomizeDropDisplayOrder()
-            winnerDrop = drops.first(where: { $0.isWinner }) ?? drops.first
-        }
-
-        collectedTrackId = winningTrackId
-    }
-
-    private func stringValue(_ value: Any?) -> String? {
-        guard let value else { return nil }
-        if let string = value as? String { return string }
-        if let int = value as? Int { return String(int) }
-        if let double = value as? Double { return String(Int(double)) }
-        return String(describing: value)
-    }
-
-    private func intValue(_ value: Any?) -> Int? {
-        guard let value else { return nil }
-        if let int = value as? Int { return int }
-        if let double = value as? Double { return Int(double) }
-        if let string = value as? String { return Int(string) }
-        return nil
     }
 
     private func randomizeDropDisplayOrder() {
@@ -679,8 +578,7 @@ class CrateDetailsViewModel: ObservableObject {
                     backgroundColor: card.backgroundColor ?? "#23243A",
                     borderColor: card.borderColor ?? "#7F6CFF",
                     isWinner: isWinner,
-                    craftNumber: craftNumber,
-                    generatedCardDesign: isWinner ? crate.generatedCardDesign : nil
+                    craftNumber: craftNumber
                 )
             }
             randomizeDropDisplayOrder()
@@ -748,55 +646,6 @@ class CrateDetailsViewModel: ObservableObject {
         } else if errorString.contains("purchase_not_found") {
             state = .error("Purchase not found or does not belong to your account.")
         } else {
-            state = .error(error.localizedDescription)
-        }
-    }
-
-    private func finalizePreparedOpening() async {
-        guard let purchaseId = loadedPurchaseId else {
-            withAnimation {
-                state = .result
-            }
-            return
-        }
-
-        do {
-            let response = try await CrateService.shared.finalizeCrateUnbox(
-                purchaseId: purchaseId,
-                crateId: loadedCrateId ?? 0
-            )
-
-            guard response.isSuccessful else {
-                if response.error == "daily_pack_limit_reached" {
-                    if response.isPro == true {
-                        let limit = response.dailyLimit ?? 5
-                        state = .error("You've opened your \(limit) packs for today. Try again tomorrow.")
-                    } else {
-                        await MainActor.run {
-                            SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
-                                Task { @MainActor in
-                                    self.shouldDismiss = true
-                                }
-                            }
-                        }
-                    }
-                    return
-                }
-
-                state = .error(response.error ?? "Could not finalize pack opening.")
-                return
-            }
-
-            hasFinalizedOpening = true
-            updateDailyDropStatus(
-                dailyLimit: response.dailyLimit,
-                opensToday: response.opensToday,
-                isPro: response.isPro
-            )
-            withAnimation {
-                state = .result
-            }
-        } catch {
             state = .error(error.localizedDescription)
         }
     }
@@ -1557,7 +1406,7 @@ struct Pack3DRevealView: View {
                     card: drop.toUserCard(),
                     title: drop.trackName,
                     artistName: drop.artistName,
-                    imageUrl: drop.generatedCardDesign?.generatedImageUrl ?? drop.imageUrl,
+                    imageUrl: drop.imageUrl,
                     rarityTier: drop.rarityTier,
                     backgroundColor: drop.backgroundColor,
                     borderColor: drop.borderColor
@@ -4636,91 +4485,7 @@ private struct ResultCardView: View {
     let winner: CrateDropUI
     let spotifyTrackId: String?
 
-    @State private var flavorText: CardFlavorText?
-
     var body: some View {
-        if let generatedImageUrl = winner.generatedCardDesign?.generatedImageUrl,
-           let url = URL(string: generatedImageUrl) {
-            CachedAsyncImage(url: url) { phase in
-                switch phase {
-                case .empty:
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
-                        .overlay(
-                            ProgressView()
-                                .tint(.white)
-                        )
-                case .success(let image):
-                    ZStack {
-                        image
-                            .resizable()
-                            .scaledToFill()
-
-                        if let flavorText, !flavorText.lyrics.isEmpty {
-                            resultFlavorTextOverlay(flavorText)
-                        }
-                    }
-                case .failure:
-                    fallbackCard
-                @unknown default:
-                    fallbackCard
-                }
-            }
-            .frame(width: 240, height: 360)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(color: .black.opacity(0.35), radius: 18, x: 0, y: 12)
-            .task(id: "\(spotifyTrackId ?? "")-\(winner.artistName)-\(winner.trackName)") {
-                flavorText = await FlavorTextService.shared.flavorText(
-                    artistName: winner.artistName,
-                    trackName: winner.trackName,
-                    spotifyTrackId: spotifyTrackId
-                )
-            }
-        } else {
-            fallbackCard
-        }
-    }
-
-    private func resultFlavorTextOverlay(_ flavorText: CardFlavorText) -> some View {
-        VStack {
-            Spacer()
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .center, spacing: 6) {
-                    Text(flavorText.title)
-                        .font(.pokemonCardTitle(size: 30))
-                        .foregroundColor(.white.opacity(0.96))
-                        .blackTextOutline(width: 0.6)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.45)
-
-                    Spacer(minLength: 4)
-
-                    if let duration = flavorText.durationText {
-                        Text(duration)
-                            .font(.pokemonCardTitle(size: 30))
-                            .foregroundColor(.white.opacity(0.96))
-                            .blackTextOutline(width: 0.6)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.45)
-                    }
-                }
-
-                Text(flavorText.lyrics.cardFlavorParagraphText)
-                    .font(.pokemonCardBody(size: 9))
-                    .foregroundColor(.white.opacity(0.92))
-                    .blackTextOutline(width: 0.35)
-                    .lineLimit(3)
-                    .minimumScaleFactor(0.7)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .shadow(color: .black.opacity(0.525), radius: 1.5, x: 0, y: 0.75)
-            .padding(.horizontal, 19)
-            .padding(.bottom, 27)
-        }
-    }
-
-    private var fallbackCard: some View {
         CardView(
             card: winner.toUserCard(),
             cardWidth: 240,
