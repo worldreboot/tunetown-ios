@@ -272,6 +272,17 @@ struct CardView: View {
                 nativeCardContent
             }
         }
+        // Grid cards are still, so draw each one into a single offscreen image instead of
+        // compositing dozens of layers (blurs, masks, gradients, clips) per card. Measured on an
+        // iPhone 8 Plus this roughly halved the stutter of cards scrolling into view. The padding
+        // keeps the badge, which hangs past the card's corner, from being clipped. Animated cards
+        // aren't flattened: they would re-render the whole image every frame.
+        .if(!runsLoopingEffects) { view in
+            view
+                .padding(16)
+                .drawingGroup()
+                .padding(-16)
+        }
         .task(id: "\(card.spotifyTrackId ?? "")-\(card.trackName)-\(card.artistName)") {
             guard shouldOverlayFlavorText else {
                 flavorText = nil
