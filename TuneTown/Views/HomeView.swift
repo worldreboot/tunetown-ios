@@ -154,16 +154,40 @@ struct HomeView: View {
                                     }
                                 }
                                 
-                                Button(action: {
-                                    print("🎮 [HomeView] Coin display tapped, setting showRhythmGameSelection = true")
-                                    showRhythmGameSelection = true
-                                }) {
-                                    CurrencyDisplay(
-                                        amount: viewModel.inGameCurrency ?? 0.0,
-                                        size: .large
-                                    )
+                                HStack(spacing: 10) {
+                                    Button(action: {
+                                        print("🎮 [HomeView] Coin display tapped, setting showRhythmGameSelection = true")
+                                        showRhythmGameSelection = true
+                                    }) {
+                                        CurrencyDisplay(
+                                            amount: viewModel.inGameCurrency ?? 0.0,
+                                            size: .large
+                                        )
+                                    }
+                                    .buttonStyle(PlainButtonStyle())
+
+                                    // Opens the coin shop
+                                    Button(action: {
+                                        viewModel.isCoinShopVisible = true
+                                    }) {
+                                        Image(systemName: "plus")
+                                            .font(.system(size: 18, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .frame(width: 40, height: 40)
+                                            .background(
+                                                LinearGradient(
+                                                    colors: [
+                                                        Color(red: 1.0, green: 0.43, blue: 0.78),
+                                                        Color(red: 0.5, green: 0.42, blue: 1.0)
+                                                    ],
+                                                    startPoint: .topLeading,
+                                                    endPoint: .bottomTrailing
+                                                )
+                                            )
+                                            .clipShape(Circle())
+                                    }
+                                    .accessibilityLabel("Get coins")
                                 }
-                                .buttonStyle(PlainButtonStyle())
                             }
                             
                             Button(action: {
@@ -321,6 +345,17 @@ struct HomeView: View {
         }
         .sheet(isPresented: $viewModel.isConfirmModalVisible) {
             PurchaseConfirmationModal(isVisible: $viewModel.isConfirmModalVisible, viewModel: viewModel)
+        }
+        .sheet(isPresented: $viewModel.isCoinShopVisible) {
+            CoinShopView(onBalanceChanged: { balance in
+                viewModel.inGameCurrency = Double(balance)
+            })
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .coinBalanceDidChange)) { note in
+            // Coins credited outside the shop (Ask to Buy approval, a retried purchase).
+            if let balance = note.userInfo?["balance"] as? Int {
+                viewModel.inGameCurrency = Double(balance)
+            }
         }
         .sheet(isPresented: $showInviteShareOptions) {
             InviteShareOptionsModal(
@@ -493,7 +528,10 @@ struct HomeView: View {
             let session = try await SupabaseManager.client.auth.session
             currentUserId = session.user.id.uuidString
             viewModel.setUserId(session.user.id.uuidString)
-            
+
+            // Now that we're signed in, redeem any coin purchase that was paid for but not credited.
+            Task { await CoinStoreService.shared.redeemUnfinished() }
+
             // Load all data in parallel
             async let profileTask = viewModel.loadProfile()
             async let dropsTask = viewModel.loadDrops()

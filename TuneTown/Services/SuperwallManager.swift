@@ -53,6 +53,17 @@ class SuperwallManager {
             completion()
         }
     }
+
+    /// Registers a placement only the first time it happens on this install, for one-off moments
+    /// like the first crate opened ("first_crate_opened") or the first finished rhythm run
+    /// ("first_run_finished"). A paywall shows only if a Superwall campaign uses the placement
+    /// and the user matches its audience.
+    func registerFirstTime(placement: String) {
+        let key = "superwall.firstTimePlacement.\(placement)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        Superwall.shared.register(placement: placement)
+    }
     
     /// Force present a paywall at a specific placement, bypassing subscription checks
     /// This is useful when you want to show a paywall even if Superwall thinks user has subscription

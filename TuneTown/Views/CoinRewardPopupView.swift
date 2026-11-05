@@ -45,15 +45,18 @@ struct CoinRewardPopupView: View {
     let coinsAwarded: Double
     let previousBalance: Double
     let newBalance: Double
+    /// Shows a note that today's rhythm coin limit was reached.
+    let dailyCapReached: Bool
     let onDismiss: () -> Void
-    
+
     @State private var displayedBalance: Double
     @State private var animationProgress: Double = 0.0
-    
-    init(coinsAwarded: Double, previousBalance: Double, newBalance: Double, onDismiss: @escaping () -> Void) {
+
+    init(coinsAwarded: Double, previousBalance: Double, newBalance: Double, dailyCapReached: Bool = false, onDismiss: @escaping () -> Void) {
         self.coinsAwarded = coinsAwarded
         self.previousBalance = previousBalance
         self.newBalance = newBalance
+        self.dailyCapReached = dailyCapReached
         self.onDismiss = onDismiss
         _displayedBalance = State(initialValue: previousBalance)
     }
@@ -117,6 +120,14 @@ struct CoinRewardPopupView: View {
                         strokedText("+\(String(format: "%.2f", coinsAwarded))", fontSize: amountFontSize, amount: coinsAwarded)
                             .lineLimit(1)
                             .minimumScaleFactor(0.68)
+                    }
+
+                    if dailyCapReached {
+                        Text("You've reached today's coin limit from songs. Keep playing for fun and high scores; coins come back tomorrow.")
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.75))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     // Balance animation

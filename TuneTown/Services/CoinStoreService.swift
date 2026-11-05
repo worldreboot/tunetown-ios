@@ -1,0 +1,215 @@
+import Foundation
+import StoreKit
+import Supabase
+
+extension Notification.Name {
+    /// Posted after the server credits a coin purchase. `userInfo["balance"]` holds the new balance.
+    static let coinBalanceDidChange = Notification.Name("TuneTown.coinBalanceDidChange")
+}
+
+/// Sells coin packs and the one-time starter pack with StoreKit 2.
+///
+/// Coins are credited by the `redeem-coin-purchase` edge function, which checks Apple's signed
+/// transaction and credits each transaction once. A transaction is finished only after the server
+/// confirms it (or says retrying can never work), so coins aren't lost if the app is killed or the
+/// network drops mid-purchase: the transaction comes back through `Transaction.unfinished` or
+/// `Transaction.updates` and is redeemed then.
+///
+/// This service only touches its own product ids. Subscriptions stay with Superwall.
+@MainActor
+final class CoinStoreService: ObservableObject {
+    static let shared = CoinStoreService()
+
+    static let starterPackId = "com.liglius.tunetown.starterpack"
+
+    /// Coins credited per product. Must match COIN_PRODUCTS in the edge function.
+    static let coinsByProduct: [String: Int] = [
+        "com.liglius.tunetown.coins.300": 300,
+        "com.liglius.tunetown.coins.1100": 1100,
+        "com.liglius.tunetown.coins.4000": 4000,
+        "com.liglius.tunetown.coins.9000": 9000,
+        starterPackId: 1000,
+    ]
+
+    @Published private(set) var coinPacks: [Product] = []
+    @Published private(set) var starterPack: Product?
+    @Published private(set) var ownsStarterPack = false
+    @Published private(set) var isLoading = false
+    @Published private(set) var purchasingProductId: String?
+
+    private var updatesTask: Task<Void, Never>?
+    private var redeemingTransactionIds = Set<UInt64>()
+
+    private init() {}
+
+    enum PurchaseOutcome {
+        case credited(coins: Int, balance: Int)
+        case alreadyCredited
+        case pending
+        case cancelled
+    }
+
+    enum CoinStoreError: LocalizedError {
+        case notSignedIn
+        case redeemFailed(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .notSignedIn:
+                return "Sign in to buy coins."
+            case .redeemFailed(let reason):
+                return "We couldn't add your coins yet (\(reason)). If you were charged, they'll be added automatically next time you open the app."
+            }
+        }
+    }
+
+    // MARK: - Setup
+
+    /// Starts listening for transactions that finish outside a purchase call (Ask to Buy approvals,
+    /// purchases interrupted by a crash, purchases made on another device) and redeems any left over
+    /// from earlier launches. Call once at launch; calling again does nothing.
+    func start() {
+        guard updatesTask == nil else { return }
+        updatesTask = Task { [weak self] in
+            for await result in Transaction.updates {
+                await self?.handle(result)
+            }
+        }
+        Task { await redeemUnfinished() }
+    }
+
+    /// Redeems coin transactions that were paid for but never confirmed by the server.
+    /// Also call this after sign-in, since redeeming needs the signed-in user.
+    func redeemUnfinished() async {
+        for await result in Transaction.unfinished {
+            await handle(result)
+        }
+    }
+
+    func loadProducts() async {
+        guard coinPacks.isEmpty || starterPack == nil else {
+            await refreshStarterPackOwnership()
+            return
+        }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let products = try await Product.products(for: Array(Self.coinsByProduct.keys))
+            starterPack = products.first { $0.id == Self.starterPackId }
+            coinPacks = products
+                .filter { $0.id != Self.starterPackId }
+                .sorted { (Self.coinsByProduct[$0.id] ?? 0) < (Self.coinsByProduct[$1.id] ?? 0) }
+        } catch {
+            print("❌ [CoinStore] Failed to load products: \(error)")
+        }
+        await refreshStarterPackOwnership()
+    }
+
+    private func refreshStarterPackOwnership() async {
+        if case .verified = await Transaction.latest(for: Self.starterPackId) {
+            ownsStarterPack = true
+        }
+    }
+
+    // MARK: - Purchase
+
+    func purchase(_ product: Product) async throws -> PurchaseOutcome {
+        guard let userId = try? await SupabaseManager.client.auth.session.user.id else {
+            throw CoinStoreError.notSignedIn
+        }
+
+        purchasingProductId = product.id
+        defer { purchasingProductId = nil }
+
+        // appAccountToken ties the purchase to this account; the server rejects a mismatch.
+        let result = try await product.purchase(options: [.appAccountToken(userId)])
+
+        switch result {
+        case .success(let verification):
+            return try await redeem(verification, userId: userId)
+        case .pending:
+            // Ask to Buy or a payment that needs action. Transaction.updates delivers it later.
+            return .pending
+        case .userCancelled:
+            return .cancelled
+        @unknown default:
+            return .cancelled
+        }
+    }
+
+    // MARK: - Redeeming
+
+    private func handle(_ verification: VerificationResult<Transaction>) async {
+        let transaction = verification.unsafePayloadValue
+        guard Self.coinsByProduct[transaction.productID] != nil else { return }
+        guard let userId = try? await SupabaseManager.client.auth.session.user.id else { return }
+        // Bought while signed in to a different account: leave it for that account to redeem.
+        if let token = transaction.appAccountToken, token != userId { return }
+        _ = try? await redeem(verification, userId: userId)
+    }
+
+    private func redeem(_ verification: VerificationResult<Transaction>, userId: UUID) async throws -> PurchaseOutcome {
+        let transaction = verification.unsafePayloadValue
+
+        // A purchase call and the updates listener can both see the same transaction.
+        guard !redeemingTransactionIds.contains(transaction.id) else { return .alreadyCredited }
+        redeemingTransactionIds.insert(transaction.id)
+        defer { redeemingTransactionIds.remove(transaction.id) }
+
+        struct RedeemRequest: Encodable {
+            let signedTransaction: String
+        }
+        struct RedeemResponse: Decodable {
+            let credited: Bool
+            let coins: Int
+            let balance: Int?
+        }
+        struct RedeemError: Decodable {
+            let error: String?
+            let final: Bool?
+        }
+
+        do {
+            // The server checks Apple's signature itself, so the raw JWS is sent even if the
+            // local check failed; the server then rejects it as final.
+            let response: RedeemResponse = try await EdgeFunctionClient.call(
+                "redeem-coin-purchase",
+                body: RedeemRequest(signedTransaction: verification.jwsRepresentation)
+            )
+            await transaction.finish()
+
+            if transaction.productID == Self.starterPackId {
+                ownsStarterPack = true
+            }
+            if let balance = response.balance {
+                NotificationCenter.default.post(
+                    name: .coinBalanceDidChange,
+                    object: nil,
+                    userInfo: ["balance": balance]
+                )
+            }
+            print("✅ [CoinStore] \(transaction.productID): credited=\(response.credited) coins=\(response.coins)")
+            return response.credited
+                ? .credited(coins: response.coins, balance: response.balance ?? 0)
+                : .alreadyCredited
+        } catch EdgeFunctionError.httpError(_, let data) {
+            let decoded = try? JSONDecoder().decode(RedeemError.self, from: data)
+            let reason = decoded?.error ?? "server_error"
+            if decoded?.final == true {
+                // Retrying can never succeed (refunded, wrong account, unknown product...).
+                await transaction.finish()
+                print("⚠️ [CoinStore] Finished unredeemable transaction \(transaction.id): \(reason)")
+            }
+            throw CoinStoreError.redeemFailed(reason)
+        } catch {
+            // Network or decoding trouble: keep the transaction unfinished so it's retried.
+            throw CoinStoreError.redeemFailed(error.localizedDescription)
+        }
+    }
+
+    // MARK: - Display helpers
+
+    static func coins(for product: Product) -> Int {
+        coinsByProduct[product.id] ?? 0
+    }
+}

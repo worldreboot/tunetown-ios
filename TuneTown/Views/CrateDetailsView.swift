@@ -1121,6 +1121,7 @@ struct CrateDetailsView: View {
                     packArtistName: crate.artistName,
                     onClose: {
                         dismiss()
+                        showFirstCratePaywallIfNeeded()
                     }
                 )
             case .result:
@@ -1128,9 +1129,11 @@ struct CrateDetailsView: View {
                     viewModel: viewModel,
                     onDismiss: {
                         dismiss()
+                        showFirstCratePaywallIfNeeded()
                     },
                     parentDismiss: {
                         dismiss()
+                        showFirstCratePaywallIfNeeded()
                     }
                 )
             case .error(let message):
@@ -1179,6 +1182,14 @@ struct CrateDetailsView: View {
             if shouldDismiss {
                 dismiss()
             }
+        }
+    }
+
+    /// After the first crate the player has opened, show the "first_crate_opened" paywall once.
+    /// It waits a moment so the dismiss animation finishes before the paywall appears.
+    private func showFirstCratePaywallIfNeeded() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            SuperwallManager.shared.registerFirstTime(placement: "first_crate_opened")
         }
     }
 }

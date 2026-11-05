@@ -463,4 +463,24 @@ class CrateService {
             body: CrateOpenRequest(purchaseId: purchaseId)
         )
     }
+
+    /// The chance of each rarity per drop for a crate, from the same drop table the server rolls on.
+    /// Rows come back with chances that add up to 1.
+    func fetchCrateOdds(crateId: Int) async throws -> [CrateRarityOdds] {
+        let rows: [CrateRarityOdds] = try await SupabaseManager.client
+            .rpc("get_crate_odds", params: ["p_crate_id": AnyCodable(crateId)])
+            .execute()
+            .value
+        let order = ["common", "uncommon", "rare", "epic"]
+        return rows.sorted {
+            (order.firstIndex(of: normalizeRarity($0.rarity)) ?? 99) < (order.firstIndex(of: normalizeRarity($1.rarity)) ?? 99)
+        }
+    }
+}
+
+struct CrateRarityOdds: Decodable, Identifiable {
+    let rarity: String
+    let chance: Double
+
+    var id: String { rarity }
 }

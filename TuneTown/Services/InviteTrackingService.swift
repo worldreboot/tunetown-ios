@@ -85,7 +85,8 @@ class InviteTrackingService {
                     let alreadyExisting: Bool?
                     let referrerUserId: String?
                     let referrerReferralCount: Int?
-                    let lifetimeProGranted: Bool?
+                    /// Months of Pro granted to the referrer by this claim (one per qualified referral).
+                    let proMonthsGranted: Int?
                     let referral: ReferralData?
                     let error: String?
                     let errorCode: String?
@@ -119,8 +120,8 @@ class InviteTrackingService {
                     if let referralCount = response.referrerReferralCount {
                         print("📊 [InviteTrackingService] Referrer now has \(referralCount) referrals")
                     }
-                    if response.lifetimeProGranted == true {
-                        print("👑 [InviteTrackingService] Referrer earned lifetime Pro from referrals")
+                    if let months = response.proMonthsGranted, months > 0 {
+                        print("👑 [InviteTrackingService] Referrer earned \(months) month(s) of Pro from referrals")
                     }
                     // ✅ ONLY DELETE ON SUCCESS (prevents data loss on network failure)
                     clearPendingReferrerId()

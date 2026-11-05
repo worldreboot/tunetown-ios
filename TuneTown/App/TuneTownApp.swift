@@ -18,6 +18,11 @@ struct TuneTownApp: App {
         
         // Initialize AppsFlyer SDK
         AppsFlyerService.shared.initialize()
+
+        // Redeem coin purchases that finish outside the shop (Ask to Buy, interrupted purchases).
+        Task { @MainActor in
+            CoinStoreService.shared.start()
+        }
     }
     
     var body: some Scene {
