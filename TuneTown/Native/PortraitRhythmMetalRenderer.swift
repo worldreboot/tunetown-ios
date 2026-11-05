@@ -34,6 +34,8 @@ final class PortraitRhythmMetalRenderer {
     private let gpuFailure = GPUFailure()
     private var vertexBuffers: [MTLBuffer?] = [nil,nil,nil]
     private var frameIndex = 0
+    /// Vertices submitted in the last drawn frame (profiling).
+    private(set) var lastVertexCount = 0
 
     init(device: MTLDevice, assetRoot: URL) throws {
         self.device = device; self.assetRoot = assetRoot
@@ -113,6 +115,7 @@ final class PortraitRhythmMetalRenderer {
             + geometry.trackDraws(frame:frame,track:track,equalizer:equalizer) + geometry.noteDraws(frame:frame,track:track)
             + extra.foreground).filter { !$0.vertices.isEmpty }
         let count = draws.reduce(0) { $0+$1.vertices.count }
+        lastVertexCount = count
         guard count > 0 else { return false }
         let size = count * MemoryLayout<PortraitRhythmMetalVertex>.stride, slot = frameIndex % 3
         if vertexBuffers[slot] == nil || vertexBuffers[slot]!.length < size {
@@ -160,9 +163,10 @@ final class PortraitRhythmMetalRenderer {
         } catch {
             encoder.endEncoding(); throw error
         }
-        let semaphore = inFlight, failure = gpuFailure
+        let semaphore = inFlight, failure = gpuFailure, profiler = RhythmRunProfiler.shared
         command.addCompletedHandler { completed in
             if completed.status == .error { failure.store(completed.error?.localizedDescription ?? "Native GPU frame failed") }
+            profiler?.recordGPU(milliseconds: (completed.gpuEndTime - completed.gpuStartTime) * 1000)
             semaphore.signal()
         }
         command.present(drawable)

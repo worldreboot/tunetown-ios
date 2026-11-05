@@ -135,6 +135,8 @@ struct PortraitRhythmGameView: UIViewRepresentable {
 
         func draw(in view: MTKView) {
             guard !failed, let renderer, view.bounds.width > 0, view.bounds.height > 0 else { return }
+            let profiler = RhythmRunProfiler.shared
+            let profileStart = profiler?.frameStarted(state: PortraitRhythmFrame.state(parent.session.snapshot().state), preferredFPS: view.preferredFramesPerSecond)
             do {
                 if generation != parent.session.portraitRhythmGeneration {
                     generation = parent.session.portraitRhythmGeneration
@@ -154,7 +156,12 @@ struct PortraitRhythmGameView: UIViewRepresentable {
                     fail(message)
                     return
                 }
-                guard try renderer.draw(frame: frame, in: view) else { return }
+                let sessionEnd = CACurrentMediaTime()
+                let drawn = try renderer.draw(frame: frame, in: view)
+                if let profiler, let profileStart {
+                    profiler.frameFinished(start: profileStart, sessionEnd: sessionEnd, drawn: drawn, combo: frame.combo, vertices: renderer.lastVertexCount)
+                }
+                guard drawn else { return }
                 acknowledgedJudgment = max(acknowledgedJudgment, frame.judgments.last?.id ?? 0)
                 if readyGeneration != generation {
                     readyGeneration = generation

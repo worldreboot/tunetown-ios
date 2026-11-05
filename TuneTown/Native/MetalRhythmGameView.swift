@@ -1106,6 +1106,9 @@ final class MetalRhythmSession: ObservableObject {
         let frameHostTime = RhythmHostClock.now()
         while let event = inputEvents.pop() {
             let eventAudioTime = songTime(forInputHostTime: event.hostTime, fallbackAudioTime: audioTime)
+            if event.phase == .down {
+                RhythmRunProfiler.shared?.recordInput(milliseconds: RhythmHostClock.seconds(from: event.hostTime, to: frameHostTime) * 1000)
+            }
 #if DEBUG
             perfStats.recordInputLatency(
                 processLatency: RhythmHostClock.seconds(from: event.hostTime, to: frameHostTime),
