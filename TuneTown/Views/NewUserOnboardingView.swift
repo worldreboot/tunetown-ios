@@ -563,7 +563,7 @@ private struct LightweightPackPreview: View {
                         .lineLimit(1)
                 }
 
-                AsyncImage(url: URL(string: drop.coverUrl), transaction: Transaction(animation: nil)) { phase in
+                CachedAsyncImage(url: URL(string: drop.coverUrl), transaction: Transaction(animation: nil)) { phase in
                     switch phase {
                     case .success(let image):
                         image

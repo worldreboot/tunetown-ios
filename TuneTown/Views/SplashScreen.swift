@@ -21,7 +21,7 @@ struct SplashScreen: View {
             VStack(spacing: 0) {
                 // Header
                 HStack {
-                    AsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
+                    CachedAsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
                         image
                             .resizable()
                             .aspectRatio(contentMode: .fit)

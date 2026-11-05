@@ -248,7 +248,7 @@ struct CardGenerationDebugView: View {
     private var imagePreview: some View {
         if let imageUrl = albumTemplate?.generatedImageUrl ?? design?.generatedImageUrl, let url = URL(string: imageUrl) {
             debugSection("Generated Image") {
-                AsyncImage(url: url) { phase in
+                CachedAsyncImage(url: url) { phase in
                     switch phase {
                     case .empty:
                         ProgressView()
@@ -324,7 +324,7 @@ struct CardGenerationDebugView: View {
     private var debugFlavorBadgeRow: some View {
         HStack(spacing: 4) {
             ForEach(debugFlavorBadgeUrls, id: \.self) { url in
-                AsyncImage(url: url, transaction: Transaction(animation: nil)) { phase in
+                CachedAsyncImage(url: url, transaction: Transaction(animation: nil)) { phase in
                     if let image = phase.image {
                         image
                             .resizable()
@@ -924,7 +924,7 @@ struct CardGenerationDebugView: View {
     @ViewBuilder
     private func coverThumbnail(_ imageUrl: String?) -> some View {
         if let imageUrl, let url = URL(string: imageUrl) {
-            AsyncImage(url: url) { phase in
+            CachedAsyncImage(url: url) { phase in
                 switch phase {
                 case .success(let image):
                     image

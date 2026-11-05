@@ -5,13 +5,20 @@ struct PremiumCraftBadge: View {
     let fontSize: CGFloat
     let rarityTier: String?
     
-    @State private var glowProgress: Double = 0
+    /// When false the badge is drawn once, with the glow at a fixed mid level and no sheen. Grid
+    /// cards pass false: every badge on screen pulsing (its frame and two blurs, every frame) cost
+    /// about 20% CPU on an idle Library screen on an iPhone 8 Plus.
+    let animated: Bool
+
+    @State private var glowProgress: Double
     @State private var shimmerOffset: CGFloat = -100
-    
-    init(craftNumber: Int, fontSize: CGFloat, rarityTier: String? = nil) {
+
+    init(craftNumber: Int, fontSize: CGFloat, rarityTier: String? = nil, animated: Bool = true) {
         self.craftNumber = craftNumber
         self.fontSize = fontSize
         self.rarityTier = rarityTier
+        self.animated = animated
+        _glowProgress = State(initialValue: animated ? 0 : 0.5)
     }
     
     private var badgeStyle: PremiumBadgeVisual? {
@@ -133,7 +140,10 @@ struct PremiumCraftBadge: View {
                 
                 // Sheen effect overlay - only for silver (uncommon) and gold (rare) rarities
                 Group {
-                    if let rarityTier = rarityTier {
+                    if !animated {
+                        // A still sheen sits off-screen, so there is nothing to draw.
+                        EmptyView()
+                    } else if let rarityTier = rarityTier {
                         let normalized = normalizeRarity(rarityTier)
                         if normalized == "uncommon" || normalized == "rare" {
                             GeometryReader { geometry in
@@ -181,32 +191,10 @@ struct PremiumCraftBadge: View {
                 }
             }
             .onAppear {
-                // Pulsing glow animation
-                withAnimation(
-                    .easeInOut(duration: 0.8)
-                    .repeatForever(autoreverses: true)
-                ) {
-                    glowProgress = 1.0
-                }
-                
-                // Sheen sweep animation - only for silver (uncommon) and gold (rare) rarities
-                let shouldShowSheen: Bool
-                if let rarityTier = rarityTier {
-                    let normalized = normalizeRarity(rarityTier)
-                    shouldShowSheen = normalized == "uncommon" || normalized == "rare"
-                } else {
-                    // For non-library cards, show sheen for craft 1 and 2 (gold and silver)
-                    shouldShowSheen = craftNumber == 1 || craftNumber == 2
-                }
-                
-                if shouldShowSheen {
-                    withAnimation(
-                        .linear(duration: 2.5)
-                        .repeatForever(autoreverses: false)
-                    ) {
-                        shimmerOffset = badgeWidth + fontSize * 2.0
-                    }
-                }
+                if animated { startAnimations() }
+            }
+            .onChange(of: animated) { isAnimated in
+                if isAnimated { startAnimations() } else { stopAnimations() }
             }
         } else {
             // Non-premium craft number (fallback - use bronze if no rarity)
@@ -223,6 +211,36 @@ struct PremiumCraftBadge: View {
                         .fill(Color.white.opacity(0.1))
                         .frame(width: badgeWidth, height: fontSize * 2.2)
                 )
+        }
+    }
+
+    // Sheen sweep only for silver (uncommon) and gold (rare); without a rarity, craft 1 and 2.
+    private var showsSheen: Bool {
+        if let rarityTier = rarityTier {
+            let normalized = normalizeRarity(rarityTier)
+            return normalized == "uncommon" || normalized == "rare"
+        }
+        return craftNumber == 1 || craftNumber == 2
+    }
+
+    private func startAnimations() {
+        glowProgress = 0
+        withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
+            glowProgress = 1.0
+        }
+        if showsSheen {
+            shimmerOffset = -100
+            withAnimation(.linear(duration: 2.5).repeatForever(autoreverses: false)) {
+                shimmerOffset = badgeWidth + fontSize * 2.0
+            }
+        }
+    }
+
+    // Overwriting the repeatForever animations with short ones cancels them.
+    private func stopAnimations() {
+        withAnimation(.linear(duration: 0.1)) {
+            glowProgress = 0.5
+            shimmerOffset = -100
         }
     }
 }

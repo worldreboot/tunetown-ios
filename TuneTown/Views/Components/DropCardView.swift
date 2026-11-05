@@ -16,7 +16,7 @@ struct DropCardView: View {
                     .fill(Color(hex: backgroundColor) ?? Color.black)
                 
                 if let imageUrl = imageUrl, let url = URL(string: imageUrl) {
-                    AsyncImage(url: url) { phase in
+                    CachedAsyncImage(url: url) { phase in
                         switch phase {
                         case .empty:
                             ProgressView()

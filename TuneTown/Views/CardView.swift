@@ -29,6 +29,7 @@ struct CardView: View {
     @State private var titleScrollOffset: CGFloat = 0
     @State private var titleTextWidth: CGFloat = 0
     @State private var needsScrolling: Bool = false
+    @State private var idleTitleSliding = false
     @State private var titleShimmerOffset: CGFloat = -100
 
     // Epic Animation States
@@ -146,25 +147,45 @@ struct CardView: View {
 
     // MARK: - Epic Rainbow Aura
     private var epicRainbowAura: some View {
-        ZStack {
-            Color.white
-                .blur(radius: 35) // Slight increase for softer glow
-                .scaleEffect(auraScale)
-                .opacity(auraOpacity)
-        }
-        // Frame matches card size - blur will naturally extend beyond
-        .frame(width: cardWidth, height: cardHeight)
+        // Pre-rendered glow (a white card-sized blur, radius 35) instead of a live .blur, which
+        // was re-rendered every frame while it pulsed or scrolled.
+        SoftGlowShape(size: CGSize(width: cardWidth, height: cardHeight), blurRadius: 35, color: .white)
+            .scaleEffect(auraScale)
+            .opacity(auraOpacity)
         .onAppear {
-            if !animationsPaused {
+            if runsLoopingEffects {
                 startEpicAnimations()
+            } else {
+                showStaticEpicGlow()
             }
         }
-        .onChange(of: animationsPaused) { paused in
-            if paused {
-                stopEpicAnimations()
-            } else {
+        .onChange(of: animationsPaused) { _ in
+            if runsLoopingEffects {
                 startEpicAnimations()
+            } else {
+                stopEpicAnimations()
+                showStaticEpicGlow()
             }
+        }
+    }
+
+    /// Looping effects (the epic pulse, the metallic title sheen) only run on large cards such as
+    /// card details and the reveal. In grids, many cards on screen each animating every frame kept
+    /// the main thread busy (about 50% CPU on an idle Library screen on an iPhone 8 Plus) and
+    /// dropped frames while scrolling. Grid cards show the effects at a fixed, mid-level look.
+    private var runsLoopingEffects: Bool {
+        !animationsPaused && cardWidth >= 230
+    }
+
+    /// The epic glow at a fixed level between the pulse's low and high points.
+    private func showStaticEpicGlow() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            auraScale = 1.07
+            auraOpacity = 0.65
+            titleLightOpacity = 0.5
+            titleBlurRadius = 2.0
         }
     }
     
@@ -203,11 +224,14 @@ struct CardView: View {
 
             // OPTIMIZATION 2: Shadow with opacity instead of conditional view
             // Using opacity is more performant than adding/removing views from the hierarchy
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color.black.opacity(0.3))
-                .blur(radius: 8) // Pre-calculated blur
+            // Pre-rendered once per card size instead of a live .blur(radius: 8) on every card.
+            SoftGlowShape(
+                size: CGSize(width: cardWidth, height: cardHeight),
+                cornerRadius: 28,
+                blurRadius: 8,
+                color: UIColor.black.withAlphaComponent(0.3)
+            )
                 .offset(y: 4)
-                .frame(width: cardWidth, height: cardHeight)
                 .opacity(isPressed ? 0 : 1)
 
             // Content
@@ -221,20 +245,21 @@ struct CardView: View {
             }
         }
         .scaleEffect(isPressed ? 0.96 : 1.0)
-        // OPTIMIZATION 2: Conditional 3D Transforms
-        // Only apply if strictly necessary, as 3D transforms force a new render pass
-        .rotation3DEffect(
-            .degrees(rotationX),
-            axis: (x: 1, y: 0, z: 0),
-            perspective: 0.5
-        )
-        .rotation3DEffect(
-            .degrees(rotationY),
-            axis: (x: 0, y: 1, z: 0),
-            perspective: 0.5
-        )
+        // 3D transforms force a separate render pass, so they're only applied on cards that can
+        // actually tilt (enable3DGestures); the angles are always 0 otherwise.
         .if(enable3DGestures) { view in
-            view.gesture(dragGesture)
+            view
+                .rotation3DEffect(
+                    .degrees(rotationX),
+                    axis: (x: 1, y: 0, z: 0),
+                    perspective: 0.5
+                )
+                .rotation3DEffect(
+                    .degrees(rotationY),
+                    axis: (x: 0, y: 1, z: 0),
+                    perspective: 0.5
+                )
+                .gesture(dragGesture)
         }
     }
 
@@ -248,6 +273,20 @@ struct CardView: View {
                 nativeCardContent
             }
         }
+        // Grid cards are still, so draw each one into a single offscreen image instead of
+        // compositing dozens of layers (blurs, masks, gradients, clips) per card. Measured on an
+        // iPhone 8 Plus this roughly halved the stutter of cards scrolling into view. The padding
+        // keeps the badge, which hangs past the card's corner, from being clipped. Animated cards
+        // aren't flattened: they would re-render the whole image every frame.
+        .if(!runsLoopingEffects) { view in
+            view
+                .padding(16)
+                .drawingGroup()
+                .padding(-16)
+        }
+        .overlayPreferenceValue(SlidingTitleBoundsKey.self) { bounds in
+            slidingTitleOverlay(bounds)
+        }
         .task(id: "\(card.spotifyTrackId ?? "")-\(card.trackName)-\(card.artistName)") {
             guard shouldOverlayFlavorText else {
                 flavorText = nil
@@ -255,7 +294,7 @@ struct CardView: View {
                 resolvedGenreIconName = nil
                 return
             }
-            flavorText = await FlavorTextService.shared.flavorText(
+            let loadedFlavorText = await FlavorTextService.shared.flavorText(
                 artistName: card.artistName,
                 trackName: card.trackName,
                 spotifyTrackId: card.spotifyTrackId
@@ -264,12 +303,12 @@ struct CardView: View {
                 spotifyTrackId: card.spotifyTrackId,
                 artistSpotifyId: card.artistSpotifyId
             )
+            guard !Task.isCancelled else { return }
+            // Set everything together so the card re-renders once, not three times, as it
+            // scrolls into view.
+            flavorText = loadedFlavorText
             resolvedGenreIconName = metadata?.genreIconName
-            if card.spotifyPopularity == nil {
-                resolvedSpotifyPopularity = metadata?.popularity
-            } else {
-                resolvedSpotifyPopularity = nil
-            }
+            resolvedSpotifyPopularity = card.spotifyPopularity == nil ? metadata?.popularity : nil
         }
     }
 
@@ -302,7 +341,7 @@ struct CardView: View {
     }
 
     private func generatedCardContent(imageUrl: String) -> some View {
-        AsyncImage(url: URL(string: imageUrl), transaction: Transaction(animation: nil)) { phase in
+        CachedAsyncImage(url: URL(string: imageUrl), transaction: Transaction(animation: nil)) { phase in
             if let image = phase.image {
                 ZStack {
                     image
@@ -377,7 +416,7 @@ struct CardView: View {
     private var albumFlavorBadgeRow: some View {
         HStack(spacing: max(3, cardWidth * 0.012)) {
             ForEach(albumFlavorBadgeUrls, id: \.self) { url in
-                AsyncImage(url: url, transaction: Transaction(animation: nil)) { phase in
+                CachedAsyncImage(url: url, transaction: Transaction(animation: nil)) { phase in
                     if let image = phase.image {
                         image
                             .resizable()
@@ -426,7 +465,7 @@ struct CardView: View {
         ZStack {
             // OPTIMIZATION 4: Transaction animation nil
             // Prevents fading animation when used in scrolling lists/reels
-            AsyncImage(url: URL(string: card.imageUrl), transaction: Transaction(animation: nil)) { phase in
+            CachedAsyncImage(url: URL(string: card.imageUrl), transaction: Transaction(animation: nil)) { phase in
                 if let image = phase.image {
                     image.resizable().aspectRatio(contentMode: .fill)
                 } else {
@@ -489,7 +528,11 @@ struct CardView: View {
                 bottomLeadingRadius: 28,
                 bottomTrailingRadius: 28,
                 isOpenTop: true,
-                isPaused: animationsPaused
+                // The shimmer redraws the border's Canvas every frame (TimelineView at 60 Hz),
+                // inside a drawingGroup. On grid cards that meant every visible card redrawing on
+                // the main thread each frame: 35-50% CPU on idle card screens and dropped frames
+                // while scrolling. Grid cards draw it once; large cards keep the shimmer.
+                isPaused: !runsLoopingEffects
             )
         }
         .frame(width: cardWidth, height: cardHeight * 0.4)
@@ -553,9 +596,16 @@ struct CardView: View {
             ZStack(alignment: .leading) {
                 titleTextContent
                     .offset(x: currentTitleOffset) // Use helper
-                sheenOverlay
+                // The sheen only shows while it sweeps. On grid cards it sat off-screen but still
+                // rendered a mask built from a second copy of every title layer, blur included:
+                // the biggest single cost of a card scrolling into view.
+                if runsLoopingEffects {
+                    sheenOverlay
+                }
             }
             .frame(height: titleCalculatedFontSize * 1.4)
+        } else if !runsLoopingEffects {
+            idleSlideTitle
         } else {
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
@@ -608,6 +658,102 @@ struct CardView: View {
         }
     }
 
+    // MARK: - Grid card title
+
+    /// Width the title gets inside a card (textContentArea pads 18 pt on each side).
+    private var gridTitleWidth: CGFloat { cardWidth - 36 }
+
+    /// Grid cards show long titles cut off with "…". Once nothing has scrolled for a second, the
+    /// title slides once to show the full name and back (a couple of cards at a time).
+    /// An endless marquee on every grid card, where almost every title overflows, kept the main
+    /// thread busy re-rendering titles and their glow every frame.
+    private var idleSlideTitle: some View {
+        titleTextContent
+            .frame(width: gridTitleWidth)
+            // While sliding, this copy (inside the flattened card) is hidden and the moving title
+            // is drawn on top of the card by slidingTitleOverlay, so the card's image isn't
+            // redrawn every frame of the slide.
+            .opacity(idleTitleSliding ? 0 : 1)
+            .frame(height: titleCalculatedFontSize * 1.4)
+            .anchorPreference(key: SlidingTitleBoundsKey.self, value: .bounds) { bounds in
+                idleTitleSliding ? bounds : nil
+            }
+            .background(
+            // Measures the full title once (hidden, plain text in the same font).
+            Text(card.trackName)
+                .font(.monumentExtended(size: titleCalculatedFontSize))
+                .fontWeight(.bold)
+                .lineLimit(1)
+                .fixedSize()
+                .hidden()
+                .background(
+                    GeometryReader { textGeo in
+                        Color.clear.preference(key: TextWidthPreferenceKey.self, value: textGeo.size.width)
+                    }
+                )
+        )
+        .onPreferenceChange(TextWidthPreferenceKey.self) { width in
+            titleTextWidth = width
+            needsScrolling = width > gridTitleWidth
+        }
+        .task(id: needsScrolling && !animationsPaused) {
+            guard needsScrolling && !animationsPaused else { return }
+            await runIdleTitleSlide(totalWidth: titleTextWidth)
+        }
+    }
+
+    /// The sliding title, drawn over the card at the hidden title's position.
+    @ViewBuilder
+    private func slidingTitleOverlay(_ bounds: Anchor<CGRect>?) -> some View {
+        if let bounds {
+            GeometryReader { proxy in
+                let rect = proxy[bounds]
+                titleTextContent
+                    .fixedSize(horizontal: true, vertical: false)
+                    .offset(x: titleScrollOffset)
+                    .frame(width: rect.width, alignment: .leading)
+                    // Room above and below for the glow, then clip, then restore the height.
+                    .padding(.vertical, 5)
+                    .frame(height: rect.height + 10)
+                    .clipped()
+                    .padding(.vertical, -5)
+                    .position(x: rect.midX, y: rect.midY)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    @MainActor
+    private func runIdleTitleSlide(totalWidth: CGFloat) async {
+        let slides = TitleSlideCoordinator.shared
+        guard await slides.beginSlide(afterStillFor: 1.0) else { return }
+        defer { slides.endSlide() }
+
+        let overflow = totalWidth - gridTitleWidth + 4
+        let duration = max(2.0, Double(overflow) / 30.0)
+
+        // Swap in the full-width title first, so the slide animates from its starting position.
+        idleTitleSliding = true
+        try? await Task.sleep(for: .milliseconds(50))
+
+        withAnimation(.easeInOut(duration: duration)) { titleScrollOffset = -overflow }
+        guard await slides.sleepWhileStill(duration + 1.0) else { return endIdleTitleSlide() }
+        withAnimation(.easeInOut(duration: duration)) { titleScrollOffset = 0 }
+        guard await slides.sleepWhileStill(duration) else { return endIdleTitleSlide() }
+        endIdleTitleSlide()
+    }
+
+    /// Back to the cut-off title, with no animation (also when scrolling starts mid-slide).
+    @MainActor
+    private func endIdleTitleSlide() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            titleScrollOffset = 0
+            idleTitleSliding = false
+        }
+    }
+
     private var sheenOverlay: some View {
         Group {
             let normalized = normalizeRarity(card.rarityTier)
@@ -639,15 +785,15 @@ struct CardView: View {
                             .frame(width: availableTextWidth, alignment: .leading)
                     )
                     .onAppear {
-                        if !animationsPaused {
+                        if runsLoopingEffects {
                             startSheenAnimation()
                         }
                     }
-                    .onChange(of: animationsPaused) { paused in
-                        if paused {
-                            stopSheenAnimation()
-                        } else {
+                    .onChange(of: animationsPaused) { _ in
+                        if runsLoopingEffects {
                             startSheenAnimation()
+                        } else {
+                            stopSheenAnimation()
                         }
                     }
             }
@@ -694,7 +840,7 @@ struct CardView: View {
                             .drawingGroup()
                     }
 
-                    PremiumCraftBadge(craftNumber: craftNumber, fontSize: craftCalculatedFontSize, rarityTier: card.rarityTier)
+                    PremiumCraftBadge(craftNumber: craftNumber, fontSize: craftCalculatedFontSize, rarityTier: card.rarityTier, animated: runsLoopingEffects)
                         .overlay(
                             ZStack {
                                 // Rare "Soft Gold Bloom" for Badge (behind text)
@@ -877,6 +1023,60 @@ struct TextWidthPreferenceKey: PreferenceKey {
     }
 }
 
+/// Where a grid card's title is while it slides (nil otherwise).
+struct SlidingTitleBoundsKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
+/// Lets long titles on grid cards slide only while nothing is scrolling, a couple at a time.
+@MainActor
+final class TitleSlideCoordinator {
+    static let shared = TitleSlideCoordinator()
+
+    /// Each sliding title re-renders its (flattened) card every frame, so keep it to a few.
+    private let maxConcurrentSlides = 2
+    private var activeSlides = 0
+
+    /// UIScrollView runs the main run loop in tracking mode while dragging and decelerating.
+    var isScrolling: Bool { RunLoop.main.currentMode == .tracking }
+
+    /// Waits until nothing has scrolled for `seconds` and a slide slot is free.
+    /// Returns false if the waiting task was cancelled (the card went away).
+    func beginSlide(afterStillFor seconds: Double) async -> Bool {
+        while !Task.isCancelled {
+            var still = 0.0
+            while still < seconds {
+                try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return false }
+                still = isScrolling ? 0 : still + 0.1
+            }
+            if activeSlides < maxConcurrentSlides {
+                activeSlides += 1
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return false
+    }
+
+    func endSlide() {
+        activeSlides = max(0, activeSlides - 1)
+    }
+
+    /// Sleeps, returning false early if scrolling starts or the task is cancelled.
+    func sleepWhileStill(_ seconds: Double) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled || isScrolling { return false }
+        }
+        return true
+    }
+}
+
 struct CardFaceView: View {
     let card: UserCard
     let cardWidth: CGFloat
@@ -973,7 +1173,7 @@ struct CardFaceView: View {
 
     private var topHalfImage: some View {
         ZStack {
-            AsyncImage(url: URL(string: card.imageUrl), transaction: Transaction(animation: nil)) { phase in
+            CachedAsyncImage(url: URL(string: card.imageUrl), transaction: Transaction(animation: nil)) { phase in
                 if let image = phase.image {
                     image.resizable().aspectRatio(contentMode: .fill)
                 } else {

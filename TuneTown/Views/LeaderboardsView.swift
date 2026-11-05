@@ -235,7 +235,7 @@ struct NetWorthLeaderboardRow: View {
             
             // Avatar
             if let avatarUrl = entry.avatarUrl, let url = URL(string: avatarUrl) {
-                AsyncImage(url: url) { image in
+                CachedAsyncImage(url: url) { image in
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fill)
@@ -265,7 +265,7 @@ struct NetWorthLeaderboardRow: View {
             
             // Net Worth (Card Value + Coins)
             HStack(spacing: 4) {
-                AsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
+                CachedAsyncImage(url: Bundle.main.url(forResource: "currency-icon", withExtension: "png")) { image in
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fit)

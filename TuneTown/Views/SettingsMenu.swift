@@ -95,7 +95,7 @@ struct SettingsMenu: View {
                             VStack(spacing: 16) {
                                 // Avatar
                                 if let avatarUrl = localAvatarUrl ?? userProfile?.avatarUrl, let url = URL(string: avatarUrl) {
-                                    AsyncImage(url: url) { phase in
+                                    CachedAsyncImage(url: url) { phase in
                                         switch phase {
                                         case .empty:
                                             ProgressView()

@@ -95,7 +95,7 @@ struct ProfilePicture: View {
         ZStack(alignment: .topTrailing) {
             Group {
                 if let avatarUrl = avatarUrl, let url = URL(string: avatarUrl) {
-                    AsyncImage(url: url) { phase in
+                    CachedAsyncImage(url: url) { phase in
                         switch phase {
                         case .empty:
                             ProgressView()
@@ -714,7 +714,7 @@ struct ArtistTileView: View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
                 if let imageUrl = tile.artistImageUrl, let url = URL(string: imageUrl) {
-                    AsyncImage(url: url) { phase in
+                    CachedAsyncImage(url: url) { phase in
                         switch phase {
                         case .empty:
                             ProgressView()
@@ -794,7 +794,7 @@ struct AlbumTileView: View {
                 .fill(Color(hex: tile.backgroundColor ?? "#2A2A2A") ?? Color(red: 42/255, green: 42/255, blue: 42/255))
             
             if let bgImageUrl = tile.backgroundImageUrl, let url = URL(string: bgImageUrl) {
-                AsyncImage(url: url) { phase in
+                CachedAsyncImage(url: url) { phase in
                     if case .success(let image) = phase {
                         image
                             .resizable()
@@ -805,7 +805,7 @@ struct AlbumTileView: View {
             }
             
             if let albumImageUrl = tile.albumImageUrl, let url = URL(string: albumImageUrl) {
-                AsyncImage(url: url) { phase in
+                CachedAsyncImage(url: url) { phase in
                     if case .success(let image) = phase {
                         image
                             .resizable()
@@ -849,7 +849,7 @@ struct PictureTileView: View {
     var body: some View {
         Group {
             if let pictureUrl = tile.pictureUrl, let url = URL(string: pictureUrl) {
-                AsyncImage(url: url) { phase in
+                CachedAsyncImage(url: url) { phase in
                     switch phase {
                     case .empty:
                         ProgressView()
@@ -1030,7 +1030,7 @@ struct InviteProUnlockBanner: View {
                     .fill(Color.white.opacity(0.16))
 
                 if let avatarUrl = profile.avatarUrl, let url = URL(string: avatarUrl) {
-                    AsyncImage(url: url) { phase in
+                    CachedAsyncImage(url: url) { phase in
                         if let image = phase.image {
                             image
                                 .resizable()
@@ -3396,7 +3396,7 @@ struct UserSearchResultRow: View {
     
     var body: some View {
         HStack(spacing: 12) {
-            AsyncImage(url: URL(string: user.avatarUrl ?? "")) { phase in
+            CachedAsyncImage(url: URL(string: user.avatarUrl ?? "")) { phase in
                 switch phase {
                 case .empty:
                     ProgressView()
@@ -3465,7 +3465,7 @@ struct FriendRow: View {
     var body: some View {
         NavigationLink(destination: ProfileView(targetUserId: friendship.otherUserId)) {
             HStack(spacing: 12) {
-                AsyncImage(url: URL(string: friendship.otherUser.avatarUrl ?? "")) { phase in
+                CachedAsyncImage(url: URL(string: friendship.otherUser.avatarUrl ?? "")) { phase in
                     switch phase {
                     case .empty:
                         ProgressView()
@@ -3532,7 +3532,7 @@ struct FriendRequestRow: View {
     var body: some View {
         NavigationLink(destination: ProfileView(targetUserId: friendship.otherUserId)) {
             HStack(spacing: 12) {
-                AsyncImage(url: URL(string: friendship.otherUser.avatarUrl ?? "")) { phase in
+                CachedAsyncImage(url: URL(string: friendship.otherUser.avatarUrl ?? "")) { phase in
                     switch phase {
                     case .empty:
                         ProgressView()

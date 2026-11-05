@@ -387,7 +387,7 @@ struct ArtistPreview: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             if let artist = artist, let imageUrl = artist.imageUrl, let url = URL(string: imageUrl) {
-                AsyncImage(url: url) { phase in
+                CachedAsyncImage(url: url) { phase in
                     if case .success(let image) = phase {
                         image
                             .resizable()
@@ -423,7 +423,7 @@ struct AlbumPreview: View {
                 .fill(Color(hex: backgroundColor) ?? Color(red: 42/255, green: 42/255, blue: 42/255))
             
             if let bgImage = backgroundImage, let url = URL(string: bgImage.imageUrl ?? "") {
-                AsyncImage(url: url) { phase in
+                CachedAsyncImage(url: url) { phase in
                     if case .success(let image) = phase {
                         image
                             .resizable()
@@ -434,7 +434,7 @@ struct AlbumPreview: View {
             }
             
             if let album = album, let url = URL(string: album.imageUrl ?? "") {
-                AsyncImage(url: url) { phase in
+                CachedAsyncImage(url: url) { phase in
                     if case .success(let image) = phase {
                         image
                             .resizable()
@@ -563,7 +563,7 @@ struct TileOptionRowContent: View {
         HStack(spacing: 16) {
             Group {
                 if let imageUrl = imageUrl, let url = URL(string: imageUrl) {
-                    AsyncImage(url: url) { phase in
+                    CachedAsyncImage(url: url) { phase in
                         if case .success(let image) = phase {
                             image
                                 .resizable()
@@ -710,7 +710,7 @@ struct ArtistSelectionModal: View {
                                         HStack(spacing: 16) {
                                             Group {
                                                 if let imageUrl = artist.imageUrl, let url = URL(string: imageUrl) {
-                                                    AsyncImage(url: url) { phase in
+                                                    CachedAsyncImage(url: url) { phase in
                                                         if case .success(let image) = phase {
                                                             image
                                                                 .resizable()
@@ -969,7 +969,7 @@ struct AlbumSelectionModal: View {
                                         HStack(spacing: 16) {
                                             Group {
                                                 if let imageUrl = album.imageUrl, let url = URL(string: imageUrl) {
-                                                    AsyncImage(url: url) { phase in
+                                                    CachedAsyncImage(url: url) { phase in
                                                         if case .success(let image) = phase {
                                                             image
                                                                 .resizable()

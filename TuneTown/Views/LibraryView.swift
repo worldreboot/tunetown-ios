@@ -792,7 +792,7 @@ struct ArtistCardView: View {
                 ZStack {
                     // Artist Image
                     if let imageUrl = artist.artistImageUrl, let url = URL(string: imageUrl) {
-                        AsyncImage(url: url) { phase in
+                        CachedAsyncImage(url: url) { phase in
                             switch phase {
                             case .empty:
                                 ProgressView()

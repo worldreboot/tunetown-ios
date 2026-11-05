@@ -163,7 +163,7 @@ struct PackOpeningDebugView: View {
 
     private func artistResultRow(_ crate: ArtistCrate) -> some View {
         HStack(spacing: 12) {
-            AsyncImage(url: URL(string: crate.imageUrl ?? "")) { phase in
+            CachedAsyncImage(url: URL(string: crate.imageUrl ?? "")) { phase in
                 switch phase {
                 case .success(let image):
                     image

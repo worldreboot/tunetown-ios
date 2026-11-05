@@ -78,7 +78,7 @@ struct SongdleView: View {
                 .foregroundColor(.white.opacity(0.55))
             
             if let urlString = viewModel.clues.coverUrl, let url = URL(string: urlString) {
-                AsyncImage(url: url) { image in
+                CachedAsyncImage(url: url) { image in
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fill)
@@ -323,7 +323,7 @@ struct SongdleView: View {
     private func coverImage(_ urlString: String?, size: CGFloat) -> some View {
         Group {
             if let urlString, let url = URL(string: urlString) {
-                AsyncImage(url: url) { image in
+                CachedAsyncImage(url: url) { image in
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fill)
