@@ -577,7 +577,10 @@ struct CardView: View {
 
     @ViewBuilder
     private var titleView: some View {
-        if !enableScrollAnimation {
+        // Grid cards truncate long titles instead of scrolling them. At grid size almost every
+        // title overflows, so nearly every card ran an endless marquee that re-rendered its
+        // blurred glow and sheen mask each frame (most of the Library's idle CPU and scroll jank).
+        if !enableScrollAnimation || !runsLoopingEffects {
             ZStack(alignment: .leading) {
                 titleTextContent
                     .offset(x: currentTitleOffset) // Use helper
