@@ -1,0 +1,159 @@
+# Codemagic CI: builds TuneTown on a cloud Mac and uploads it to TestFlight.
+# One-time account setup: docs/release-build/CODEMAGIC_SETUP.md
+workflows:
+  # Unit tests on a simulator for every pull request. No signing, so it needs no secrets.
+  ios-tests:
+    name: iOS unit tests
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      vars:
+        XCODE_PROJECT: TuneTown.xcodeproj
+        XCODE_SCHEME: TuneTown
+      xcode: latest
+    triggering:
+      events:
+        - pull_request
+      branch_patterns:
+        - pattern: '*'
+          include: true
+          source: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Unit tests
+        script: |
+          xcode-project run-tests \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+        test_report: build/ios/test/*.xml
+    artifacts:
+      - /tmp/xcodebuild_logs/*.log
+
+  ios-testflight:
+    name: iOS TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      # Name of the App Store Connect API key added in Codemagic (Team settings > Integrations)
+      app_store_connect: Tune64 App Store Connect
+    environment:
+      groups:
+        - ios_signing # CERTIFICATE_PRIVATE_KEY
+        - sentry # SENTRY_DSN, SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT
+      vars:
+        BUNDLE_ID: com.liglius.tunetown
+        XCODE_PROJECT: TuneTown.xcodeproj
+        XCODE_SCHEME: TuneTown
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          brew install xcodegen
+          xcodegen generate
+      # A failing test stops the build before anything is uploaded to TestFlight.
+      - name: Unit tests
+        script: |
+          xcode-project run-tests \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+        test_report: build/ios/test/*.xml
+      - name: Set up code signing
+        script: |
+          keychain initialize
+          # Without --strict-match-identifier this also covers the
+          # com.liglius.tunetown.OneSignalNotificationServiceExtension profile.
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Set build number
+        script: |
+          APP_ID=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json | jq -r '.[0].id')
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_ID" || echo 0)
+          NEXT=$((LATEST + 1))
+          echo "Build number: $NEXT"
+          for plist in TuneTown/Info.plist OneSignalNotificationServiceExtension/Info.plist; do
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEXT" "$plist"
+          done
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --archive-xcargs "SENTRY_DSN=$SENTRY_DSN"
+      - name: Upload debug symbols to Sentry
+        script: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN not set, skipping dSYM upload"
+            exit 0
+          fi
+          brew install getsentry/tools/sentry-cli
+          sentry-cli debug-files upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" build/ios/xcarchive
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+
+  # Development-signed build for installing straight onto a registered iPhone from Windows.
+  # No triggering: start it with scripts/windows/install-build.ps1 or from the Codemagic UI.
+  ios-dev-device:
+    name: iOS dev build (install from Windows)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: Tune64 App Store Connect
+    environment:
+      groups:
+        - ios_signing # CERTIFICATE_PRIVATE_KEY, IOS_DEVICE_UDID
+        - sentry
+      vars:
+        BUNDLE_ID: com.liglius.tunetown
+        XCODE_PROJECT: TuneTown.xcodeproj
+        XCODE_SCHEME: TuneTown
+        BUILD_CONFIG: Debug # install-build.ps1 -Release overrides this
+      xcode: latest
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Register iPhone
+        script: |
+          if [ -z "$IOS_DEVICE_UDID" ]; then
+            echo "IOS_DEVICE_UDID not set, using devices already registered in the Developer Portal"
+            exit 0
+          fi
+          app-store-connect devices register --name "Tune64 dev iPhone" --udid "$IOS_DEVICE_UDID" --ignore-registration-errors
+      - name: Use development push entitlement
+        script: |
+          # The checked-in entitlements say production; development profiles only allow development.
+          /usr/libexec/PlistBuddy -c "Set :aps-environment development" TuneTown/TuneTown.entitlements
+      - name: Set up code signing
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_DEVELOPMENT --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --config "$BUILD_CONFIG" \
+            --archive-xcargs "SENTRY_DSN=$SENTRY_DSN"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
