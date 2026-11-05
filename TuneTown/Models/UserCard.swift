@@ -13,8 +13,6 @@ struct UserCard: Codable, Identifiable, Hashable {
     let artistSpotifyId: String?
     let paletteAlbumSpotifyId: String?
     let albumArtPalettes: AlbumArtPalettes?
-    let generatedCardDesign: GeneratedCardDesign?
-    let albumCardTemplate: AlbumCardTemplate?
     let droppedAt: String?
 
     init(
@@ -30,8 +28,6 @@ struct UserCard: Codable, Identifiable, Hashable {
         artistSpotifyId: String? = nil,
         paletteAlbumSpotifyId: String?,
         albumArtPalettes: AlbumArtPalettes?,
-        generatedCardDesign: GeneratedCardDesign? = nil,
-        albumCardTemplate: AlbumCardTemplate? = nil,
         droppedAt: String?
     ) {
         self.id = id
@@ -46,8 +42,6 @@ struct UserCard: Codable, Identifiable, Hashable {
         self.artistSpotifyId = artistSpotifyId
         self.paletteAlbumSpotifyId = paletteAlbumSpotifyId
         self.albumArtPalettes = albumArtPalettes
-        self.generatedCardDesign = generatedCardDesign
-        self.albumCardTemplate = albumCardTemplate
         self.droppedAt = droppedAt
     }
 
@@ -64,8 +58,6 @@ struct UserCard: Codable, Identifiable, Hashable {
         case artistSpotifyId = "artist_spotify_id"
         case paletteAlbumSpotifyId = "palette_album_spotify_id"
         case albumArtPalettes = "album_art_palettes"
-        case generatedCardDesign = "generated_card_design"
-        case albumCardTemplate = "album_card_template"
         case droppedAt = "dropped_at"
     }
 }

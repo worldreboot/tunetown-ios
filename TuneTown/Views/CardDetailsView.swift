@@ -9,7 +9,6 @@ struct CardDetailsView: View {
 
     @State private var cardData: CardData?
     @State private var isLoading = true
-    @State private var isGeneratingDesign = false
     @State private var errorMessage: String?
     @State private var audioPlayer: AVPlayer? // Audio player for background preview playback
 
@@ -53,20 +52,12 @@ struct CardDetailsView: View {
                             artistSpotifyId: cardData.artistSpotifyId,
                             paletteAlbumSpotifyId: cardData.paletteAlbumSpotifyId,
                             albumArtPalettes: cardData.albumArtPalettes,
-                            generatedCardDesign: cardData.generatedCardDesign,
-                            albumCardTemplate: cardData.albumCardTemplate,
                             droppedAt: nil
                         ),
                         cardWidth: min(UIScreen.main.bounds.width * 0.75, 300),
                         cardHeight: min(UIScreen.main.bounds.width * 0.75 * 1.6, 480),
                         onPress: {}
                     )
-
-                    if isGeneratingDesign {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: Color(red: 127/255, green: 108/255, blue: 255/255)))
-                            .padding(.top, 12)
-                    }
 
                     Spacer()
                 }
@@ -131,7 +122,6 @@ struct CardDetailsView: View {
                 let backgroundColor: String?
                 let borderColor: String?
                 let albumArtPalettes: [AlbumArtPalettes]?
-                let generatedCardDesigns: [GeneratedCardDesign]?
 
                 enum CodingKeys: String, CodingKey {
                     case id
@@ -149,7 +139,6 @@ struct CardDetailsView: View {
                     case backgroundColor = "background_color"
                     case borderColor = "border_color"
                     case albumArtPalettes = "album_art_palettes"
-                    case generatedCardDesigns = "generated_card_designs"
                 }
 
                 init(from decoder: Decoder) throws {
@@ -169,7 +158,6 @@ struct CardDetailsView: View {
                     paletteAlbumSpotifyId = try container.decodeIfPresent(String.self, forKey: .paletteAlbumSpotifyId)
                     backgroundColor = try container.decodeIfPresent(String.self, forKey: .backgroundColor)
                     borderColor = try container.decodeIfPresent(String.self, forKey: .borderColor)
-                    generatedCardDesigns = try container.decodeIfPresent([GeneratedCardDesign].self, forKey: .generatedCardDesigns)
 
                     // Handle album_art_palettes which can be an array, a single object, or null
                     if container.contains(.albumArtPalettes) {
@@ -209,21 +197,6 @@ struct CardDetailsView: View {
                     album_art_palettes (
                         background_color,
                         border_color
-                    ),
-                    generated_card_designs (
-                        id,
-                        user_drop_id,
-                        user_id,
-                        status,
-                        generated_image_url,
-                        storage_path,
-                        template_id,
-                        model,
-                        prompt_version,
-                        error_message,
-                        created_at,
-                        updated_at,
-                        completed_at
                     )
                 """)
                 .eq("id", value: cardId)
@@ -260,20 +233,9 @@ struct CardDetailsView: View {
                     spotifyTrackId: response.spotifyTrackId,
                     artistSpotifyId: response.artistSpotifyId,
                     paletteAlbumSpotifyId: response.paletteAlbumSpotifyId,
-                    albumArtPalettes: palettes,
-                    generatedCardDesign: response.generatedCardDesigns?.first(where: { $0.isCompleted }),
-                    albumCardTemplate: nil
+                    albumArtPalettes: palettes
                 )
                 self.isLoading = false
-            }
-
-            if let albumKey = response.paletteAlbumSpotifyId,
-               let albumTemplate = try? await GeneratedCardDesignService.shared.fetchCompletedAlbumTemplate(albumKey: albumKey) {
-                await applyAlbumTemplate(albumTemplate, for: response.id)
-            } else if response.paletteAlbumSpotifyId != nil {
-                await generateAlbumTemplateIfNeeded(for: response.id)
-            } else if response.generatedCardDesigns?.first(where: { $0.isCompleted }) == nil {
-                await generateDesignIfNeeded(for: response.id)
             }
 
             // Start playing preview when card data is loaded and has track ID
@@ -286,166 +248,6 @@ struct CardDetailsView: View {
                 isLoading = false
             }
         }
-    }
-
-    private func generateDesignIfNeeded(for cardId: Int) async {
-        await MainActor.run {
-            isGeneratingDesign = true
-        }
-        defer {
-            Task { @MainActor in
-                isGeneratingDesign = false
-            }
-        }
-
-        do {
-            guard let design = try await GeneratedCardDesignService.shared.generateDesign(userDropId: cardId) else {
-                return
-            }
-
-            if design.isCompleted {
-                await applyGeneratedDesign(design, for: cardId)
-                return
-            }
-
-            guard design.isProcessing else {
-                print("Card design generation failed: \(design.errorMessage ?? "unknown error")")
-                return
-            }
-
-            await pollGeneratedDesign(designId: design.id, for: cardId)
-        } catch {
-            print("Failed to generate card design: \(error)")
-        }
-    }
-
-    private func generateAlbumTemplateIfNeeded(for cardId: Int) async {
-        await MainActor.run {
-            isGeneratingDesign = true
-        }
-        defer {
-            Task { @MainActor in
-                isGeneratingDesign = false
-            }
-        }
-
-        do {
-            guard let template = try await GeneratedCardDesignService.shared.generateAlbumTemplate(userDropId: cardId) else {
-                return
-            }
-
-            if template.isCompleted {
-                await applyAlbumTemplate(template, for: cardId)
-                return
-            }
-
-            guard template.isProcessing else {
-                print("Album card template generation failed: \(template.errorMessage ?? "unknown error")")
-                return
-            }
-
-            await pollAlbumTemplate(templateId: template.id, for: cardId)
-        } catch {
-            print("Failed to generate album card template: \(error)")
-        }
-    }
-
-    private func pollAlbumTemplate(templateId: String, for cardId: Int) async {
-        let maxAttempts = 60
-        let intervalNanoseconds: UInt64 = 3_000_000_000
-
-        for _ in 0..<maxAttempts {
-            do {
-                try await Task.sleep(nanoseconds: intervalNanoseconds)
-                guard let template = try await GeneratedCardDesignService.shared.fetchAlbumTemplate(id: templateId) else {
-                    continue
-                }
-
-                if template.isCompleted {
-                    await applyAlbumTemplate(template, for: cardId)
-                    return
-                }
-
-                if !template.isProcessing {
-                    print("Album card template generation failed: \(template.errorMessage ?? "unknown error")")
-                    return
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                print("Failed to poll album card template: \(error)")
-            }
-        }
-    }
-
-    private func pollGeneratedDesign(designId: String, for cardId: Int) async {
-        let maxAttempts = 60
-        let intervalNanoseconds: UInt64 = 3_000_000_000
-
-        for _ in 0..<maxAttempts {
-            do {
-                try await Task.sleep(nanoseconds: intervalNanoseconds)
-                guard let design = try await GeneratedCardDesignService.shared.fetchDesign(id: designId) else {
-                    continue
-                }
-
-                if design.isCompleted {
-                    await applyGeneratedDesign(design, for: cardId)
-                    return
-                }
-
-                if !design.isProcessing {
-                    print("Card design generation failed: \(design.errorMessage ?? "unknown error")")
-                    return
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                print("Failed to poll generated card design: \(error)")
-            }
-        }
-    }
-
-    @MainActor
-    private func applyGeneratedDesign(_ design: GeneratedCardDesign, for cardId: Int) {
-        guard let currentCardData = self.cardData, currentCardData.id == cardId else { return }
-        self.cardData = CardData(
-            id: currentCardData.id,
-            imageUrl: currentCardData.imageUrl,
-            trackName: currentCardData.trackName,
-            artistName: currentCardData.artistName,
-            albumName: currentCardData.albumName,
-            rarityTier: currentCardData.rarityTier,
-            craftNumber: currentCardData.craftNumber,
-            spotifyPopularity: currentCardData.spotifyPopularity,
-            spotifyTrackId: currentCardData.spotifyTrackId,
-            artistSpotifyId: currentCardData.artistSpotifyId,
-            paletteAlbumSpotifyId: currentCardData.paletteAlbumSpotifyId,
-            albumArtPalettes: currentCardData.albumArtPalettes,
-            generatedCardDesign: design,
-            albumCardTemplate: currentCardData.albumCardTemplate
-        )
-    }
-
-    @MainActor
-    private func applyAlbumTemplate(_ template: AlbumCardTemplate, for cardId: Int) {
-        guard let currentCardData = self.cardData, currentCardData.id == cardId else { return }
-        self.cardData = CardData(
-            id: currentCardData.id,
-            imageUrl: currentCardData.imageUrl,
-            trackName: currentCardData.trackName,
-            artistName: currentCardData.artistName,
-            albumName: currentCardData.albumName,
-            rarityTier: currentCardData.rarityTier,
-            craftNumber: currentCardData.craftNumber,
-            spotifyPopularity: currentCardData.spotifyPopularity,
-            spotifyTrackId: currentCardData.spotifyTrackId,
-            artistSpotifyId: currentCardData.artistSpotifyId,
-            paletteAlbumSpotifyId: currentCardData.paletteAlbumSpotifyId,
-            albumArtPalettes: currentCardData.albumArtPalettes,
-            generatedCardDesign: currentCardData.generatedCardDesign,
-            albumCardTemplate: template
-        )
     }
 
     // MARK: - Audio Playback
@@ -521,8 +323,6 @@ private struct CardData {
     let artistSpotifyId: String?
     let paletteAlbumSpotifyId: String?
     let albumArtPalettes: AlbumArtPalettes?
-    let generatedCardDesign: GeneratedCardDesign?
-    let albumCardTemplate: AlbumCardTemplate?
 }
 
 #Preview {

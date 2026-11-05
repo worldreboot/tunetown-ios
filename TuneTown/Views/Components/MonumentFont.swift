@@ -73,62 +73,6 @@ extension Font {
             return monumentExtended(size: size)
         }
     }
-
-    static func pokemonCardTitle(size: CGFloat) -> Font {
-        uiFont(
-            named: ["GillSans-SemiBold", "GillSans-Bold", "GillSans"],
-            size: size,
-            fallbackWeight: .semibold
-        )
-    }
-
-    static func pokemonCardBody(size: CGFloat) -> Font {
-        uiFont(
-            named: ["GillSans", "GillSans-Light"],
-            size: size,
-            fallbackWeight: .regular
-        )
-    }
-
-    private static func uiFont(named names: [String], size: CGFloat, fallbackWeight: Font.Weight) -> Font {
-        for name in names {
-            if let font = UIFont(name: name, size: size) {
-                return Font(font)
-            }
-        }
-
-        return .system(size: size, weight: fallbackWeight, design: .serif)
-    }
-}
-
-extension View {
-    func blackTextOutline(width: CGFloat = 1) -> some View {
-        self
-            .shadow(color: .black, radius: 0, x: -width, y: -width)
-            .shadow(color: .black, radius: 0, x: 0, y: -width)
-            .shadow(color: .black, radius: 0, x: width, y: -width)
-            .shadow(color: .black, radius: 0, x: -width, y: 0)
-            .shadow(color: .black, radius: 0, x: width, y: 0)
-            .shadow(color: .black, radius: 0, x: -width, y: width)
-            .shadow(color: .black, radius: 0, x: 0, y: width)
-            .shadow(color: .black, radius: 0, x: width, y: width)
-    }
-}
-
-extension String {
-    var cardFlavorParagraphText: String {
-        replacingOccurrences(
-            of: #"([.!?])\s*"#,
-            with: "$1 ",
-            options: .regularExpression
-        )
-        .replacingOccurrences(
-            of: #"\s+"#,
-            with: " ",
-            options: .regularExpression
-        )
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
 }
 
 // MARK: - Helper to list available fonts (for debugging)

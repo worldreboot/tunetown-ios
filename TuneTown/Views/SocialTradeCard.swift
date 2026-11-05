@@ -53,7 +53,6 @@ struct SocialTradeCard: View {
             craftNumber: drop.craftNumber ?? drop.id,
             paletteAlbumSpotifyId: nil,
             albumArtPalettes: drop.albumArtPalettes,
-            generatedCardDesign: nil,
             droppedAt: nil
         )
     }

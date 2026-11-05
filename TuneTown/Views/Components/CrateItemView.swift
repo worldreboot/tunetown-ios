@@ -79,7 +79,6 @@ struct CrateItemView: View {
                 openedAt: nil,
                 predeterminedDrop: nil,
                 predeterminedUserDropId: nil,
-                generatedCardDesign: nil,
                 dropPool: []
             ),
             isUnboxing: false,
