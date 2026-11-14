@@ -1,4 +1,5 @@
-# Codemagic CI: builds TuneTown on a cloud Mac and uploads it to TestFlight.
+# Codemagic CI (manual fallback): builds TuneTown on a cloud Mac and uploads it to TestFlight.
+# The automatic builds run on GitHub Actions: .github/workflows/ios.yml
 # One-time account setup: docs/release-build/CODEMAGIC_SETUP.md
 workflows:
   # Unit tests on a simulator for every pull request. No signing, so it needs no secrets.
@@ -11,14 +12,8 @@ workflows:
         XCODE_PROJECT: TuneTown.xcodeproj
         XCODE_SCHEME: TuneTown
       xcode: latest
-    triggering:
-      events:
-        - pull_request
-      branch_patterns:
-        - pattern: '*'
-          include: true
-          source: true
-      cancel_previous_builds: true
+    # No triggering: GitHub Actions (.github/workflows/ios.yml) runs tests on pull requests.
+    # Start this from the Codemagic UI if needed.
     scripts:
       - name: Generate Xcode project
         script: |
@@ -49,13 +44,8 @@ workflows:
         XCODE_PROJECT: TuneTown.xcodeproj
         XCODE_SCHEME: TuneTown
       xcode: latest
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: main
-          include: true
-      cancel_previous_builds: true
+    # No triggering: GitHub Actions (.github/workflows/ios.yml) uploads pushes to main.
+    # Start this from the Codemagic UI as a fallback; it would otherwise upload a second build.
     scripts:
       - name: Generate Xcode project
         script: |

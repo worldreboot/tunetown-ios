@@ -1,0 +1,157 @@
+# iOS CI on GitHub Actions: unit tests on every pull request, and a signed App Store build
+# uploaded to App Store Connect on every push to main (or when started by hand).
+# One-time setup (secrets): docs/release-build/GITHUB_ACTIONS_SETUP.md
+#
+# Signing and upload use Codemagic's open-source CLI tools (pip: codemagic-cli-tools), the
+# same commands codemagic.yaml uses, so either service can build the app.
+name: iOS
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BUNDLE_ID: com.liglius.tunetown
+  XCODE_PROJECT: TuneTown.xcodeproj
+  XCODE_SCHEME: TuneTown
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: macos-15
+    timeout-minutes: 40
+    concurrency:
+      group: ios-tests-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - run: xcodebuild -version
+
+      - name: Install tools
+        run: |
+          brew install xcodegen
+          pipx install codemagic-cli-tools
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Run unit tests
+        run: |
+          xcode-project run-tests \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
+          path: /tmp/xcodebuild_logs/*.log
+          if-no-files-found: ignore
+
+  app-store:
+    name: App Store Connect upload
+    # Pull requests (including ones from forks) never reach this job, so they never see the
+    # signing secrets.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: app-store
+    concurrency:
+      group: ios-app-store
+      cancel-in-progress: false
+    env:
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+      SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - run: xcodebuild -version
+
+      - name: Check secrets
+        run: |
+          missing=()
+          for name in APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER \
+                      APP_STORE_CONNECT_PRIVATE_KEY CERTIFICATE_PRIVATE_KEY; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing secrets: ${missing[*]} (see docs/release-build/GITHUB_ACTIONS_SETUP.md)"
+            exit 1
+          fi
+          [ -n "$SENTRY_DSN" ] || echo "::warning::SENTRY_DSN not set: this build won't report crashes"
+
+      - name: Install tools
+        run: |
+          brew install xcodegen
+          pipx install codemagic-cli-tools
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Set up code signing
+        run: |
+          keychain initialize
+          # Without --strict-match-identifier this also covers the
+          # com.liglius.tunetown.OneSignalNotificationServiceExtension profile.
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles
+
+      - name: Set build number
+        run: |
+          APP_ID=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json | jq -r '.[0].id')
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_ID" || echo 0)
+          NEXT=$((LATEST + 1))
+          echo "Version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' TuneTown/Info.plist), build $NEXT"
+          for plist in TuneTown/Info.plist OneSignalNotificationServiceExtension/Info.plist; do
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEXT" "$plist"
+          done
+
+      - name: Build IPA
+        run: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --archive-xcargs "SENTRY_DSN=$SENTRY_DSN"
+
+      - name: Upload to App Store Connect
+        run: app-store-connect publish --path "build/ios/ipa/*.ipa"
+
+      - name: Upload debug symbols to Sentry
+        if: env.SENTRY_AUTH_TOKEN != ''
+        run: |
+          brew install getsentry/tools/sentry-cli
+          sentry-cli debug-files upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" build/ios/xcarchive
+
+      - name: Keep the IPA and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-store-build
+          path: |
+            build/ios/ipa/*.ipa
+            /tmp/xcodebuild_logs/*.log
+          if-no-files-found: ignore
+          retention-days: 14
