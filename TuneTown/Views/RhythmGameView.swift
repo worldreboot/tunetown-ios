@@ -1091,13 +1091,13 @@ private struct RhythmGameplayHUD: View {
     
     private func judgementText(_ judgement: JudgementType) -> String {
         switch judgement {
-        case .perfect: return "PERFECT"
-        case .great: return "GREAT"
-        case .good, .okay: return "GOOD"
+        case .perfect: return "PERFECT+"
+        case .great: return "PERFECT"
+        case .good, .okay: return "GREAT"
         case .miss: return "MISS"
         }
     }
-    
+
     private func judgementColor(_ judgement: JudgementType) -> Color {
         switch judgement {
         case .perfect: return Color(red: 1, green: 0.82, blue: 0.28)
@@ -1577,9 +1577,11 @@ struct RhythmResultsView: View {
 
     private func judgementList(rowWidth: CGFloat, verticalPadding: CGFloat, horizontalPadding: CGFloat) -> some View {
         VStack(spacing: 8) {
-            judgementRow(label: "PERFECT", count: summary.perfect, color: Color(red: 1, green: 0.85, blue: 0.35), width: rowWidth)
-            judgementRow(label: "GREAT", count: summary.great, color: Color(red: 0.4, green: 1, blue: 0.6), width: rowWidth)
-            judgementRow(label: "GOOD", count: summary.good, color: Color(red: 0.45, green: 0.75, blue: 1), width: rowWidth)
+            // Same names the in-game popups use (PortraitRhythmMetalHUD): perfect, great and good
+            // hits show as PERFECT+, PERFECT and GREAT.
+            judgementRow(label: "PERFECT+", count: summary.perfect, color: Color(red: 1, green: 0.85, blue: 0.35), width: rowWidth)
+            judgementRow(label: "PERFECT", count: summary.great, color: Color(red: 0.4, green: 1, blue: 0.6), width: rowWidth)
+            judgementRow(label: "GREAT", count: summary.good, color: Color(red: 0.45, green: 0.75, blue: 1), width: rowWidth)
             judgementRow(label: "MISS", count: summary.miss, color: Color(white: 0.6), width: rowWidth)
         }
         .padding(.vertical, verticalPadding)
