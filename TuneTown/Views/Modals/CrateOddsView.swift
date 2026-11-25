@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Shows the chance of each rarity per drop for a crate, so players see the odds before buying.
 struct CrateOddsView: View {
-    let crateId: Int
+    /// The crate's `artistSpotifyId` (a Spotify ID, a Deezer ID or "deezer_<id>").
+    let artistId: String
 
     @State private var odds: [CrateRarityOdds] = []
     @State private var isLoading = true
@@ -46,7 +47,7 @@ struct CrateOddsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.white.opacity(0.06))
         .cornerRadius(12)
-        .task(id: crateId) {
+        .task(id: artistId) {
             await load()
         }
     }
@@ -55,7 +56,7 @@ struct CrateOddsView: View {
         isLoading = true
         failed = false
         do {
-            odds = try await CrateService.shared.fetchCrateOdds(crateId: crateId)
+            odds = try await CrateService.shared.fetchArtistOdds(artistId: artistId)
         } catch {
             print("❌ [CrateOddsView] Failed to load odds: \(error)")
             failed = true

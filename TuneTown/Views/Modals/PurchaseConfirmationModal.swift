@@ -145,7 +145,7 @@ struct PurchaseConfirmationModal: View {
                             }
 
                             // Odds shown before purchase
-                            CrateOddsView(crateId: crate.id)
+                            CrateOddsView(artistId: crate.artistSpotifyId)
                             
                             // Insufficient Funds Warning
                             if let currency = viewModel.inGameCurrency, currency < Double(crate.price) {

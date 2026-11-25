@@ -318,11 +318,16 @@ class CrateService {
         )
     }
 
-    /// The chance of each rarity per drop for a crate, from the same drop table the server rolls on.
-    /// Rows come back with chances that add up to 1.
-    func fetchCrateOdds(crateId: Int) async throws -> [CrateRarityOdds] {
+    /// The chance of each rarity per drop for an artist's crate, from the same drop table the server
+    /// rolls on. Rows come back with chances that add up to 1, and none while the artist's
+    /// discography is still being prepared.
+    ///
+    /// Asks by artist, not crate row: crates on the purchase screen come from the artist search,
+    /// which has no crate row yet (its `id` is the Deezer artist ID).
+    /// `artistId` is `ArtistCrate.artistSpotifyId`: a Spotify ID, a Deezer ID or "deezer_<id>".
+    func fetchArtistOdds(artistId: String) async throws -> [CrateRarityOdds] {
         let rows: [CrateRarityOdds] = try await SupabaseManager.client
-            .rpc("get_crate_odds", params: ["p_crate_id": AnyCodable(crateId)])
+            .rpc("get_artist_odds", params: ["p_artist_id": AnyCodable(artistId)])
             .execute()
             .value
         let order = ["common", "uncommon", "rare", "epic"]
