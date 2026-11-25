@@ -70,11 +70,6 @@ struct CrateOddsView: View {
     }
 
     private func color(for rarity: String) -> Color {
-        switch normalizeRarity(rarity) {
-        case "epic": return Color(red: 1.0, green: 0.84, blue: 0.0)
-        case "rare": return Color(red: 0.29, green: 0.56, blue: 0.89)
-        case "uncommon": return Color(red: 0.11, green: 0.73, blue: 0.33)
-        default: return Color(red: 0.66, green: 0.66, blue: 0.66)
-        }
+        RarityColors.swiftUIColor(for: rarity)
     }
 }

@@ -43,9 +43,9 @@ struct DropCardView: View {
                 VStack {
                     HStack {
                         Spacer()
-                        Text(rarityTier.uppercased())
+                        Text(RarityColors.displayName(for: rarityTier).uppercased())
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(.black)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 4)
                             .background(getRarityColor(rarityTier))
@@ -83,13 +83,7 @@ struct DropCardView: View {
     }
     
     private func getRarityColor(_ tier: String) -> Color {
-        switch tier.lowercased() {
-        case "common": return Color.gray
-        case "rare": return Color.blue
-        case "epic": return Color.purple
-        case "legendary": return Color.orange
-        default: return Color.gray
-        }
+        RarityColors.swiftUIColor(for: tier)
     }
 }
 

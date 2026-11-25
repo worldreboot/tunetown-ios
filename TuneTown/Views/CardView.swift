@@ -17,6 +17,8 @@ struct CardView: View {
     // When true, suspends all per-frame work (border shimmer, sheen, aura,
     // title scroll) so cards covered by another screen stop burning CPU.
     var animationsPaused: Bool = false
+    // False hides the "#n" badge, for cards that don't have a craft number yet.
+    var showsCraftBadge: Bool = true
     // OPTIMIZATION 1: Cache processed artist text to avoid recalculating 60 times per second
     private let processedArtistText: ProcessedText
 
@@ -94,7 +96,8 @@ struct CardView: View {
         borderWidth: CGFloat = 12,
         staticBackgroundColor: String? = nil,
         isInteractive: Bool = true,
-        animationsPaused: Bool = false
+        animationsPaused: Bool = false,
+        showsCraftBadge: Bool = true
     ) {
         self.card = card
         self.cardWidth = cardWidth
@@ -108,6 +111,7 @@ struct CardView: View {
         self.staticBackgroundColor = staticBackgroundColor
         self.isInteractive = isInteractive
         self.animationsPaused = animationsPaused
+        self.showsCraftBadge = showsCraftBadge
         // OPTIMIZATION 1: Calculate processed artist text once during initialization
         // This prevents expensive text processing from running 60 times per second during animations
         let artistSize = max(12, cardWidth / 15 * 1.1)
@@ -290,7 +294,9 @@ struct CardView: View {
             }
 
             // 3. Badge (Rasterized)
-            craftNumberBadge(card.craftNumber ?? 1)
+            if showsCraftBadge {
+                craftNumberBadge(card.craftNumber ?? 1)
+            }
         }
         .frame(width: cardWidth, height: cardHeight + (isEpic ? 20 : 0)) // Adjust frame for aura
         .padding(.top, 16)

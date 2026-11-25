@@ -105,6 +105,7 @@ class CrateDetailsViewModel: ObservableObject {
     @Published var reelOffset: CGFloat = 0
     @Published var isSpinning: Bool = false
     @Published var isLanding: Bool = false // Replaces isDecelerating - deterministic time-based interpolation
+    @Published var hasLanded: Bool = false // True once the reel has stopped on the winning card
 
     // Track if data has been loaded to prevent re-opening crate
     private var hasLoadedData = false
@@ -341,6 +342,7 @@ class CrateDetailsViewModel: ObservableObject {
         // The reel data is already prepared and ready in memory
 
         isSpinning = true
+        hasLanded = false
 
         // Prepare hardware for lower latency
         hapticGenerator.prepare()
@@ -464,8 +466,28 @@ class CrateDetailsViewModel: ObservableObject {
         let generator = UINotificationFeedbackGenerator()
         generator.notificationOccurred(.success)
 
-        withAnimation {
-            state = .result
+        // Rare pulls add one heavy thump, epic pulls add three.
+        let revealLevel = RarityColors.revealLevel(for: winnerDrop?.rarityTier)
+        if revealLevel >= 2 {
+            let heavy = UIImpactFeedbackGenerator(style: .heavy)
+            heavy.prepare()
+            let beats = revealLevel >= 3 ? 3 : 1
+            for beat in 0..<beats {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14 + Double(beat) * 0.16) {
+                    heavy.impactOccurred(intensity: 1.0)
+                }
+            }
+        }
+
+        // Hold on the winning card for a moment (the marker and glow light up in its rarity
+        // color) before moving on to the result screen.
+        hasLanded = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 550_000_000)
+            guard let self, self.state == .spinning else { return }
+            withAnimation {
+                self.state = .result
+            }
         }
     }
 
@@ -1226,6 +1248,7 @@ struct ReelView: View {
             ReelStrip(
                 drops: viewModel.reelDrops,
                 offset: viewModel.reelOffset,
+                landedRarity: viewModel.hasLanded ? viewModel.winnerDrop?.rarityTier : nil,
                 onSizeChange: { width in
                     viewModel.updateScreenWidth(width)
                 }
@@ -1237,8 +1260,8 @@ struct ReelView: View {
             // Stop Button - Extracted to prevent recalculation
             // Disable button during landing phase
             StopButton(action: { viewModel.stopSpin() })
-                .disabled(viewModel.isLanding)
-                .opacity(viewModel.isLanding ? 0.5 : 1.0)
+                .disabled(viewModel.isLanding || viewModel.hasLanded)
+                .opacity(viewModel.isLanding || viewModel.hasLanded ? 0.5 : 1.0)
         }
     }
 }
@@ -1249,7 +1272,14 @@ struct ReelView: View {
 struct ReelStrip: View {
     let drops: [CrateDropUI]
     let offset: CGFloat
+    /// The winning card's rarity once the reel has stopped on it; nil while it is still moving.
+    var landedRarity: String? = nil
     var onSizeChange: ((CGFloat) -> Void)? = nil
+
+    private var markerColor: Color {
+        guard let landedRarity else { return .white }
+        return RarityColors.swiftUIColor(for: landedRarity)
+    }
 
     var body: some View {
         ZStack {
@@ -1276,16 +1306,37 @@ struct ReelStrip: View {
             }
             .clipped()
 
-            // Yellow indicator overlay - centered horizontally, overlapping cards
-            VStack {
-                Rectangle()
-                    .fill(Color.yellow)
-                    .frame(width: 4, height: 240)
-                    .shadow(color: .black.opacity(0.5), radius: 2)
+            // Cards fade into the screen edges instead of being cut off
+            LinearGradient(
+                gradient: Gradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .clear, location: 0.14),
+                    .init(color: .clear, location: 0.86),
+                    .init(color: .black, location: 1)
+                ]),
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .allowsHitTesting(false)
+
+            // Center marker: white while spinning, the winner's rarity color once it lands
+            VStack(spacing: 0) {
+                Image(systemName: "arrowtriangle.down.fill")
+                    .font(.system(size: 14))
+                Capsule()
+                    .frame(width: 3, height: 232)
+                Image(systemName: "arrowtriangle.up.fill")
+                    .font(.system(size: 14))
             }
+            .foregroundColor(markerColor)
+            .shadow(color: markerColor.opacity(0.8), radius: landedRarity == nil ? 4 : 12)
+            .animation(.easeOut(duration: 0.3), value: landedRarity)
             .frame(maxWidth: .infinity)
             .allowsHitTesting(false) // Allow touches to pass through to cards
         }
+        .background(
+            RarityRevealGlow(rarityTier: landedRarity, isActive: landedRarity != nil, diameter: 380)
+        )
         .padding(.vertical, 25) // Increased padding to account for epic aura blur (25px) and scale expansion
     }
 }
@@ -1315,7 +1366,7 @@ struct StopButton: View {
     var body: some View {
         Button(action: action) {
             Text("STOP")
-                .font(.system(size: 18, weight: .bold))
+                .font(.monumentExtended(size: 18))
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 60)
@@ -1445,6 +1496,12 @@ struct Pack3DRevealView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+
+            // Once the pack is open, a glow in the pulled card's rarity color hints at what's inside.
+            RarityRevealGlow(
+                rarityTier: viewModel.winnerDrop?.rarityTier,
+                isActive: phase == .opening && viewModel.winnerDrop != nil
+            )
 
             let configuration = Pack3DConfiguration(
                 imageUrl: packImageUrl,
@@ -3063,7 +3120,7 @@ struct SceneKitPackView: UIViewRepresentable {
                 innerBorder.lineWidth = 3
                 innerBorder.stroke()
 
-                let rarityText = preview.rarityTier.uppercased()
+                let rarityText = RarityColors.displayName(for: preview.rarityTier).uppercased()
                 let rarityAttributes: [NSAttributedString.Key: Any] = [
                     .font: UIFont.systemFont(ofSize: 20, weight: .heavy),
                     .foregroundColor: border,
@@ -3126,16 +3183,7 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func rarityColor(_ rarity: String) -> UIColor {
-            switch rarity.lowercased() {
-            case "epic":
-                return UIColor(red: 0.74, green: 0.42, blue: 1, alpha: 1)
-            case "rare":
-                return UIColor(red: 1, green: 0.78, blue: 0.24, alpha: 1)
-            case "uncommon":
-                return UIColor(red: 0.62, green: 0.82, blue: 1, alpha: 1)
-            default:
-                return UIColor(red: 0.78, green: 0.55, blue: 0.32, alpha: 1)
-            }
+            RarityColors.uiColor(for: rarity)
         }
 
         private func drawAspectFill(_ image: UIImage, in rect: CGRect) {
@@ -4464,20 +4512,104 @@ struct SceneKitPackView: UIViewRepresentable {
     }
 }
 
-private extension UIColor {
-    static func rarityPackTint(_ rarity: String) -> UIColor {
-        switch normalizeRarity(rarity) {
-        case "epic":
-            return UIColor(red: 0.96, green: 0.25, blue: 0.78, alpha: 1)
-        case "rare":
-            return UIColor(red: 1.0, green: 0.76, blue: 0.24, alpha: 1)
-        case "uncommon", "silver":
-            return UIColor(red: 0.72, green: 0.78, blue: 0.86, alpha: 1)
-        case "bronze":
-            return UIColor(red: 0.75, green: 0.46, blue: 0.24, alpha: 1)
-        default:
-            return UIColor(red: 0.42, green: 0.38, blue: 0.62, alpha: 1)
+/// A soft glow in the rarity's color, drawn behind a pack or card. Higher rarities glow brighter,
+/// and rare and epic also pulse.
+struct RarityRevealGlow: View {
+    let rarityTier: String?
+    let isActive: Bool
+    var diameter: CGFloat = 520
+
+    @State private var pulsing = false
+
+    private var level: Int { RarityColors.revealLevel(for: rarityTier) }
+
+    private var peakOpacity: Double {
+        switch level {
+        case 3: return 0.62
+        case 2: return 0.5
+        case 1: return 0.34
+        default: return 0.22
         }
+    }
+
+    var body: some View {
+        let color = RarityColors.swiftUIColor(for: rarityTier)
+
+        RadialGradient(
+            gradient: Gradient(stops: [
+                .init(color: color.opacity(peakOpacity), location: 0),
+                .init(color: color.opacity(peakOpacity * 0.35), location: 0.45),
+                .init(color: .clear, location: 1)
+            ]),
+            center: .center,
+            startRadius: 0,
+            endRadius: diameter / 2
+        )
+        .frame(width: diameter, height: diameter)
+        .scaleEffect(pulsing ? 1.08 : 0.94)
+        .opacity(isActive ? 1 : 0)
+        .animation(.easeOut(duration: 0.5), value: isActive)
+        .allowsHitTesting(false)
+        .onAppear {
+            guard level >= 2 else { return }
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                pulsing = true
+            }
+        }
+    }
+}
+
+/// A one-time burst of sparks in the rarity's color, shown for rare and epic pulls only.
+struct RarityBurst: View {
+    let rarityTier: String?
+
+    @State private var fired = false
+
+    private var level: Int { RarityColors.revealLevel(for: rarityTier) }
+    private var sparkCount: Int { level >= 3 ? 28 : 16 }
+
+    var body: some View {
+        let color = RarityColors.swiftUIColor(for: rarityTier)
+
+        ZStack {
+            if level >= 2 {
+                ForEach(0..<sparkCount, id: \.self) { index in
+                    RaritySpark(
+                        color: color,
+                        angle: Double(index) / Double(sparkCount) * 2 * Double.pi,
+                        distance: (index % 2 == 0 ? 210 : 150) + (level >= 3 ? 40 : 0),
+                        size: index % 3 == 0 ? 7 : 4,
+                        fired: fired
+                    )
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear {
+            guard level >= 2 else { return }
+            withAnimation(.easeOut(duration: level >= 3 ? 1.1 : 0.85).delay(0.18)) {
+                fired = true
+            }
+        }
+    }
+}
+
+private struct RaritySpark: View {
+    let color: Color
+    let angle: Double
+    let distance: CGFloat
+    let size: CGFloat
+    let fired: Bool
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: size, height: size)
+            .offset(
+                x: fired ? CGFloat(cos(angle)) * distance : 0,
+                y: fired ? CGFloat(sin(angle)) * distance : 0
+            )
+            .opacity(fired ? 0 : 1)
     }
 }
 
@@ -4501,6 +4633,7 @@ struct ResultView: View {
     let onDismiss: () -> Void
     let parentDismiss: () -> Void
     @State private var scale: CGFloat = 0.5
+    @State private var rarityLabelVisible = false
     @State private var audioPlayer: AVPlayer? // Audio player for background preview playback
 
     var body: some View {
@@ -4508,11 +4641,27 @@ struct ResultView: View {
             Spacer()
 
             if let winner = viewModel.winnerDrop {
+                Text(RarityColors.displayName(for: winner.rarityTier).uppercased())
+                    .font(.monumentExtended(size: 16))
+                    .tracking(3)
+                    .foregroundColor(RarityColors.swiftUIColor(for: winner.rarityTier))
+                    .opacity(rarityLabelVisible ? 1 : 0)
+                    .padding(.bottom, 12)
+
                 ResultCardView(winner: winner, spotifyTrackId: viewModel.collectedTrackId)
                 .scaleEffect(scale)
+                .background(
+                    ZStack {
+                        RarityRevealGlow(rarityTier: winner.rarityTier, isActive: true)
+                        RarityBurst(rarityTier: winner.rarityTier)
+                    }
+                )
                 .onAppear {
                     withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) {
                         scale = 1.0
+                    }
+                    withAnimation(.easeOut(duration: 0.4).delay(0.25)) {
+                        rarityLabelVisible = true
                     }
 
                     // Start playing preview audio in background
@@ -4544,7 +4693,7 @@ struct ResultView: View {
                     )
                 ) {
                     Text("COLLECT")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.monumentExtended(size: 18))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 60)
@@ -4562,7 +4711,7 @@ struct ResultView: View {
                 // Fallback to dismiss if navigation info is not available
                 Button(action: onDismiss) {
                     Text("COLLECT")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.monumentExtended(size: 18))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 60)

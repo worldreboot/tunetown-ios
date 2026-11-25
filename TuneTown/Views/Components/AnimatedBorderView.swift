@@ -87,10 +87,21 @@ struct AnimatedBorderView: View {
         }
         
         // Get base colors, optionally using custom border color
-        func baseColorsWithCustom(customColor: String?) -> (Color, Color, Color) {
+        func baseColorsWithCustom(customColor: String?, animated: Bool = false) -> (Color, Color, Color) {
             guard let customHex = customColor,
                   let customColorObj = Color(hex: customHex) else {
                 return baseColors
+            }
+
+            // While the shimmer runs, the bands need to be lighter than the base or they can't
+            // be seen: the same color drawn over itself looks like nothing is moving.
+            // Still (paused) borders keep the plain color below, so grid cards look as before.
+            if animated {
+                return (
+                    customColorObj,
+                    Self.lightened(customColorObj, by: 0.3),
+                    Self.lightened(customColorObj, by: 0.65)
+                )
             }
             
             // Use custom color from backend as base
@@ -103,6 +114,24 @@ struct AnimatedBorderView: View {
         }
         
         
+        /// Mixes a color toward white by `amount` (0 leaves it unchanged, 1 is white).
+        static func lightened(_ color: Color, by amount: CGFloat) -> Color {
+            var red: CGFloat = 0
+            var green: CGFloat = 0
+            var blue: CGFloat = 0
+            var alpha: CGFloat = 0
+            guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+                return color
+            }
+            return Color(
+                .sRGB,
+                red: Double(red + (1 - red) * amount),
+                green: Double(green + (1 - green) * amount),
+                blue: Double(blue + (1 - blue) * amount),
+                opacity: Double(alpha)
+            )
+        }
+
         var shimmerIntensity: Double {
             switch self {
             case .gold: return 1.0
@@ -133,7 +162,7 @@ struct AnimatedBorderView: View {
                 // Calculate wave position based on time
                 let effectiveWaveSpeed = borderType.waveSpeed
                 // Create gradient colors for shimmer (use custom color if provided)
-                let colors = borderType.baseColorsWithCustom(customColor: customBorderColor)
+                let colors = borderType.baseColorsWithCustom(customColor: customBorderColor, animated: !isPaused)
                 
                 // Draw border with animated shimmer
                 let rect = CGRect(origin: .zero, size: size)

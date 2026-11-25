@@ -112,12 +112,13 @@ func normalizeRarity(_ rarity: String?) -> String {
     }
 }
 
-// Rarity colors
+// Rarity colors: the one palette every screen uses, matching the card itself
+// (bronze, silver, gold, white). SwiftUI/UIKit helpers live in PremiumBadgeStyles.swift.
 struct RarityColors {
-    static let common = "#A8A8A8"
-    static let uncommon = "#1DB954"
-    static let rare = "#4A90E2"
-    static let epic = "#FFD700"
+    static let common = "#CD7F32"
+    static let uncommon = "#C0C0C0"
+    static let rare = "#FFD700"
+    static let epic = "#FFFFFF"
 
     static func color(for rarity: String) -> String {
         let normalized = normalizeRarity(rarity)

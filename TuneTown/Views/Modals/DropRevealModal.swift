@@ -7,105 +7,120 @@ struct DropRevealModal: View {
     let onNextDrop: (() -> Void)?
     let hasNextDrop: Bool
     
+    @State private var cardScale: CGFloat = 0.5
+    @State private var detailsVisible = false
+
+    /// The drop as a card. Drops don't carry a craft number or album colors, so the badge is
+    /// hidden and the card uses its rarity's own colors.
+    private var card: UserCard {
+        UserCard(
+            id: drop.id,
+            imageUrl: drop.imageUrl ?? "",
+            trackName: drop.trackName,
+            artistName: drop.artistName,
+            albumName: drop.albumName,
+            rarityTier: drop.rarityTier,
+            craftNumber: nil,
+            spotifyPopularity: drop.spotifyPopularity,
+            spotifyTrackId: drop.spotifyTrackId,
+            paletteAlbumSpotifyId: nil,
+            albumArtPalettes: nil,
+            droppedAt: drop.droppedAt
+        )
+    }
+
     var body: some View {
         if isVisible {
             ZStack {
-                Color.black.opacity(0.8)
+                Color.black.opacity(0.88)
                     .ignoresSafeArea()
                     .onTapGesture {
                         onClose()
                     }
-                
-                VStack(spacing: 20) {
-                    // Drop Card Image
-                    CachedAsyncImage(url: URL(string: drop.imageUrl ?? "")) { image in
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                    } placeholder: {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(Color.gray.opacity(0.3))
-                    }
-                    .frame(height: 300)
-                    .cornerRadius(12)
-                    .padding()
-                    
-                    // Drop Info
-                    VStack(spacing: 8) {
-                        Text(drop.trackName)
-                            .font(.title2)
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                            .multilineTextAlignment(.center)
-                        
-                        Text(drop.artistName)
-                            .font(.title3)
-                            .foregroundColor(.gray)
-                            .multilineTextAlignment(.center)
-                        
-                        if let albumName = drop.albumName {
-                            Text(albumName)
-                                .font(.subheadline)
-                                .foregroundColor(.gray.opacity(0.8))
-                                .multilineTextAlignment(.center)
+
+                VStack(spacing: 14) {
+                    Text(RarityColors.displayName(for: drop.rarityTier).uppercased())
+                        .font(.monumentExtended(size: 16))
+                        .tracking(3)
+                        .foregroundColor(RarityColors.swiftUIColor(for: drop.rarityTier))
+                        .opacity(detailsVisible ? 1 : 0)
+
+                    CardView(
+                        card: card,
+                        cardWidth: 240,
+                        cardHeight: 360,
+                        onPress: {},
+                        isInteractive: false,
+                        showsCraftBadge: false
+                    )
+                    .scaleEffect(cardScale)
+                    .background(
+                        ZStack {
+                            RarityRevealGlow(rarityTier: drop.rarityTier, isActive: true)
+                            RarityBurst(rarityTier: drop.rarityTier)
                         }
-                        
-                        // Rarity Badge
-                        Text(drop.rarityTier.uppercased())
-                            .font(.caption)
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 4)
-                            .background(Color(red: 127/255, green: 108/255, blue: 255/255))
-                            .cornerRadius(15)
-                            .padding(.top, 8)
+                    )
+
+                    if let albumName = drop.albumName, !albumName.isEmpty {
+                        Text(albumName)
+                            .font(.custom("Satoshi-Regular", size: 14))
+                            .foregroundColor(.white.opacity(0.7))
+                            .lineLimit(1)
+                            .padding(.horizontal, 32)
+                            .opacity(detailsVisible ? 1 : 0)
                     }
-                    .padding(.horizontal)
-                    
-                    // Action Buttons
-                    HStack(spacing: 16) {
+
+                    HStack(spacing: 12) {
                         Button(action: onClose) {
-                            Text("Close")
-                                .fontWeight(.semibold)
+                            Text("CLOSE")
+                                .font(.monumentExtended(size: 14))
                                 .foregroundColor(.white)
-                                .padding(.vertical, 12)
-                                .padding(.horizontal, 24)
-                                .background(Color.gray.opacity(0.3))
-                                .cornerRadius(12)
+                                .frame(height: 50)
+                                .padding(.horizontal, 26)
+                                .background(Color.white.opacity(0.12))
+                                .cornerRadius(25)
                         }
-                        
+
                         if let onNext = onNextDrop, hasNextDrop {
                             Button(action: onNext) {
-                                HStack {
-                                    Text("Next Drop")
-                                        .fontWeight(.semibold)
+                                HStack(spacing: 8) {
+                                    Text("NEXT DROP")
+                                        .font(.monumentExtended(size: 14))
                                     Image(systemName: "arrow.right")
+                                        .font(.system(size: 14, weight: .bold))
                                 }
                                 .foregroundColor(.white)
-                                .padding(.vertical, 12)
-                                .padding(.horizontal, 24)
+                                .frame(height: 50)
+                                .padding(.horizontal, 26)
                                 .background(
                                     LinearGradient(
                                         colors: [
-                                            Color(red: 1.0, green: 0.43, blue: 0.78),
-                                            Color(red: 0.5, green: 0.42, blue: 1.0)
+                                            Color(red: 127/255, green: 108/255, blue: 255/255),
+                                            Color(red: 155/255, green: 89/255, blue: 182/255),
+                                            Color(red: 231/255, green: 76/255, blue: 60/255)
                                         ],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
                                     )
                                 )
-                                .cornerRadius(12)
+                                .cornerRadius(25)
                             }
                         }
                     }
-                    .padding()
+                    .padding(.top, 6)
+                    .opacity(detailsVisible ? 1 : 0)
                 }
-                .background(Color(red: 30/255, green: 30/255, blue: 30/255))
-                .cornerRadius(20)
-                .padding()
+                .padding(.horizontal, 16)
             }
             .transition(.opacity)
+            .onAppear {
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) {
+                    cardScale = 1.0
+                }
+                withAnimation(.easeOut(duration: 0.4).delay(0.25)) {
+                    detailsVisible = true
+                }
+            }
         }
     }
 }
