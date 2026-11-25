@@ -330,10 +330,16 @@ class CrateService {
             .rpc("get_artist_odds", params: ["p_artist_id": AnyCodable(artistId)])
             .execute()
             .value
+        // Drop tables use their own rarity names (e.g. "legendary"). Fold them into the four tiers
+        // the cards show, so the odds read "Epic" like the card does, summing any that share a tier.
         let order = ["common", "uncommon", "rare", "epic"]
-        return rows.sorted {
-            (order.firstIndex(of: normalizeRarity($0.rarity)) ?? 99) < (order.firstIndex(of: normalizeRarity($1.rarity)) ?? 99)
+        var chanceByTier: [String: Double] = [:]
+        for row in rows {
+            chanceByTier[normalizeRarity(row.rarity), default: 0] += row.chance
         }
+        return chanceByTier
+            .map { CrateRarityOdds(rarity: $0.key, chance: $0.value) }
+            .sorted { (order.firstIndex(of: $0.rarity) ?? 99) < (order.firstIndex(of: $1.rarity) ?? 99) }
     }
 }
 
