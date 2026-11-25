@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for xtool development builds (com.liglius.tunetown.xtooldev).
+  Differs from TuneTown/TuneTown.entitlements:
+  - aps-environment is "development" (dev provisioning profile)
+  - no application-groups: xtool only registers app groups when logged in with
+    an Apple ID, not with an App Store Connect API key. Re-add together with the
+    OneSignal notification service extension.
+  - no associated-domains: with API-key login xtool did not enable the Associated
+    Domains capability on the App ID, so the profile lacked it and iOS rejected
+    the install (0xe8008015). OneLink universal links won't open dev builds.
+-->
+<plist version="1.0">
+<dict>
+	<key>aps-environment</key>
+	<string>development</string>
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
+</dict>
+</plist>
