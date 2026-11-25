@@ -1,9 +1,15 @@
 import Foundation
+#if canImport(Sentry)
 import Sentry
+#endif
 
 /// Sentry crash reporting for Debug, development-installed and TestFlight builds.
 /// The DSN comes from the SENTRY_DSN build setting (set by Codemagic) via Info.plist.
 /// App Store builds don't start Sentry, so the App Privacy answers don't change.
+///
+/// The xtool (Windows/WSL) dev build leaves the Sentry package out, because xtool can't
+/// package it; there these calls do nothing.
+#if canImport(Sentry)
 enum CrashReporting {
     static func start() {
         guard AppDiagnostics.isEnabled else { return }
@@ -31,3 +37,12 @@ enum CrashReporting {
         SentrySDK.addBreadcrumb(crumb)
     }
 }
+#else
+enum CrashReporting {
+    static func start() {
+        print("ℹ️ [CrashReporting] Built without Sentry, crash reporting disabled")
+    }
+
+    static func addLogBreadcrumb(_ message: String) {}
+}
+#endif

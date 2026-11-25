@@ -35,7 +35,7 @@ rsync -a --delete \
 
 echo "==> Generating xtool/Info.plist from TuneTown/Info.plist"
 python3 - "$WORK/TuneTown/Info.plist" "$WORK/xtool/Info.plist" <<'PY'
-import plistlib, re, sys
+import os, plistlib, re, sys
 src, dst = sys.argv[1], sys.argv[2]
 with open(src, "rb") as f:
     info = plistlib.load(f)
@@ -50,6 +50,10 @@ info["CFBundleDisplayName"] = info.get("CFBundleDisplayName", "Tune64") + " Dev"
 # Drop empty placeholder dicts (e.g. a trailing <dict/> in CFBundleURLTypes).
 if "CFBundleURLTypes" in info:
     info["CFBundleURLTypes"] = [t for t in info["CFBundleURLTypes"] if t]
+# SENTRY_DSN is an Xcode build setting. Here it comes from the environment; left
+# empty, CrashReporting sees no DSN and keeps crash reporting off.
+if "SentryDSN" in info:
+    info["SentryDSN"] = os.environ.get("SENTRY_DSN", "")
 def leftovers(v, path=""):
     if isinstance(v, str) and re.search(r"\$\(", v):
         yield path

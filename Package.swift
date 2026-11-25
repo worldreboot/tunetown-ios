@@ -10,6 +10,9 @@
 // - RhythmShaders.metal — MetalRhythmGameView compiles its embedded fallback
 //   shader source at runtime when no default.metallib is bundled
 // - Assets.xcassets — xtool copies equivalent loose files (see xtool.yml)
+// - Sentry — xtool can't package either of its binary frameworks (it fails to sign
+//   the static one and leaves the dynamic one out of the app), so CrashReporting
+//   compiles to a no-op here via #if canImport(Sentry)
 
 import PackageDescription
 
