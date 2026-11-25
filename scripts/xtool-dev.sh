@@ -3,6 +3,11 @@
 #
 #   scripts/xtool-dev.sh            # build, install and launch on the USB iPhone
 #   scripts/xtool-dev.sh build      # build only
+#   scripts/xtool-dev.sh run -c debug   # unoptimized build (for debugging only)
+#
+# Builds default to the release configuration. The rhythm renderer rebuilds its
+# meshes on the CPU every frame, which is ~20x slower unoptimized and drops
+# frames badly on device.
 #
 # The repo is mirrored into the Linux filesystem first ($XTOOL_WORKDIR), because
 # building over /mnt/c is slow and SwiftPM's .build symlinks misbehave on NTFS.
@@ -26,11 +31,14 @@ fi
 
 echo "==> Syncing $REPO -> $WORK"
 mkdir -p "$WORK"
+# Leading "/" anchors a pattern to the repo root. Unanchored names match at any
+# depth, and a bare 'assets/' used to strip TuneTown/Resources/RhythmNative/assets
+# (every rhythm texture and sound) from the build.
 rsync -a --delete \
-  --exclude '.git/' --exclude '.build/' --exclude 'xtool/Info.plist' \
-  --exclude 'xtool/resources/' --exclude 'TuneTown.xcodeproj/' \
-  --exclude 'attestation-server/' --exclude 'docs/' --exclude 'assets/' \
-  --exclude 'tune64/' --exclude '.agents/' \
+  --exclude '.git/' --exclude '.build/' --exclude '/xtool/Info.plist' \
+  --exclude '/xtool/resources/' --exclude '/TuneTown.xcodeproj/' \
+  --exclude '/attestation-server/' --exclude '/docs/' --exclude '/assets/' \
+  --exclude '/tune64/' --exclude '/.agents/' \
   "$REPO/" "$WORK/"
 
 echo "==> Generating xtool/Info.plist from TuneTown/Info.plist"
@@ -92,5 +100,16 @@ if [ "${1:-run}" != "build" ] && command -v idevice_id >/dev/null && [ -z "$(tim
   exit 1
 fi
 
-echo "==> xtool dev ${*:-run}"
-exec "$XTOOL" dev "$@"
+# No arguments: install over USB. The relay also exposes the phone over the
+# network, and with both visible xtool stops at an interactive device prompt.
+ARGS=("$@")
+[ ${#ARGS[@]} -eq 0 ] && ARGS=(run --usb)
+if [ "${ARGS[0]}" = run ] || [ "${ARGS[0]}" = build ]; then
+  case " ${ARGS[*]} " in
+    *" -c "*|*" --configuration "*|*" --configuration="*) ;;
+    *) ARGS+=(--configuration release) ;;
+  esac
+fi
+
+echo "==> xtool dev ${ARGS[*]}"
+exec "$XTOOL" dev "${ARGS[@]}"

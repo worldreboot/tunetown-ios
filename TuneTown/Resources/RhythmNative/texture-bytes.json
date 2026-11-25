@@ -1,0 +1,729 @@
+{
+  "version": 1,
+  "format": "rgba8Unorm",
+  "alpha": "straight",
+  "origin": "bottomLeft",
+  "textures": {
+    "assets/game/CP-Note_BorderTint.png": {
+      "path": "assets/game/CP-Note_BorderTint.rgba",
+      "width": 8,
+      "height": 8,
+      "bytesPerRow": 32,
+      "sha256": "3d6876a0146de8576eb2395a858de1213d1b92c65b779df3a331cfd5a4584546"
+    },
+    "assets/game/TapNoteHaze.png": {
+      "path": "assets/game/TapNoteHaze.rgba",
+      "width": 64,
+      "height": 32,
+      "bytesPerRow": 256,
+      "sha256": "dd91242c31dc373e564c94a52104d2ae6e5300ed572052202f2afd8de40c2cbb"
+    },
+    "assets/game/TapNote_Texture.png": {
+      "path": "assets/game/TapNote_Texture.rgba",
+      "width": 32,
+      "height": 32,
+      "bytesPerRow": 128,
+      "sha256": "67cea81783d1b01663e48bfe68cfa191bceeb843ff65e52fa50a766152b07649"
+    },
+    "assets/game/TapNote_Texture_Deluxe.png": {
+      "path": "assets/game/TapNote_Texture_Deluxe.rgba",
+      "width": 32,
+      "height": 32,
+      "bytesPerRow": 128,
+      "sha256": "d824d14aa94746d844a8022335c8b71c709bbb4ee9fd7bda667fe7a9466b73d4"
+    },
+    "assets/game/beat_line.png": {
+      "path": "assets/game/beat_line.rgba",
+      "width": 508,
+      "height": 16,
+      "bytesPerRow": 2032,
+      "sha256": "832c8c8418a1fbdba760492d79d59d5e939125405c817152dc39420d042b7018"
+    },
+    "assets/game/lanes_3.png": {
+      "path": "assets/game/lanes_3.rgba",
+      "width": 512,
+      "height": 32,
+      "bytesPerRow": 2048,
+      "sha256": "80184e78902c5f4e911088955a5dbb7d88e6bccf421b347c7ed6aa2f0e4df2d5"
+    },
+    "assets/visuals/device-vfx/texture-0139ead026a7.png": {
+      "path": "assets/visuals/device-vfx/texture-0139ead026a7.rgba",
+      "width": 1024,
+      "height": 32,
+      "bytesPerRow": 4096,
+      "sha256": "437ed8215376d74a33f5c297f1b8dc50100ffbbf5cff5792c215ff4582598e7e"
+    },
+    "assets/visuals/device-vfx/texture-56b8478700cc.png": {
+      "path": "assets/visuals/device-vfx/texture-56b8478700cc.rgba",
+      "width": 256,
+      "height": 256,
+      "bytesPerRow": 1024,
+      "sha256": "73a0fe53f334dd43addc484e7c62a837db5c4a6780b5b977a5ff836d5935f6c3"
+    },
+    "assets/visuals/effects/texture-0a91d2798fe4.png": {
+      "path": "assets/visuals/effects/texture-0a91d2798fe4.rgba",
+      "width": 128,
+      "height": 256,
+      "bytesPerRow": 512,
+      "sha256": "9c8a436085fe2e8949680d673cb0bfd018b365cf7ac4663ab02cfcf04b23954e"
+    },
+    "assets/visuals/effects/texture-0da009c07684.png": {
+      "path": "assets/visuals/effects/texture-0da009c07684.rgba",
+      "width": 256,
+      "height": 256,
+      "bytesPerRow": 1024,
+      "sha256": "283dbf01754a414c045d7127d6fa6a126e3414e77ebf7610665fbe68485ae5e7"
+    },
+    "assets/visuals/effects/texture-16ee10aca619.png": {
+      "path": "assets/visuals/effects/texture-16ee10aca619.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "ab7afba2ec4283ff7d7e823f9161ca5f949532f2bf9daa1ed62c2f2e32021d05"
+    },
+    "assets/visuals/effects/texture-193779c24f2e.png": {
+      "path": "assets/visuals/effects/texture-193779c24f2e.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "6758f7f68bd856eb14d5a2bbe0974d21b00aeeacbd9315fa4f2af71b0d2700c0"
+    },
+    "assets/visuals/effects/texture-19fe868b1cd2.png": {
+      "path": "assets/visuals/effects/texture-19fe868b1cd2.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "a67b18e98b69bab07dedff9b99fe51dce7cf7f06a6658b9969fd5760814a1c2b"
+    },
+    "assets/visuals/effects/texture-41d1fb9f7179.png": {
+      "path": "assets/visuals/effects/texture-41d1fb9f7179.rgba",
+      "width": 256,
+      "height": 256,
+      "bytesPerRow": 1024,
+      "sha256": "75d7ce06d728a8548a0ec6d12efb6e8f7d53b0670459a38f1c19d4a3297059cd"
+    },
+    "assets/visuals/effects/texture-45de1df79510.png": {
+      "path": "assets/visuals/effects/texture-45de1df79510.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "6e6a2074c953985f99e531b1e81d49931ac8d47b79c523f8e125707581d92ab8"
+    },
+    "assets/visuals/effects/texture-46782fc35f1a.png": {
+      "path": "assets/visuals/effects/texture-46782fc35f1a.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "6f7a500947399340530f29a7a4ef062d3a8267403c323d4547e4fbf61b581dda"
+    },
+    "assets/visuals/effects/texture-4baf8726d57d.png": {
+      "path": "assets/visuals/effects/texture-4baf8726d57d.rgba",
+      "width": 512,
+      "height": 128,
+      "bytesPerRow": 2048,
+      "sha256": "4480de8af512e97f1424f377342bbc7ebd8640c69c5f10ab0517b7bcd33bf548"
+    },
+    "assets/visuals/effects/texture-6ab2d6e34b67.png": {
+      "path": "assets/visuals/effects/texture-6ab2d6e34b67.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "6279e953ad928b045e8a0870c86a880c6ff83b8213c15176fb66238e461af16d"
+    },
+    "assets/visuals/effects/texture-6c20550b93e4.png": {
+      "path": "assets/visuals/effects/texture-6c20550b93e4.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "91746f39acfbc5a897c637f32f98b7bcc42f301cc6af78bb060accf270b9f930"
+    },
+    "assets/visuals/effects/texture-7a22c093256b.png": {
+      "path": "assets/visuals/effects/texture-7a22c093256b.rgba",
+      "width": 16,
+      "height": 64,
+      "bytesPerRow": 64,
+      "sha256": "f440c93ce6d7b96e477974c07114af0e0fa8a878ae23457166bcf5180258ac67"
+    },
+    "assets/visuals/effects/texture-95ed8caf701b.png": {
+      "path": "assets/visuals/effects/texture-95ed8caf701b.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "c3600469875cd4853c9c2c619e6b2eff8939e2e6da060298579f07dd0fda000b"
+    },
+    "assets/visuals/effects/texture-a74c8e8abddb.png": {
+      "path": "assets/visuals/effects/texture-a74c8e8abddb.rgba",
+      "width": 128,
+      "height": 512,
+      "bytesPerRow": 512,
+      "sha256": "b6c217f1c81ea586381cbed5a7be594275447e819eac0582e8e9f95f81047136"
+    },
+    "assets/visuals/effects/texture-ae72052efc42.png": {
+      "path": "assets/visuals/effects/texture-ae72052efc42.rgba",
+      "width": 512,
+      "height": 128,
+      "bytesPerRow": 2048,
+      "sha256": "9f1bbc5c2cb86b758d0ae4bf1f8cd2b2a3bdf1d59da1d323a0fb42c2cfe1fa48"
+    },
+    "assets/visuals/effects/texture-b68f37a61d60.png": {
+      "path": "assets/visuals/effects/texture-b68f37a61d60.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "9a77b938fd0a1b2dfe89effe74c5a217c9aecc0cbe0524b251a74fd5d6f35a5d"
+    },
+    "assets/visuals/effects/texture-d391375eea08.png": {
+      "path": "assets/visuals/effects/texture-d391375eea08.rgba",
+      "width": 256,
+      "height": 256,
+      "bytesPerRow": 1024,
+      "sha256": "6c760b7a39562fcae6d4ee577f5c3011375b291d161350ebaffdd8f3a18af9aa"
+    },
+    "assets/visuals/effects/texture-e0834524303a.png": {
+      "path": "assets/visuals/effects/texture-e0834524303a.rgba",
+      "width": 256,
+      "height": 256,
+      "bytesPerRow": 1024,
+      "sha256": "36337c39c93c34c45fbe0655e6517a34e6219c349857f06259205f5542de1ffc"
+    },
+    "assets/visuals/effects/texture-fc09b1d36929.png": {
+      "path": "assets/visuals/effects/texture-fc09b1d36929.rgba",
+      "width": 256,
+      "height": 256,
+      "bytesPerRow": 1024,
+      "sha256": "1d82349c95f6733e117a0e7162d76d6136aa717fca2eaecbfa6e4113bc230061"
+    },
+    "assets/visuals/hud-vfx/1322.png": {
+      "path": "assets/visuals/hud-vfx/1322.rgba",
+      "width": 256,
+      "height": 16,
+      "bytesPerRow": 1024,
+      "sha256": "dde18ef879694dc4b5203cd4bb127695afeb24c5fea9dfc862ac244c2dd2bbb1"
+    },
+    "assets/visuals/hud-vfx/836.png": {
+      "path": "assets/visuals/hud-vfx/836.rgba",
+      "width": 256,
+      "height": 128,
+      "bytesPerRow": 1024,
+      "sha256": "1462291cfda2dbe8d588574f31f2c57c2cdf064cbc6cb7e7528f784c36990f88"
+    },
+    "assets/visuals/hud-vfx/918.png": {
+      "path": "assets/visuals/hud-vfx/918.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "6e6a2074c953985f99e531b1e81d49931ac8d47b79c523f8e125707581d92ab8"
+    },
+    "assets/visuals/hud-vfx/font-498.png": {
+      "path": "assets/visuals/hud-vfx/font-498.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "d240a254cc8218abd2b2f36523c1c6c4b54c75d1bf5cd1ad2e27086a520fc989"
+    },
+    "assets/visuals/note-vfx/229.png": {
+      "path": "assets/visuals/note-vfx/229.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "717aae0a9c0c5740e7689232711a975f79389ccf4d276cf240379083a97e86be"
+    },
+    "assets/visuals/note-vfx/271.png": {
+      "path": "assets/visuals/note-vfx/271.rgba",
+      "width": 64,
+      "height": 32,
+      "bytesPerRow": 256,
+      "sha256": "dd91242c31dc373e564c94a52104d2ae6e5300ed572052202f2afd8de40c2cbb"
+    },
+    "assets/visuals/note-vfx/272.png": {
+      "path": "assets/visuals/note-vfx/272.rgba",
+      "width": 8,
+      "height": 8,
+      "bytesPerRow": 32,
+      "sha256": "3d6876a0146de8576eb2395a858de1213d1b92c65b779df3a331cfd5a4584546"
+    },
+    "assets/visuals/note-vfx/282.png": {
+      "path": "assets/visuals/note-vfx/282.rgba",
+      "width": 32,
+      "height": 32,
+      "bytesPerRow": 128,
+      "sha256": "d824d14aa94746d844a8022335c8b71c709bbb4ee9fd7bda667fe7a9466b73d4"
+    },
+    "assets/visuals/note-vfx/329.png": {
+      "path": "assets/visuals/note-vfx/329.rgba",
+      "width": 256,
+      "height": 256,
+      "bytesPerRow": 1024,
+      "sha256": "d888f3ba2078d5dc1faaa26626ff37827343a265c5a395c28f3ef4d269c7ba4d"
+    },
+    "assets/visuals/note-vfx/347.png": {
+      "path": "assets/visuals/note-vfx/347.rgba",
+      "width": 32,
+      "height": 32,
+      "bytesPerRow": 128,
+      "sha256": "67cea81783d1b01663e48bfe68cfa191bceeb843ff65e52fa50a766152b07649"
+    },
+    "assets/visuals/note-vfx/446.png": {
+      "path": "assets/visuals/note-vfx/446.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "bbe9cd3f43149277c1942524825475cd53553f1acdf011bb06f5c2b384b21696"
+    },
+    "assets/visuals/note-vfx/lane-1315.png": {
+      "path": "assets/visuals/note-vfx/lane-1315.rgba",
+      "width": 4,
+      "height": 128,
+      "bytesPerRow": 16,
+      "sha256": "b0431322b8acfcd957bc9da26b5f593e4753d9786631571d0b2a98d200396fb8"
+    },
+    "assets/visuals/particles/checkpoint-sprite-1302.png": {
+      "path": "assets/visuals/particles/checkpoint-sprite-1302.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "76385e64b27906c57962ac9295af26b1c76aacc75a8e6d07f7c02b6a41270c75"
+    },
+    "assets/visuals/particles/checkpoint-sprite-864.png": {
+      "path": "assets/visuals/particles/checkpoint-sprite-864.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "4f94ed8fea478663c188cde1ed02a5f4b700ce8978ad4c139158aa67117ab7d0"
+    },
+    "assets/visuals/particles/checkpoint-sprite-905.png": {
+      "path": "assets/visuals/particles/checkpoint-sprite-905.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "399474e1226399ff91d4cc53ec0b00a840959503d170e4f94a22d3aac495ce77"
+    },
+    "assets/visuals/particles/texture-c75b8bf12339.png": {
+      "path": "assets/visuals/particles/texture-c75b8bf12339.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "178b92cd378e0d143fc3fc643905b5f29a4197f92890def560c01a3948396e0f"
+    },
+    "assets/visuals/particles/texture-f59476c2075d.png": {
+      "path": "assets/visuals/particles/texture-f59476c2075d.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "7b6f56fdc76f094fdb2f2011d1cd42ed2a38c1f71ca6652ddb633dce8d110f26"
+    },
+    "assets/visuals/sprites/Circle_64.png": {
+      "path": "assets/visuals/sprites/Circle_64.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "6c2b1ec0d7fdc1b22a81969066c8238c7152240da776b01380f14560007eca26"
+    },
+    "assets/visuals/sprites/Icon_close.png": {
+      "path": "assets/visuals/sprites/Icon_close.rgba",
+      "width": 42,
+      "height": 42,
+      "bytesPerRow": 168,
+      "sha256": "cfd660429ddc462f655ec9260a46681d4c179263f82d81af9da8c77d589d0427"
+    },
+    "assets/visuals/sprites/Icon_difficulty_Hard.png": {
+      "path": "assets/visuals/sprites/Icon_difficulty_Hard.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "b23f9731b2dbbf5c9cf64167575c9c37942ff238d46cbec81157d8e8e07dba32"
+    },
+    "assets/visuals/sprites/Icon_difficulty_extreme.png": {
+      "path": "assets/visuals/sprites/Icon_difficulty_extreme.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "ed80868258507ae90dd8a6e9b2f04afeaa27154c2cd9343e6dee9078a4f06531"
+    },
+    "assets/visuals/sprites/Star.png": {
+      "path": "assets/visuals/sprites/Star.rgba",
+      "width": 75,
+      "height": 72,
+      "bytesPerRow": 300,
+      "sha256": "11d34a4c3ab7d0342cd26ba24f61dd4378b027bb6506544be59117a452fc5fb0"
+    },
+    "assets/visuals/sprites/Star_1.png": {
+      "path": "assets/visuals/sprites/Star_1.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "023f457214bee7319622b50860721775be1246cfb3df193484e1eda9e46098ce"
+    },
+    "assets/visuals/sprites/Star_10.png": {
+      "path": "assets/visuals/sprites/Star_10.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "636ad307a0a5410644c7cb9c08b3523d0aa9195d1670ec8b9cf2a74204dcbbf0"
+    },
+    "assets/visuals/sprites/Star_11.png": {
+      "path": "assets/visuals/sprites/Star_11.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "0041d7242ce0ea999abd930af3054cd6a4fe3224c2484db24db66e63f23e08d0"
+    },
+    "assets/visuals/sprites/Star_12.png": {
+      "path": "assets/visuals/sprites/Star_12.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "10cdb272612493bf9f783e359efe8a8c8e0247bd9c316b112dbf4a926afc6fb1"
+    },
+    "assets/visuals/sprites/Star_2.png": {
+      "path": "assets/visuals/sprites/Star_2.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "f59ea0d1adb0f92cc1a68d24dba874f8428ed09f1a4d22fd8d113c77387a4697"
+    },
+    "assets/visuals/sprites/Star_3.png": {
+      "path": "assets/visuals/sprites/Star_3.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "7e1936cadcd21d368530dd2599d61dc06fc66e1480c2e518220351a4f77bba7d"
+    },
+    "assets/visuals/sprites/Star_4.png": {
+      "path": "assets/visuals/sprites/Star_4.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "beefe1bf142f249618e8422ccd9cd33cb215725a85c2fbe5bf6678b15d54c41a"
+    },
+    "assets/visuals/sprites/Star_5.png": {
+      "path": "assets/visuals/sprites/Star_5.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "1f7d6ab862f752bb2a734f240b0f288b86df206ec84917ea969b7588dbd4090a"
+    },
+    "assets/visuals/sprites/Star_6.png": {
+      "path": "assets/visuals/sprites/Star_6.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "aca5ccc8a04394be28bcdaff2d7859480f208c3bc10bdd4f24f584e487e51150"
+    },
+    "assets/visuals/sprites/Star_7.png": {
+      "path": "assets/visuals/sprites/Star_7.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "a34c2e0877a886bf506a12639f10b1495199bbe31ba86134377c629f49b3773c"
+    },
+    "assets/visuals/sprites/Star_8.png": {
+      "path": "assets/visuals/sprites/Star_8.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "e3ef9404f8c29500653af5963fed87c51db5357ed9d332a87ac08e273f8f8538"
+    },
+    "assets/visuals/sprites/Star_9.png": {
+      "path": "assets/visuals/sprites/Star_9.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "31352088fd1be50e9109f1b150faf54a8293843ff7dc620ef827e7b7091d7e59"
+    },
+    "assets/visuals/sprites/UI_Button_48px_Unlimited.png": {
+      "path": "assets/visuals/sprites/UI_Button_48px_Unlimited.rgba",
+      "width": 64,
+      "height": 55,
+      "bytesPerRow": 256,
+      "sha256": "3e13482af3a4a597547e8028300648b94a940d18918ae82834f8ce1bb25a133d"
+    },
+    "assets/visuals/sprites/UI_Button_74px_Outline.png": {
+      "path": "assets/visuals/sprites/UI_Button_74px_Outline.rgba",
+      "width": 98,
+      "height": 84,
+      "bytesPerRow": 392,
+      "sha256": "0e1586b10d9e56997bb374808f620d62a8c5342822230b70a5bacc10f5527701"
+    },
+    "assets/visuals/sprites/UI_Circle_256px.png": {
+      "path": "assets/visuals/sprites/UI_Circle_256px.rgba",
+      "width": 256,
+      "height": 255,
+      "bytesPerRow": 1024,
+      "sha256": "429b190b294f7af4174f5901e9ba039c86df831861b5e343de485b8c8b6fa22d"
+    },
+    "assets/visuals/sprites/UI_Currency_Star_Flat.png": {
+      "path": "assets/visuals/sprites/UI_Currency_Star_Flat.rgba",
+      "width": 128,
+      "height": 128,
+      "bytesPerRow": 512,
+      "sha256": "6974c8300922f49246b10aa2ca191a4b71eff37f046e540223f058877b8d21df"
+    },
+    "assets/visuals/sprites/UI_Frame_Bevel.png": {
+      "path": "assets/visuals/sprites/UI_Frame_Bevel.rgba",
+      "width": 32,
+      "height": 32,
+      "bytesPerRow": 128,
+      "sha256": "d349a2f3591f4c5b33f961673c3be2e722b4a6e5ad9df841e317278062c95169"
+    },
+    "assets/visuals/sprites/UI_Frame_whiteoutline.png": {
+      "path": "assets/visuals/sprites/UI_Frame_whiteoutline.rgba",
+      "width": 75,
+      "height": 65,
+      "bytesPerRow": 300,
+      "sha256": "aa57d59209980587c8a86084146edf060e5b36e92b7a00e7916b3164a060223d"
+    },
+    "assets/visuals/sprites/UI_Icon_Back.png": {
+      "path": "assets/visuals/sprites/UI_Icon_Back.rgba",
+      "width": 80,
+      "height": 80,
+      "bytesPerRow": 320,
+      "sha256": "78f4ed332eb2b58f85a4a4502beb0f3fcf35f94076148325c76fe48cf25474c4"
+    },
+    "assets/visuals/sprites/UI_Icon_Pause.png": {
+      "path": "assets/visuals/sprites/UI_Icon_Pause.rgba",
+      "width": 32,
+      "height": 32,
+      "bytesPerRow": 128,
+      "sha256": "a930919565632144726ec06f2039db8424fba849b1ee0e41688cb07347b9b951"
+    },
+    "assets/visuals/sprites/UI_Icon_Settings.png": {
+      "path": "assets/visuals/sprites/UI_Icon_Settings.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "0a26039d2b1b1e06ec2a620bb8110b97426479ac1aa0e78f2a1d6121baf75f78"
+    },
+    "assets/visuals/sprites/UI_Square_9Slice.png": {
+      "path": "assets/visuals/sprites/UI_Square_9Slice.rgba",
+      "width": 32,
+      "height": 32,
+      "bytesPerRow": 128,
+      "sha256": "f47a8ec3e9aff2318d896942282ad4fe37d6391c82914f54a5da8a37de1300c6"
+    },
+    "assets/visuals/sprites/UI_Tutorial_ScoringPerfect+.png": {
+      "path": "assets/visuals/sprites/UI_Tutorial_ScoringPerfect+.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "729d98470ac945a6078705e4d8c2201e54240d8deb2315affcedaacc0b6563ba"
+    },
+    "assets/visuals/sprites/VinylDisc.png": {
+      "path": "assets/visuals/sprites/VinylDisc.rgba",
+      "width": 416,
+      "height": 416,
+      "bytesPerRow": 1664,
+      "sha256": "86739c9cdb93576361b5c821a8e39bc9cf5e7d6ae16cc542746a04ea46f0ca5d"
+    },
+    "assets/visuals/sprites/icon_Padlock.png": {
+      "path": "assets/visuals/sprites/icon_Padlock.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "8c44252ef1db2b206c2429b825d0e078d2e73e5d9da2ede981b8e617f7917897"
+    },
+    "assets/visuals/sprites/perfectzone.png": {
+      "path": "assets/visuals/sprites/perfectzone.rgba",
+      "width": 512,
+      "height": 38,
+      "bytesPerRow": 2048,
+      "sha256": "3b643c5c471cb214c339cf2aaf37396d6087a47f7ae8dc4e1c64ae39aa1cf099"
+    },
+    "assets/visuals/sprites/tap_indent.png": {
+      "path": "assets/visuals/sprites/tap_indent.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "23eadd0dcd40e4861e9d725edf788ca4cd5baef658c312b20d57c712cf3b35f0"
+    },
+    "assets/visuals/sprites/tap_zone_perfect.png": {
+      "path": "assets/visuals/sprites/tap_zone_perfect.rgba",
+      "width": 64,
+      "height": 238,
+      "bytesPerRow": 256,
+      "sha256": "9bcb60236e59607f79702ed3705babb2a825181cad64b8e34c0c48afa04b913e"
+    },
+    "assets/visuals/sprites/target-1160-tap_zone_perfect_deluxeoutline.png": {
+      "path": "assets/visuals/sprites/target-1160-tap_zone_perfect_deluxeoutline.rgba",
+      "width": 64,
+      "height": 238,
+      "bytesPerRow": 256,
+      "sha256": "df2ffa01f25c8192faac34af629351c6cd05030b5b710b08562135928aa417b9"
+    },
+    "assets/visuals/sprites/target-1249-tap_zone_perfect.png": {
+      "path": "assets/visuals/sprites/target-1249-tap_zone_perfect.rgba",
+      "width": 64,
+      "height": 238,
+      "bytesPerRow": 256,
+      "sha256": "9bcb60236e59607f79702ed3705babb2a825181cad64b8e34c0c48afa04b913e"
+    },
+    "assets/visuals/sprites/target-1271-perfectzone.png": {
+      "path": "assets/visuals/sprites/target-1271-perfectzone.rgba",
+      "width": 512,
+      "height": 38,
+      "bytesPerRow": 2048,
+      "sha256": "3b643c5c471cb214c339cf2aaf37396d6087a47f7ae8dc4e1c64ae39aa1cf099"
+    },
+    "assets/visuals/sprites/target-1277-tap_indent.png": {
+      "path": "assets/visuals/sprites/target-1277-tap_indent.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "23eadd0dcd40e4861e9d725edf788ca4cd5baef658c312b20d57c712cf3b35f0"
+    },
+    "assets/visuals/sprites/target-995-intensity_gradient.png": {
+      "path": "assets/visuals/sprites/target-995-intensity_gradient.rgba",
+      "width": 128,
+      "height": 256,
+      "bytesPerRow": 512,
+      "sha256": "9c8a436085fe2e8949680d673cb0bfd018b365cf7ac4663ab02cfcf04b23954e"
+    },
+    "assets/visuals/switch/229.png": {
+      "path": "assets/visuals/switch/229.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "717aae0a9c0c5740e7689232711a975f79389ccf4d276cf240379083a97e86be"
+    },
+    "assets/visuals/switch/271.png": {
+      "path": "assets/visuals/switch/271.rgba",
+      "width": 64,
+      "height": 32,
+      "bytesPerRow": 256,
+      "sha256": "dd91242c31dc373e564c94a52104d2ae6e5300ed572052202f2afd8de40c2cbb"
+    },
+    "assets/visuals/switch/272.png": {
+      "path": "assets/visuals/switch/272.rgba",
+      "width": 8,
+      "height": 8,
+      "bytesPerRow": 32,
+      "sha256": "3d6876a0146de8576eb2395a858de1213d1b92c65b779df3a331cfd5a4584546"
+    },
+    "assets/visuals/switch/282.png": {
+      "path": "assets/visuals/switch/282.rgba",
+      "width": 32,
+      "height": 32,
+      "bytesPerRow": 128,
+      "sha256": "d824d14aa94746d844a8022335c8b71c709bbb4ee9fd7bda667fe7a9466b73d4"
+    },
+    "assets/visuals/switch/347.png": {
+      "path": "assets/visuals/switch/347.rgba",
+      "width": 32,
+      "height": 32,
+      "bytesPerRow": 128,
+      "sha256": "67cea81783d1b01663e48bfe68cfa191bceeb843ff65e52fa50a766152b07649"
+    },
+    "assets/visuals/textures/MatCap_Flamingo.png": {
+      "path": "assets/visuals/textures/MatCap_Flamingo.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "717aae0a9c0c5740e7689232711a975f79389ccf4d276cf240379083a97e86be"
+    },
+    "assets/visuals/textures/TapNote_Texture.png": {
+      "path": "assets/visuals/textures/TapNote_Texture.rgba",
+      "width": 32,
+      "height": 32,
+      "bytesPerRow": 128,
+      "sha256": "67cea81783d1b01663e48bfe68cfa191bceeb843ff65e52fa50a766152b07649"
+    },
+    "assets/visuals/textures/perfect-font.png": {
+      "path": "assets/visuals/textures/perfect-font.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "a34ed51ff90fb7693517a927a12ef6978fa7016d411703a440fe3fe3e4578672"
+    },
+    "assets/visuals/track-equalizer/equalizer-bar.png": {
+      "path": "assets/visuals/track-equalizer/equalizer-bar.rgba",
+      "width": 16,
+      "height": 32,
+      "bytesPerRow": 64,
+      "sha256": "049d6e8a8486826ddf763d40386dc4dc32484bb0a491507f8240f8f7970d7879"
+    },
+    "assets/visuals/track-equalizer/texture-c8a1838b9289.png": {
+      "path": "assets/visuals/track-equalizer/texture-c8a1838b9289.rgba",
+      "width": 16,
+      "height": 32,
+      "bytesPerRow": 64,
+      "sha256": "049d6e8a8486826ddf763d40386dc4dc32484bb0a491507f8240f8f7970d7879"
+    },
+    "assets/visuals/track-vfx/texture-24e76316df0b.png": {
+      "path": "assets/visuals/track-vfx/texture-24e76316df0b.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "9fb7c7d8f1158355200c0ea181219de75a025decc23ece38e62d5fc0db0113bc"
+    },
+    "assets/visuals/track-vfx/texture-42d6ef6dc723.png": {
+      "path": "assets/visuals/track-vfx/texture-42d6ef6dc723.rgba",
+      "width": 256,
+      "height": 256,
+      "bytesPerRow": 1024,
+      "sha256": "0ded3ecca2c139f4361024312fccaa1532f9bd600170ed99a34a566245b31d22"
+    },
+    "assets/visuals/track-vfx/texture-6b4a2ffb91b4.png": {
+      "path": "assets/visuals/track-vfx/texture-6b4a2ffb91b4.rgba",
+      "width": 64,
+      "height": 64,
+      "bytesPerRow": 256,
+      "sha256": "7b6f56fdc76f094fdb2f2011d1cd42ed2a38c1f71ca6652ddb633dce8d110f26"
+    },
+    "assets/visuals/visualizer/texture-32e0d584decd.png": {
+      "path": "assets/visuals/visualizer/texture-32e0d584decd.rgba",
+      "width": 256,
+      "height": 256,
+      "bytesPerRow": 1024,
+      "sha256": "36337c39c93c34c45fbe0655e6517a34e6219c349857f06259205f5542de1ffc"
+    },
+    "assets/visuals/visualizer/texture-4933411daa5e.png": {
+      "path": "assets/visuals/visualizer/texture-4933411daa5e.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "a67b18e98b69bab07dedff9b99fe51dce7cf7f06a6658b9969fd5760814a1c2b"
+    },
+    "assets/visuals/visualizer/texture-6c54c7183092.png": {
+      "path": "assets/visuals/visualizer/texture-6c54c7183092.rgba",
+      "width": 16,
+      "height": 32,
+      "bytesPerRow": 64,
+      "sha256": "049d6e8a8486826ddf763d40386dc4dc32484bb0a491507f8240f8f7970d7879"
+    },
+    "assets/visuals/visualizer/texture-6c696b2ba2c9.png": {
+      "path": "assets/visuals/visualizer/texture-6c696b2ba2c9.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "6758f7f68bd856eb14d5a2bbe0974d21b00aeeacbd9315fa4f2af71b0d2700c0"
+    },
+    "assets/visuals/visualizer/texture-8a6bc4c250fa.png": {
+      "path": "assets/visuals/visualizer/texture-8a6bc4c250fa.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "656f0166340f72bf100d7ed55793aa46de0865cb998fcf775a7d4742d23f25b1"
+    },
+    "assets/visuals/visualizer/texture-a9e881cb2cd8.png": {
+      "path": "assets/visuals/visualizer/texture-a9e881cb2cd8.rgba",
+      "width": 16,
+      "height": 32,
+      "bytesPerRow": 64,
+      "sha256": "049d6e8a8486826ddf763d40386dc4dc32484bb0a491507f8240f8f7970d7879"
+    },
+    "assets/visuals/visualizer/texture-de76d90cb3f7.png": {
+      "path": "assets/visuals/visualizer/texture-de76d90cb3f7.rgba",
+      "width": 256,
+      "height": 256,
+      "bytesPerRow": 1024,
+      "sha256": "283dbf01754a414c045d7127d6fa6a126e3414e77ebf7610665fbe68485ae5e7"
+    },
+    "assets/visuals/visualizer/texture-e0651b0fbcf3.png": {
+      "path": "assets/visuals/visualizer/texture-e0651b0fbcf3.rgba",
+      "width": 512,
+      "height": 512,
+      "bytesPerRow": 2048,
+      "sha256": "e8047e4147cedc444ccd000fa5b9ddc034c583927636f9dad140e35e32a151ee"
+    }
+  }
+}

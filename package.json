@@ -1,0 +1,23 @@
+{
+  "name": "tunetown-rhythm-renderer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:rhythm": "node scripts/build-rhythm-native.mjs",
+    "check:rhythm": "node scripts/build-rhythm-native.mjs --check",
+    "build:rhythm:native": "node scripts/build-rhythm-native.mjs",
+    "check:rhythm:native": "node scripts/build-rhythm-native.mjs --check",
+    "build:rhythm:web": "node scripts/build-rhythm.mjs",
+    "check:rhythm:web": "node scripts/build-rhythm.mjs --check",
+    "test:rhythm": "node --test tests/rhythm/*.test.mjs",
+    "test:rhythm:native": "npm run test:rhythm:native-geometry && npm run test:rhythm:native-scene && npm run test:rhythm:native-mesh && npm run test:rhythm:native-track-equalizer && npm run test:rhythm:native-waves && npm run test:rhythm:native-effects",
+    "test:rhythm:native-geometry": "node scripts/test-rhythm-native-geometry.mjs",
+    "test:rhythm:native-scene": "node scripts/test-rhythm-native-scene.mjs",
+    "test:rhythm:native-mesh": "node scripts/test-rhythm-native-mesh.mjs",
+    "test:rhythm:native-track-equalizer": "node scripts/test-rhythm-native-track-equalizer.mjs",
+    "test:rhythm:native-waves": "node scripts/test-rhythm-native-waves.mjs",
+    "test:rhythm:native-effects": "node scripts/test-rhythm-native-effects.mjs",
+    "preview:rhythm": "node scripts/preview-rhythm.mjs"
+  },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

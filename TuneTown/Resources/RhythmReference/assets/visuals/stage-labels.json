@@ -1,0 +1,35 @@
+{
+  "language": "en",
+  "titles": [
+    {
+      "id": "checkpoint-titles-1",
+      "text": "Intro"
+    },
+    {
+      "id": "checkpoint-titles-2",
+      "text": "Stage 2"
+    },
+    {
+      "id": "checkpoint-titles-3",
+      "text": "Stage 3"
+    },
+    {
+      "id": "checkpoint-titles-4",
+      "text": "Stage 4"
+    }
+  ],
+  "endingTitles": [
+    {
+      "id": "checkpoint-titles-ending-1",
+      "text": "Final Stage"
+    },
+    {
+      "id": "checkpoint-titles-ending-2",
+      "text": "Song Complete"
+    }
+  ],
+  "textStyle": {
+    "fontStyle": 17,
+    "upperCaseFlag": 16
+  }
+}

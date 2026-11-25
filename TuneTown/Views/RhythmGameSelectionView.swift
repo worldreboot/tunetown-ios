@@ -172,7 +172,8 @@ struct RhythmGameSelectionView: View {
                             }
                         },
                         onPlay: {
-                            AppDelegate.setOrientationLock(.landscape)
+                            // The native rhythm renderer is portrait-only.
+                            AppDelegate.setOrientationLock(.portrait)
                             showLeaderboard = false
                             showGame = true
                         }

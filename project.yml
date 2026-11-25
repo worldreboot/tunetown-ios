@@ -18,6 +18,11 @@ targets:
           - "Fonts/**"
           - "Native/OpenGLESView.swift"
           - "Views/RhythmGameNativeView.swift"
+          - "Resources/RhythmReference/**"
+          - "Resources/RhythmNative/**"
+      - path: TuneTown/Resources/RhythmNative
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.liglius.tunetown
