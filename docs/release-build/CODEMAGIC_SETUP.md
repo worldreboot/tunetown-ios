@@ -1,6 +1,8 @@
 # Building and debugging from Windows (Codemagic + TestFlight)
 
-No Mac needed. Codemagic builds the app on a cloud Mac and uploads it to TestFlight on every push to `main`. You test on your iPhone through TestFlight and read logs and crashes from Windows.
+> Automatic builds now run on GitHub Actions (see [GITHUB_ACTIONS_SETUP.md](GITHUB_ACTIONS_SETUP.md)). The Codemagic workflows below are manual-only, as a fallback.
+
+No Mac needed. Codemagic builds the app on a cloud Mac and uploads it to TestFlight. You test on your iPhone through TestFlight and read logs and crashes from Windows.
 
 Everything here uses free tiers: Codemagic (about 500 macOS build minutes a month), Sentry (free developer plan), and the Apple Developer account you already have.
 
