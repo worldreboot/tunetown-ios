@@ -110,10 +110,16 @@ final class PortraitRhythmMetalRenderer {
         let intensity = geometry.visualIntensity(for:frame.combo)
         let equalizer = trackEqualizer.draw(time:frame.time,intensity:intensity,meters:frame.eq,
             baseColor:SIMD4<Float>(BSEffectData.hex(configuration.chart.color)),darkColor:SIMD4(0,0,0,1),track:track)
-        let draws = (geometry.background(frame:frame,track:track) + [waves.draw(time:max(0,frame.time),viewport:viewport)] + extra.background
-            + [Self.depthReset]
-            + geometry.trackDraws(frame:frame,track:track,equalizer:equalizer) + geometry.noteDraws(frame:frame,track:track)
-            + extra.foreground).filter { !$0.vertices.isEmpty }
+        // Built up with explicit types: as one chained `+` expression, Xcode's type checker gave
+        // up on it ("unable to type-check this expression in reasonable time").
+        var allDraws: [PortraitRhythmMetalDraw] = geometry.background(frame:frame,track:track)
+        allDraws.append(waves.draw(time:max(0,frame.time),viewport:viewport))
+        allDraws.append(contentsOf: extra.background)
+        allDraws.append(Self.depthReset)
+        allDraws.append(contentsOf: geometry.trackDraws(frame:frame,track:track,equalizer:equalizer))
+        allDraws.append(contentsOf: geometry.noteDraws(frame:frame,track:track))
+        allDraws.append(contentsOf: extra.foreground)
+        let draws: [PortraitRhythmMetalDraw] = allDraws.filter { !$0.vertices.isEmpty }
         let count = draws.reduce(0) { $0+$1.vertices.count }
         lastVertexCount = count
         guard count > 0 else { return false }
