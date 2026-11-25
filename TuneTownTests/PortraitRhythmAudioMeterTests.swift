@@ -43,8 +43,14 @@ final class PortraitRhythmAudioMeterTests: XCTestCase {
         // 1500 Hz = FFT bin64. Its periodic-Blackman spectrum occupies bins62..66,
         // all inside band4 (bins34..<73). The positive-frequency amplitudes are
         // 0.21, -0.125 at +/-1, and 0.02 at +/-2, scaled by the signal amplitude.
-        let expectedPower = 0.25 * (0.21 * 0.21 + 2 * 0.125 * 0.125 + 2 * 0.02 * 0.02) / 39
-        let expected = (10 * log10(expectedPower) + 48) / 48
+        // Split up with explicit types: as one literal-only expression, Xcode's type checker
+        // gave up on it ("unable to type-check this expression in reasonable time").
+        let centerBin: Double = 0.21 * 0.21
+        let neighbourBins: Double = 2 * 0.125 * 0.125
+        let outerBins: Double = 2 * 0.02 * 0.02
+        let expectedPower: Double = 0.25 * (centerBin + neighbourBins + outerBins) / 39
+        let expectedDecibels: Double = 10 * log10(expectedPower)
+        let expected: Double = (expectedDecibels + 48) / 48
         XCTAssertEqual(levels[4], expected, accuracy: 0.00002)
         XCTAssertEqual(levels.firstIndex(of: levels.max()!), 4)
 
