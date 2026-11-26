@@ -4,6 +4,8 @@ struct PurchaseConfirmationModal: View {
     @Binding var isVisible: Bool
     @ObservedObject var viewModel: HomeViewModel
     @State private var quantityText: String = "1"
+    /// Buying is allowed only once the crate's drop odds have been shown (guideline 3.1.1).
+    @State private var oddsAvailable = false
     
     var selectedCrate: ArtistCrate? {
         viewModel.selectedCrate
@@ -22,7 +24,8 @@ struct PurchaseConfirmationModal: View {
     var canPurchase: Bool {
         guard selectedCrate != nil,
               let currency = viewModel.inGameCurrency,
-              viewModel.purchaseQuantity > 0 else { return false }
+              viewModel.purchaseQuantity > 0,
+              oddsAvailable else { return false }
         return currency >= Double(totalCost) && viewModel.purchaseQuantity <= maxAffordable
     }
     
@@ -145,7 +148,22 @@ struct PurchaseConfirmationModal: View {
                             }
 
                             // Odds shown before purchase
-                            CrateOddsView(artistId: crate.artistSpotifyId)
+                            CrateOddsView(artistId: crate.artistSpotifyId) { available in
+                                oddsAvailable = available
+                            }
+                            
+                            if !viewModel.isPro {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "info.circle")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.gray)
+                                    Text("Free players can open up to 5 crates a day. Pro has no daily limit.")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.gray)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             
                             // Insufficient Funds Warning
                             if let currency = viewModel.inGameCurrency, currency < Double(crate.price) {

@@ -103,6 +103,12 @@ class SuperwallManager {
         }
     }
     
+    /// Restores subscriptions bought on this Apple ID (Settings > Restore Purchases).
+    @discardableResult
+    func restorePurchases() async -> RestorationResult {
+        await Superwall.shared.restorePurchases()
+    }
+    
     /// Get the current subscription status
     /// - Returns: The current subscription status
     func getSubscriptionStatus() -> SubscriptionStatus {

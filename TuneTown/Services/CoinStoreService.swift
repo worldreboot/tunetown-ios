@@ -105,6 +105,11 @@ final class CoinStoreService: ObservableObject {
         await refreshStarterPackOwnership()
     }
 
+    /// Re-reads what this Apple ID owns, after Restore Purchases.
+    func refreshOwnership() async {
+        await refreshStarterPackOwnership()
+    }
+
     private func refreshStarterPackOwnership() async {
         if case .verified = await Transaction.latest(for: Self.starterPackId) {
             ownsStarterPack = true

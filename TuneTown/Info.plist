@@ -51,7 +51,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSContactsUsageDescription</key>
-	<string>To help you find and invite friends to Tune64, and to unlock Pro features, Tune64 needs to access your contacts. This information will be securely uploaded to our servers to match with existing users and facilitate invitations. We will not share your contacts without your permission.</string>
+	<string>Tune64 lists your contacts so you can invite friends by text or email. Your contacts stay on your device.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>We need access to save images to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

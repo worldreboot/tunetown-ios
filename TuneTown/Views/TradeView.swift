@@ -269,6 +269,10 @@ struct TradeView: View {
                 await fetchListings()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .blockedUsersDidChange)) { _ in
+            // The server hides blocked players' listings; reload so they disappear now.
+            Task { await fetchListings() }
+        }
         .alert(alertTitle, isPresented: $showAlert) {
             Button("OK", role: .cancel) { }
         } message: {

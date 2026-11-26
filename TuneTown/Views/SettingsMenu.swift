@@ -5,6 +5,7 @@ import AppTrackingTransparency
 import UserNotifications
 import Contacts
 import Photos
+import StoreKit
 
 struct SettingsMenu: View {
     var onClose: () -> Void
@@ -44,6 +45,11 @@ struct SettingsMenu: View {
     @State private var isRequestingIDFA = false
     @State private var showTradeContentDebug = false
     @State private var showPackOpeningDebug = false
+    
+    // Moderation and purchases
+    @State private var showBlockedUsers = false
+    @State private var isRestoringPurchases = false
+    @State private var restoreMessage: String?
     
     // Invite count
     @State private var inviteCount: Int = 0
@@ -460,32 +466,16 @@ struct SettingsMenu: View {
                                 InviteCountView(userId: currentUserId ?? "")
                                 
                                 SettingsItem(
-                                    icon: "person.badge.plus",
-                                    title: "Invited Friends",
-                                    action: {
-                                        // Navigate to invited friends
-                                    }
-                                )
-                                
-                                SettingsItem(
-                                    icon: "ban",
+                                    icon: "nosign",
                                     title: "Blocked users",
                                     action: {
-                                        // Navigate to blocked users
+                                        showBlockedUsers = true
                                     }
                                 )
                             }
                             
                             // NEED HELP Section
                             SettingsSection(title: "NEED HELP") {
-                                SettingsItem(
-                                    icon: "questionmark.circle",
-                                    title: "FAQ",
-                                    action: {
-                                        // Navigate to FAQ
-                                    }
-                                )
-                                
                                 SettingsItem(
                                     icon: "envelope",
                                     title: "Contact Us",
@@ -500,30 +490,6 @@ struct SettingsMenu: View {
                             // FOLLOW US Section
                             SettingsSection(title: "FOLLOW US") {
                                 SettingsItem(
-                                    icon: "instagram-icon",
-                                    title: "Instagram",
-                                    action: {
-                                        // Handle Instagram
-                                    }
-                                )
-                                
-                                SettingsItem(
-                                    icon: "music.note",
-                                    title: "Tiktok",
-                                    action: {
-                                        // Handle TikTok
-                                    }
-                                )
-                                
-                                SettingsItem(
-                                    icon: "at",
-                                    title: "Twitter / X",
-                                    action: {
-                                        // Handle Twitter/X
-                                    }
-                                )
-                                
-                                SettingsItem(
                                     icon: "discord-icon",
                                     title: "Discord",
                                     action: {
@@ -536,6 +502,15 @@ struct SettingsMenu: View {
                             
                             // ACCOUNT Section
                             SettingsSection(title: "ACCOUNT") {
+                                SettingsItem(
+                                    icon: "arrow.clockwise",
+                                    title: isRestoringPurchases ? "Restoring…" : "Restore Purchases",
+                                    action: {
+                                        guard !isRestoringPurchases else { return }
+                                        Task { await restorePurchases() }
+                                    }
+                                )
+                                
                                 SettingsItem(
                                     icon: "info.circle",
                                     title: "Privacy Policy",
@@ -566,7 +541,8 @@ struct SettingsMenu: View {
                                 )
                             }
                             
-                            // DEBUG Section
+                            // DEBUG Section (development builds only)
+                            #if DEBUG
                             SettingsSection(title: "DEBUG") {
                                 SettingsItem(
                                     icon: "arrow.left.arrow.right",
@@ -649,6 +625,7 @@ struct SettingsMenu: View {
                                 }
                                 .padding(.horizontal, 16)
                             }
+                            #endif
                         }
                         .padding(.bottom, 20)
                     }
@@ -679,10 +656,12 @@ struct SettingsMenu: View {
                 loadInviteCount(userId: userId)
             }
             
+            #if DEBUG
             // Log auth token for stress testing (check Xcode console)
             Task {
                 await EdgeFunctionClient.logAccessToken()
             }
+            #endif
         }
         .sheet(isPresented: $showEditNameModal) {
             EditTextModal(
@@ -737,6 +716,17 @@ struct SettingsMenu: View {
         .fullScreenCover(isPresented: $showPackOpeningDebug) {
             PackOpeningDebugView()
         }
+        .sheet(isPresented: $showBlockedUsers) {
+            BlockedUsersView()
+        }
+        .alert("Restore Purchases", isPresented: Binding(
+            get: { restoreMessage != nil },
+            set: { if !$0 { restoreMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(restoreMessage ?? "")
+        }
         .alert("Delete Account", isPresented: $showDeleteAccountAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
@@ -772,6 +762,25 @@ struct SettingsMenu: View {
                 await fetchSubscriptionStatus()
             }
         }
+    }
+    
+    // MARK: - Restore Purchases
+    
+    /// Re-syncs App Store transactions: the Starter Pack (non-consumable) and Pro / Boost subscriptions.
+    private func restorePurchases() async {
+        isRestoringPurchases = true
+        defer { isRestoringPurchases = false }
+        do {
+            try await AppStore.sync()
+        } catch {
+            // The user cancelled the App Store sign-in, or it failed.
+            restoreMessage = "Couldn't reach the App Store. Please try again."
+            return
+        }
+        await SuperwallManager.shared.restorePurchases()
+        await CoinStoreService.shared.refreshOwnership()
+        await fetchSubscriptionStatus()
+        restoreMessage = "Your purchases have been restored."
     }
     
     // MARK: - Data Fetching

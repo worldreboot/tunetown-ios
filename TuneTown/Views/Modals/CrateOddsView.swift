@@ -4,6 +4,9 @@ import SwiftUI
 struct CrateOddsView: View {
     /// The crate's `artistSpotifyId` (a Spotify ID, a Deezer ID or "deezer_<id>").
     let artistId: String
+    /// Called with `true` once odds have loaded, `false` while loading or when they can't be shown,
+    /// so the purchase screen only sells a crate whose odds the player has seen.
+    var onAvailabilityChange: ((Bool) -> Void)? = nil
 
     @State private var odds: [CrateRarityOdds] = []
     @State private var isLoading = true
@@ -20,9 +23,14 @@ struct CrateOddsView: View {
                     .progressViewStyle(CircularProgressViewStyle(tint: .white))
                     .frame(maxWidth: .infinity)
             } else if failed || odds.isEmpty {
-                Text("Odds aren't available for this crate right now.")
+                Text("Odds aren't available for this crate right now, so it can't be bought yet. Try again in a moment.")
                     .font(.system(size: 12))
                     .foregroundColor(.gray)
+                Button("Retry") {
+                    Task { await load() }
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.white)
             } else {
                 ForEach(odds) { row in
                     HStack {
@@ -55,6 +63,7 @@ struct CrateOddsView: View {
     private func load() async {
         isLoading = true
         failed = false
+        onAvailabilityChange?(false)
         do {
             odds = try await CrateService.shared.fetchArtistOdds(artistId: artistId)
         } catch {
@@ -62,6 +71,7 @@ struct CrateOddsView: View {
             failed = true
         }
         isLoading = false
+        onAvailabilityChange?(!failed && !odds.isEmpty)
     }
 
     private func percent(_ chance: Double) -> String {

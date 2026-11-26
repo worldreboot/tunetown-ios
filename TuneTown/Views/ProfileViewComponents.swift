@@ -15,6 +15,7 @@ struct ProfileHeader: View {
     let onSettings: () -> Void
     let onBlockUser: (String) -> Void
     let onUnblockUser: (String) -> Void
+    var onReportUser: ((String) -> Void)? = nil
     
     var body: some View {
         HStack {
@@ -29,45 +30,38 @@ struct ProfileHeader: View {
             
             Spacer()
             
-            if targetUserId != nil && currentUserId != targetUserId {
-                ZStack(alignment: .topTrailing) {
-                    Button(action: {
-                        withAnimation {
-                            showDropdown.toggle()
+            if let targetUserId, currentUserId != targetUserId {
+                // Other players' profiles: report or block (guideline 1.2)
+                Menu {
+                    if let onReportUser {
+                        Button(role: .destructive) {
+                            onReportUser(targetUserId)
+                        } label: {
+                            Label("Report user", systemImage: "flag")
                         }
-                    }) {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 28))
-                            .foregroundColor(.white)
-                            .frame(width: 60, height: 60)
-                            .background(Color.white.opacity(0.1))
-                            .cornerRadius(18)
                     }
-                    
-                    if showDropdown {
-                        VStack(alignment: .trailing, spacing: 0) {
-                            Button(action: {
-                                if isBlocked {
-                                    onUnblockUser(targetUserId!)
-                                } else {
-                                    onBlockUser(targetUserId!)
-                                }
-                            }) {
-                                HStack {
-                                    Image(systemName: isBlocked ? "checkmark.circle" : "ban")
-                                        .foregroundColor(isBlocked ? .green : .red)
-                                    Text(isBlocked ? "Unblock User" : "Block User")
-                                        .foregroundColor(.white)
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 12)
-                            }
+                    if isBlocked {
+                        Button {
+                            onUnblockUser(targetUserId)
+                        } label: {
+                            Label("Unblock user", systemImage: "checkmark.circle")
                         }
-                        .background(Color(red: 1.0, green: 0, blue: 0)) // Debug color
-                        .cornerRadius(12)
-                        .padding(.top, 70)
+                    } else {
+                        Button(role: .destructive) {
+                            onBlockUser(targetUserId)
+                        } label: {
+                            Label("Block user", systemImage: "nosign")
+                        }
                     }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 28))
+                        .foregroundColor(.white)
+                        .frame(width: 60, height: 60)
+                        .background(Color.white.opacity(0.1))
+                        .cornerRadius(18)
                 }
+                .accessibilityLabel("More options")
             } else {
                 Button(action: onSettings) {
                     Image(systemName: "gearshape")

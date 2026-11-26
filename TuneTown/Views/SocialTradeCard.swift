@@ -13,6 +13,17 @@ struct SocialTradeCard: View {
     let currentUserId: String?
     
     @State private var showDropdown = false
+    @State private var reportTarget: ModerationTarget?
+    @State private var blockTarget: ModerationTarget?
+    
+    private var moderationTarget: ModerationTarget {
+        ModerationTarget(
+            contentType: .tradeListing,
+            contentId: listing.id,
+            userId: listing.listerUserId,
+            username: listing.profiles?.username
+        )
+    }
     
     private var isOwnListing: Bool {
         guard let currentUserId = currentUserId, !currentUserId.isEmpty else { return false }
@@ -123,6 +134,35 @@ struct SocialTradeCard: View {
                         )
                     }
                     .buttonStyle(PlainButtonStyle())
+                } else if let currentUserId, !currentUserId.isEmpty {
+                    // Other players' listings: report or block (guideline 1.2)
+                    Menu {
+                        Button(role: .destructive) {
+                            reportTarget = moderationTarget
+                        } label: {
+                            Label("Report listing", systemImage: "flag")
+                        }
+                        Button(role: .destructive) {
+                            blockTarget = moderationTarget
+                        } label: {
+                            Label("Block \(moderationTarget.displayName)", systemImage: "nosign")
+                        }
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(Color.white.opacity(0.15))
+                                .frame(width: 36, height: 36)
+                            
+                            Image(systemName: "ellipsis")
+                                .foregroundColor(.white)
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .overlay(
+                            Circle()
+                                .stroke(Color.white.opacity(0.3), lineWidth: 1)
+                        )
+                    }
+                    .accessibilityLabel("More options")
                 }
             }
             
@@ -231,6 +271,7 @@ struct SocialTradeCard: View {
         )
         .zIndex(showDropdown ? 1000 : 1)
         .animation(.none, value: listing)
+        .moderationActions(report: $reportTarget, block: $blockTarget)
     }
 }
 
