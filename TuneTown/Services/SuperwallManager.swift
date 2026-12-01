@@ -49,6 +49,7 @@ class SuperwallManager {
     ///   - placement: The placement identifier configured in Superwall dashboard
     ///   - completion: Closure executed after paywall is dismissed or if user has access
     func presentPaywall(placement: String, completion: @escaping () -> Void) {
+        Self.notePaywallAttempt()
         Superwall.shared.register(placement: placement) {
             completion()
             Self.syncSubscriptionsAfterPaywall()
@@ -63,6 +64,13 @@ class SuperwallManager {
         }
     }
 
+    /// Keeps the App Store rating prompt from landing on top of a paywall.
+    private static func notePaywallAttempt() {
+        Task { @MainActor in
+            AppReviewPrompt.notePaywallShown()
+        }
+    }
+
     /// Registers a placement only the first time it happens on this install, for one-off moments
     /// like the first crate opened ("first_crate_opened") or the first finished rhythm run
     /// ("first_run_finished"). A paywall shows only if a Superwall campaign uses the placement
@@ -71,6 +79,7 @@ class SuperwallManager {
         let key = "superwall.firstTimePlacement.\(placement)"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
         UserDefaults.standard.set(true, forKey: key)
+        Self.notePaywallAttempt()
         Superwall.shared.register(placement: placement)
     }
     
@@ -93,6 +102,7 @@ class SuperwallManager {
         // Note: If placement is configured to only show for unsubscribed users,
         // it will skip if Superwall thinks user has subscription
         // Configure placement in dashboard to "For All Users" to force show
+        Self.notePaywallAttempt()
         Superwall.shared.register(placement: placement) {
             print("✅ Paywall register() completed for placement: \(placement)")
             completion()

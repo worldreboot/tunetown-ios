@@ -138,6 +138,9 @@ class CrateDetailsViewModel: ObservableObject {
     /// Real crates open with the card ring; the debug pack keeps the old grid and reel.
     var usesCardRing: Bool { !isDebugPackOpening }
 
+    /// False for the debug pack opener, which isn't a real crate.
+    var isRealCrate: Bool { !isDebugPackOpening }
+
     var freeDailyDropsRemainingText: String? {
         guard latestOpenWasPro == false,
               let dailyDropLimit,
@@ -4821,6 +4824,11 @@ struct ResultView: View {
                         Task {
                             await loadAndPlayPreview(trackId: trackId)
                         }
+                    }
+
+                    // The first card a player gets is a high point: ask for a rating (once).
+                    if viewModel.isRealCrate {
+                        AppReviewPrompt.requestAfterFirstCrateIfNeeded()
                     }
                 }
                 .onDisappear {
