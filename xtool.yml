@@ -15,6 +15,11 @@ resources:
   - TuneTown/app-icon-transparent.png
   - TuneTown/crate-icon.png
   - TuneTown/currency-icon.png
+  - TuneTown/Resources/CoinShop/coin-pile-300.png
+  - TuneTown/Resources/CoinShop/coin-pile-1000.png
+  - TuneTown/Resources/CoinShop/coin-pile-1100.png
+  - TuneTown/Resources/CoinShop/coin-pile-4000.png
+  - TuneTown/Resources/CoinShop/coin-pile-9000.png
   - TuneTown/monument-extended.ttf
   - TuneTown/PrivacyInfo.xcprivacy
   # Rasterized from Assets.xcassets SVGs by scripts/xtool-dev.sh
