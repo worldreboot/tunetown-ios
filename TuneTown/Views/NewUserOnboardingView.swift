@@ -21,8 +21,8 @@ struct NewUserOnboardingView: View {
             assetName: "currency-icon",
             fallbackIconName: "waveform",
             accentColor: Color(red: 127/255, green: 108/255, blue: 255/255),
-            title: "Play to earn coins",
-            body: "Use your drops in the rhythm game. Better runs help you build up coins for more music."
+            title: "Play to earn crates",
+            body: "Play your songs in the rhythm game. Every run fills your artist goal until you earn their next crate."
         ),
         OnboardingPage(
             artwork: .trade,

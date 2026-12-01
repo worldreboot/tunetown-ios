@@ -311,6 +311,24 @@ class CrateService {
         )
     }
 
+    /// Deals the face-down cards for one crate in this purchase. Which cards they are stays on the
+    /// server until `pickCard`. Status is "dealt", "processing" (artist still syncing) or "failed".
+    func dealCrate(purchaseId: Int) async throws -> CrateOpenResponse {
+        try await EdgeFunctionClient.call(
+            "crate-deal",
+            body: CrateOpenRequest(purchaseId: purchaseId)
+        )
+    }
+
+    /// Keeps the face-down card at `index` and opens the crate. Status "opened" returns every card
+    /// face up in dealt order, the kept one marked `isDrop`.
+    func pickCard(dealId: Int, index: Int) async throws -> CrateOpenResponse {
+        try await EdgeFunctionClient.call(
+            "crate-pick",
+            body: CratePickRequest(dealId: dealId, index: index)
+        )
+    }
+
     func crateOpenStatus(purchaseId: Int) async throws -> CrateOpenResponse {
         try await EdgeFunctionClient.call(
             "crate-open-status",

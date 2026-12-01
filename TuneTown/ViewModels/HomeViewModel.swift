@@ -39,6 +39,9 @@ class HomeViewModel: ObservableObject {
     @Published var tradeProfileItems: [PlacedItem] = []
     @Published var isTradeProfileLoading = false
     
+    // Artist goal: the crate run coins are filling (nil until the first crate is opened)
+    @Published var artistGoal: ArtistGoal?
+
     // Top Artists
     @Published var topArtists: [TopArtist] = []
     @Published var isLoadingTopArtists = false
@@ -219,6 +222,14 @@ class HomeViewModel: ObservableObject {
             topArtists = artists
         } catch {
             print("Error loading top artists: \(error)")
+        }
+    }
+
+    func loadArtistGoal() async {
+        do {
+            artistGoal = try await ArtistGoalService.shared.fetchGoal()
+        } catch {
+            print("Error loading artist goal: \(error)")
         }
     }
 

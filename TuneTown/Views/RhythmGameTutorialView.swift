@@ -28,7 +28,7 @@ struct RhythmGameTutorialView: View {
                             icon: "dollarsign.circle.fill",
                             iconColor: Color(red: 1.0, green: 0.84, blue: 0.0),
                             title: "Earn Coins",
-                            description: "Complete songs to earn coins based on your accuracy and performance."
+                            description: "Complete songs to fill your artist goal. Better runs fill it faster."
                         )
                         
                         // Tap notes

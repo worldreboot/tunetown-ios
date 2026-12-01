@@ -11,6 +11,7 @@ struct HomeView: View {
     @State private var wallWidth: CGFloat = UIScreen.main.bounds.width - 30
     @State private var wallHeight: CGFloat = 500
     @State private var showRhythmGameSelection: Bool = false
+    @State private var showGoalPicker: Bool = false
     @State private var showSongdle: Bool = false
     @State private var showInviteShareOptions: Bool = false
     @State private var referralInvitePreviews: [ReferralInvitePreview] = []
@@ -38,7 +39,7 @@ struct HomeView: View {
                                 // App Icon Tooltip (Above)
                                 if viewModel.shouldShowAppIconTooltip {
                                     TooltipView(
-                                        text: "Tap to play rhythm games and earn coins",
+                                        text: "Tap to play songs and earn free crates",
                                         color: Color(red: 1.0, green: 0.84, blue: 0.0),
                                         isDismissed: $viewModel.isAppIconTooltipDismissed,
                                         arrowDirection: .down,
@@ -72,7 +73,7 @@ struct HomeView: View {
                                 // Zero Coins Tooltip
                                 if (viewModel.inGameCurrency ?? 0.0) == 0.0 && !viewModel.isTooltipDismissed {
                                     TooltipView(
-                                        text: "Play drops to earn coins!",
+                                        text: "Play your songs to earn free crates!",
                                         color: Color(red: 1.0, green: 0.84, blue: 0.0),
                                         isDismissed: $viewModel.isTooltipDismissed
                                     )
@@ -130,7 +131,15 @@ struct HomeView: View {
                             }
                             .padding(.bottom, 16)
                         }
-                        
+
+                        // Artist goal: run coins fill a meter toward this artist's crate.
+                        ArtistGoalCard(
+                            goal: viewModel.artistGoal,
+                            onPlay: { showRhythmGameSelection = true },
+                            onChangeArtist: { showGoalPicker = true }
+                        )
+                        .padding(.horizontal, 16)
+
                         // Currency Display and Get Songs Button
                         VStack(spacing: 16) {
                             // 100 Coins Tooltip
@@ -351,6 +360,22 @@ struct HomeView: View {
                 viewModel.inGameCurrency = Double(balance)
             })
         }
+        .sheet(isPresented: $showGoalPicker) {
+            ArtistGoalPickerSheet(currentGoal: viewModel.artistGoal) { goal in
+                viewModel.artistGoal = goal
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .artistGoalDidChange)) { note in
+            guard let goal = note.object as? ArtistGoal else { return }
+            viewModel.artistGoal = goal
+            // A run that completed the goal granted a crate: show it.
+            if (goal.cratesGranted ?? 0) > 0 {
+                Task { await viewModel.loadCrates() }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openRhythmGame)) { _ in
+            showRhythmGameSelection = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: .subscriptionAccessDidChange)) { _ in
             // A purchase or renewal was just applied on the server: refresh the Pro/Boost badge.
             Task { await viewModel.loadProfile() }
@@ -424,6 +449,8 @@ struct HomeView: View {
                     Task {
                         await viewModel.loadProfile()
                         await viewModel.loadRhythmGameStatus()
+                        await viewModel.loadArtistGoal()
+                        await viewModel.loadCrates()
                     }
                 }
             }
@@ -508,7 +535,7 @@ struct HomeView: View {
                 .cornerRadius(25)
                 .shadow(color: Color(red: 0.24, green: 0.70, blue: 1.0).opacity(0.28), radius: 14, x: 0, y: 8)
                 
-                Text("Earn coins")
+                Text("Earn crates")
                     .font(.system(size: 10, weight: .heavy, design: .rounded))
                     .foregroundColor(.black)
                     .padding(.vertical, 5)
@@ -543,8 +570,10 @@ struct HomeView: View {
             async let topArtistsTask = viewModel.loadTopArtists()
             async let lastfmTask = viewModel.checkLastfmConnection()
             async let rhythmStatusTask = viewModel.loadRhythmGameStatus()
+            async let goalTask = viewModel.loadArtistGoal()
             async let referralPreviewsTask = loadReferralInvitePreviews(for: session.user.id.uuidString)
-            
+
+            await goalTask
             await profileTask
             await dropsTask
             await cratesTask

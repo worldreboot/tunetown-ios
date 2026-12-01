@@ -92,6 +92,8 @@ enum CrateDetailsState: Equatable {
     case grid
     case spinning
     case packReveal
+    /// Face-down cards in a ring: the player spins it and picks the one they keep.
+    case cardRing
     case result
     case error(String)
 }
@@ -126,6 +128,15 @@ class CrateDetailsViewModel: ObservableObject {
     @Published private(set) var dailyDropLimit: Int?
     @Published private(set) var dailyDropsOpenedToday: Int?
     @Published private(set) var latestOpenWasPro: Bool?
+
+    // Card ring (crate-deal / crate-pick): the server deals face-down cards, the player picks one.
+    @Published private(set) var ringCardCount: Int = 0
+    @Published private(set) var pickedRingIndex: Int?
+    @Published private(set) var isPickingCard = false
+    private var dealId: Int?
+
+    /// Real crates open with the card ring; the debug pack keeps the old grid and reel.
+    var usesCardRing: Bool { !isDebugPackOpening }
 
     var freeDailyDropsRemainingText: String? {
         guard latestOpenWasPro == false,
@@ -499,6 +510,18 @@ class CrateDetailsViewModel: ObservableObject {
 
     func completePackReveal() {
         Task { @MainActor in
+            if usesCardRing {
+                var isDealt = ringCardCount > 0
+                if !isDealt {
+                    isDealt = await dealCardsForRing()
+                }
+                if isDealt {
+                    withAnimation(.easeInOut(duration: 0.35)) {
+                        state = .cardRing
+                    }
+                }
+                return
+            }
             if winnerDrop != nil {
                 await showLegacyReelOpeningFlow(crateId: loadedCrateId ?? loadedCrate?.crateId ?? 0)
             } else {
@@ -512,7 +535,127 @@ class CrateDetailsViewModel: ObservableObject {
             return winnerDrop != nil && !drops.isEmpty
         }
 
-        return await openCrateAfterReveal(advanceToReel: false)
+        return await dealCardsForRing()
+    }
+
+    // MARK: - Card Ring
+
+    /// Asks the server to deal this crate's face-down cards. Waits while the artist's discography
+    /// is still being prepared, like the old open flow.
+    private func dealCardsForRing() async -> Bool {
+        guard let purchaseId = loadedPurchaseId else {
+            state = .error("Invalid crate purchase. Please try again.")
+            return false
+        }
+        if dealId != nil { return true }
+
+        do {
+            var response = try await CrateService.shared.dealCrate(purchaseId: purchaseId)
+            var attempts = 0
+            while response.status == "processing" && attempts < 15 {
+                attempts += 1
+                let delayMs = max(1000, min(response.retryAfterMs ?? 2000, 10_000))
+                try await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
+
+                let statusResponse = try await CrateService.shared.crateOpenStatus(purchaseId: purchaseId)
+                if statusResponse.status == "ready" {
+                    response = try await CrateService.shared.dealCrate(purchaseId: purchaseId)
+                } else {
+                    response = statusResponse
+                }
+            }
+
+            applyArtistContext(rawArtistId: response.artistId, resolvedSpotifyId: response.artistSpotifyId)
+            updateDailyDropStatus(dailyLimit: response.dailyLimit, opensToday: response.opensToday, isPro: response.isPro)
+
+            if response.status == "failed" {
+                return handleFailedCrateResponse(response)
+            }
+            if response.status == "processing" {
+                state = .error("Discography sync is taking longer than expected. Please try again in a few moments.")
+                return false
+            }
+            guard let dealId = response.dealId, let cardCount = response.cardCount, cardCount > 0 else {
+                state = .error("Couldn't deal this crate. Please try again.")
+                return false
+            }
+
+            self.dealId = dealId
+            self.ringCardCount = cardCount
+            return true
+        } catch {
+            handleCrateOpenError(error)
+            return false
+        }
+    }
+
+    /// Keeps the face-down card at `index`. On success every card is face up in `drops`, in the
+    /// order dealt, and `winnerDrop` is the kept one.
+    func pickRingCard(at index: Int) async -> Bool {
+        guard let dealId, pickedRingIndex == nil, !isPickingCard else { return false }
+        isPickingCard = true
+        defer { isPickingCard = false }
+
+        do {
+            let response = try await CrateService.shared.pickCard(dealId: dealId, index: index)
+            updateDailyDropStatus(dailyLimit: response.dailyLimit, opensToday: response.opensToday, isPro: response.isPro)
+
+            if response.status == "failed" {
+                return handleFailedCrateResponse(response)
+            }
+            guard let cards = response.cards, !cards.isEmpty else {
+                state = .error("No drops returned from crate.")
+                return false
+            }
+
+            let picked = response.pickedIndex ?? index
+            let crateArtistName = loadedCrate?.artistName ?? artistName ?? ""
+            drops = cards.enumerated().map { offset, card in
+                let rank = card.rarityScore ?? card.rank ?? 0.0
+                let isWinner = offset == picked
+                return CrateDropUI(
+                    id: card.trackId,
+                    trackName: card.title,
+                    artistName: card.artistName ?? crateArtistName,
+                    imageUrl: card.coverUrl,
+                    rarityTier: card.rarity?.lowercased() ?? getRarityFromRank(rank),
+                    backgroundColor: card.backgroundColor ?? "#23243A",
+                    borderColor: card.borderColor ?? "#7F6CFF",
+                    isWinner: isWinner,
+                    craftNumber: isWinner ? (card.craftNumber ?? response.craftNumber) : nil
+                )
+            }
+            winnerDrop = drops.indices.contains(picked) ? drops[picked] : drops.first(where: { $0.isWinner })
+            collectedTrackId = winnerDrop?.id
+            hasFinalizedOpening = true
+            pickedRingIndex = picked
+
+            let urls = drops.compactMap { $0.imageUrl }.compactMap { URL(string: $0) }
+            Task { await ImagePrefetcher.shared.prefetch(urls) }
+            return true
+        } catch {
+            handleCrateOpenError(error)
+            return false
+        }
+    }
+
+    func finishCardRing() {
+        withAnimation {
+            state = .result
+        }
+    }
+
+    private func handleFailedCrateResponse(_ response: CrateOpenResponse) -> Bool {
+        if response.code == "daily_lootbox_limit_reached" {
+            SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
+                Task { @MainActor in
+                    self.shouldDismiss = true
+                }
+            }
+            return false
+        }
+        state = .error(response.message ?? "Unable to open this crate.")
+        return false
     }
 
     private func openCrateAfterReveal(advanceToReel: Bool) async -> Bool {
@@ -985,6 +1128,8 @@ struct CrateDetailsView: View {
                 GridView(viewModel: viewModel)
             case .spinning:
                 ReelView(viewModel: viewModel)
+            case .cardRing:
+                CardRingPickerView(viewModel: viewModel, artistName: crate.artistName)
             case .packReveal:
                 Pack3DRevealView(
                     viewModel: viewModel,
@@ -1685,7 +1830,14 @@ struct Pack3DRevealView: View {
         Task { @MainActor in
             refreshPreviewOrder()
             try? await Task.sleep(nanoseconds: 720_000_000)
-            beginOpening()
+            if viewModel.usesCardRing {
+                // The cards are still face down: go straight to the ring to pick one.
+                guard !hasCompleted else { return }
+                hasCompleted = true
+                viewModel.completePackReveal()
+            } else {
+                beginOpening()
+            }
         }
     }
 
@@ -4678,6 +4830,33 @@ struct ResultView: View {
             }
 
             Spacer()
+
+            // Most new players who left never tried the rhythm game: point them straight at it.
+            Button {
+                stopAudio()
+                parentDismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    NotificationCenter.default.post(name: .openRhythmGame, object: nil)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 13, weight: .bold))
+                    Text("Play it to earn your next crate")
+                        .font(.system(size: 15, weight: .bold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Color.white.opacity(0.1))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24)
+                        .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                )
+                .cornerRadius(24)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, -8)
 
             // Navigation to artist discography page
             if let artistName = viewModel.artistName,

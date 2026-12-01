@@ -35,6 +35,8 @@ struct RhythmGameView: View {
     @State private var previousBalance: Double = 0
     @State private var newBalance: Double = 0
     @State private var dailyCapReached = false
+    /// The artist goal this run's coins filled, shown in the reward popup instead of the balance.
+    @State private var runGoal: ArtistGoal?
     /// Server run token for the current run, requested when the countdown starts.
     @State private var runIdTask: Task<String?, Never>?
     @State private var rendererReady = false
@@ -100,6 +102,7 @@ struct RhythmGameView: View {
                     previousBalance: previousBalance,
                     newBalance: newBalance,
                     dailyCapReached: dailyCapReached,
+                    goal: runGoal,
                     onDismiss: {
                         showCoinReward = false
                         // Right after the player sees their first reward is a good paywall moment.
@@ -733,9 +736,11 @@ struct RhythmGameView: View {
             "good": AnyCodable(summary.good),
             "miss": AnyCodable(summary.miss),
             "max_combo": AnyCodable(summary.maxCombo),
-            "accuracy": AnyCodable(Double(summary.accuracy) / 100.0)
+            "accuracy": AnyCodable(Double(summary.accuracy) / 100.0),
+            // Run coins fill the artist goal instead of the wallet (see ArtistGoal).
+            "supports_goals": AnyCodable(true)
         ]
-        
+
         if let durationMs = summary.durationMs {
             payload["duration_ms"] = AnyCodable(durationMs)
         }
@@ -777,9 +782,14 @@ struct RhythmGameView: View {
                     submissionErrorMessage = nil
                     coinsAwarded = response.coinsAwarded
                     dailyCapReached = response.dailyCapReached ?? false
+                    runGoal = response.goal
                     newBalance = balance
-                    previousBalance = balance - response.coinsAwarded
+                    // Coins that went to the goal never reached the wallet.
+                    previousBalance = response.goal == nil ? balance - response.coinsAwarded : balance
                     showCoinReward = true
+                    if let goal = response.goal {
+                        NotificationCenter.default.post(name: .artistGoalDidChange, object: goal)
+                    }
                 }
             }
         } catch {

@@ -285,6 +285,12 @@ struct CrateOpenRequest: Codable {
     let purchaseId: Int
 }
 
+/// crate-pick: keep the face-down card at `index` (0-based, in the order the deal laid them out).
+struct CratePickRequest: Codable {
+    let dealId: Int
+    let index: Int
+}
+
 struct CrateOpenCard: Codable, Identifiable {
     let trackId: String
     let title: String
@@ -320,6 +326,11 @@ struct CrateOpenResponse: Codable {
     let dailyLimit: Int?
     let opensToday: Int?
     let isPro: Bool?
+    /// crate-deal: the face-down cards waiting to be picked, and how many there are.
+    let dealId: Int?
+    let cardCount: Int?
+    /// crate-pick: which of the dealt cards was kept. `cards` are in dealt order.
+    let pickedIndex: Int?
 }
 
 struct PrepareCrateDropResponse: Codable {

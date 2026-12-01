@@ -177,6 +177,8 @@ class RhythmGameService {
         let newBalance: Double?
         /// True when today's rhythm coin limit cut this run's reward short.
         let dailyCapReached: Bool?
+        /// The artist goal this run's coins went to (instead of the wallet), if any.
+        let goal: ArtistGoal?
 
         enum CodingKeys: String, CodingKey {
             case coinsAwarded = "coins_awarded"
@@ -187,6 +189,7 @@ class RhythmGameService {
             case maxCombo = "max_combo"
             case newBalance = "new_balance"
             case dailyCapReached = "daily_cap_reached"
+            case goal
         }
     }
     
@@ -223,7 +226,9 @@ class RhythmGameService {
             "good": AnyCodable(good),
             "miss": AnyCodable(miss),
             "max_combo": AnyCodable(maxCombo),
-            "accuracy": AnyCodable(Double(accuracy) / 100.0) // DEPRECATED: Server calculates its own, kept for backwards compatibility
+            "accuracy": AnyCodable(Double(accuracy) / 100.0), // DEPRECATED: Server calculates its own, kept for backwards compatibility
+            // Run coins fill the artist goal instead of the wallet (see ArtistGoal).
+            "supports_goals": AnyCodable(true)
         ]
         
         if let duration = durationMs {
