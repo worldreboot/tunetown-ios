@@ -51,6 +51,15 @@ class SuperwallManager {
     func presentPaywall(placement: String, completion: @escaping () -> Void) {
         Superwall.shared.register(placement: placement) {
             completion()
+            Self.syncSubscriptionsAfterPaywall()
+        }
+    }
+
+    /// Sends any subscription bought on the paywall to the server right away, so Pro or Boost
+    /// works without waiting for Superwall's webhook. Does nothing if nothing was bought.
+    private static func syncSubscriptionsAfterPaywall() {
+        Task { @MainActor in
+            await SubscriptionSyncService.shared.sync(force: true)
         }
     }
 
@@ -87,6 +96,7 @@ class SuperwallManager {
         Superwall.shared.register(placement: placement) {
             print("✅ Paywall register() completed for placement: \(placement)")
             completion()
+            Self.syncSubscriptionsAfterPaywall()
         }
     }
     
@@ -106,7 +116,9 @@ class SuperwallManager {
     /// Restores subscriptions bought on this Apple ID (Settings > Restore Purchases).
     @discardableResult
     func restorePurchases() async -> RestorationResult {
-        await Superwall.shared.restorePurchases()
+        let result = await Superwall.shared.restorePurchases()
+        await SubscriptionSyncService.shared.sync(force: true)
+        return result
     }
     
     /// Get the current subscription status

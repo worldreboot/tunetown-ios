@@ -146,6 +146,12 @@ final class CoinStoreService: ObservableObject {
 
     private func handle(_ verification: VerificationResult<Transaction>) async {
         let transaction = verification.unsafePayloadValue
+        // Subscription renewals and Ask to Buy approvals: Superwall finishes these; we only tell
+        // the server so Pro or Boost stays on without waiting for the webhook.
+        if SubscriptionSyncService.productIds.contains(transaction.productID) {
+            await SubscriptionSyncService.shared.sync(force: true)
+            return
+        }
         guard Self.coinsByProduct[transaction.productID] != nil else { return }
         guard let userId = try? await SupabaseManager.client.auth.session.user.id else { return }
         // Bought while signed in to a different account: leave it for that account to redeem.

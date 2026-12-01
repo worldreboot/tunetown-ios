@@ -351,6 +351,10 @@ struct HomeView: View {
                 viewModel.inGameCurrency = Double(balance)
             })
         }
+        .onReceive(NotificationCenter.default.publisher(for: .subscriptionAccessDidChange)) { _ in
+            // A purchase or renewal was just applied on the server: refresh the Pro/Boost badge.
+            Task { await viewModel.loadProfile() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .coinBalanceDidChange)) { note in
             // Coins credited outside the shop (Ask to Buy approval, a retried purchase).
             if let balance = note.userInfo?["balance"] as? Int {

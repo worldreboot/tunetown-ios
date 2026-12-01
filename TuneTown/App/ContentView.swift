@@ -257,6 +257,9 @@ struct ContentView: View {
                     
                     // Request ATT permission after user signs in (not on sign-in page)
                     AppDelegate.requestATTPermissionAfterSignIn()
+
+                    // Unlock any Pro/Boost subscription this Apple ID already owns.
+                    Task { await SubscriptionSyncService.shared.sync(force: true) }
                     
                     // Register device for App Attestation if no key exists (fixes bug where new users don't register on first sign-in)
                     // This ensures attestation registration happens immediately after sign-in, not just on app restart
@@ -331,6 +334,9 @@ struct ContentView: View {
             
             // Request ATT permission if user already has a session (app launch with existing session)
             AppDelegate.requestATTPermissionAfterSignIn()
+
+            // Re-check subscriptions on launch, in case a purchase or renewal was missed.
+            Task { await SubscriptionSyncService.shared.sync(force: true) }
             
             // Register device for App Attestation ONLY if no key exists (happy path - 99% of the time)
             // Error handling in signRequest() will catch edge cases (iCloud restore, server revocation)
