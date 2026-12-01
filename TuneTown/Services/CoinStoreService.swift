@@ -194,6 +194,9 @@ final class CoinStoreService: ObservableObject {
                 )
             }
             print("✅ [CoinStore] \(transaction.productID): credited=\(response.credited) coins=\(response.coins)")
+            if response.credited {
+                logRevenue(for: transaction, coins: response.coins)
+            }
             return response.credited
                 ? .credited(coins: response.coins, balance: response.balance ?? 0)
                 : .alreadyCredited
@@ -210,6 +213,30 @@ final class CoinStoreService: ObservableObject {
             // Network or decoding trouble: keep the transaction unfinished so it's retried.
             throw CoinStoreError.redeemFailed(error.localizedDescription)
         }
+    }
+
+    // MARK: - Attribution
+
+    /// Reports a coin purchase to AppsFlyer as real revenue. Called only when the server credits
+    /// the transaction, which happens once per transaction, so a purchase is never counted twice.
+    private func logRevenue(for transaction: Transaction, coins: Int) {
+        // Sandbox and TestFlight purchases cost nothing.
+        guard transaction.environment == .production else { return }
+        guard let price = transaction.price, let currency = transaction.currency?.identifier else {
+            print("⚠️ [CoinStore] No price on transaction \(transaction.id); revenue not logged")
+            return
+        }
+        AppsFlyerService.shared.logPurchase(
+            revenue: NSDecimalNumber(decimal: price).doubleValue,
+            currency: currency,
+            transactionId: String(transaction.id),
+            additionalParameters: [
+                "af_content_id": transaction.productID,
+                "af_content_type": "coin_pack",
+                "af_quantity": 1,
+                "coins": coins
+            ]
+        )
     }
 
     // MARK: - Display helpers

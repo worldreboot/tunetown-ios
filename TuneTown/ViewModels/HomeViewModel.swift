@@ -18,7 +18,7 @@ class HomeViewModel: ObservableObject {
     @Published var avatarUploading = false
     @Published var hasActiveBoost: Bool = false
     @Published var isPro: Bool = false
-    @Published var coinMultiplier: Double = 0.5 // Default to free user multiplier
+    @Published var coinMultiplier: Double = 1.0 // Default to free user multiplier
     @Published var hasPlayedRhythmGame = false
     @Published var hasLoadedRhythmGameStatus = false
     
@@ -137,15 +137,16 @@ class HomeViewModel: ObservableObject {
             hasActiveBoost = (try? await EntitlementService.shared.hasActiveBoost()) ?? false
             
             // Calculate coin multiplier based on pro and boost status
-            // Free users: 0.5x, Pro users: 3x, Boosted users: 2x, Pro + Boosted: 6x
+            // Must match rhythmRewardMultiplier in the rhythm-game-submit-run edge function,
+            // which is what actually pays out: Free 1x, Boost 1.5x, Pro 2x, Pro + Boost 3x.
             if isPro && hasActiveBoost {
-                coinMultiplier = 6.0
-            } else if isPro {
                 coinMultiplier = 3.0
-            } else if hasActiveBoost {
+            } else if isPro {
                 coinMultiplier = 2.0
+            } else if hasActiveBoost {
+                coinMultiplier = 1.5
             } else {
-                coinMultiplier = 0.5
+                coinMultiplier = 1.0
             }
         } catch {
             print("Error loading profile: \(error)")
@@ -300,21 +301,9 @@ class HomeViewModel: ObservableObject {
             throw NSError(domain: "HomeViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: "Purchase did not return a crate ID"])
         }
         
-        // Log purchase to AppsFlyer
+        // Crates are bought with coins, not money, so this is a plain event with no revenue.
+        // Real-money revenue is logged by CoinStoreService when a coin purchase is credited.
         let totalPrice = crate.price * quantity
-        AppsFlyerService.shared.logPurchase(
-            revenue: Double(totalPrice),
-            currency: "USD", // Assuming in-game currency is equivalent to USD cents
-            transactionId: "crate_\(crateId)_\(Date().timeIntervalSince1970)",
-            additionalParameters: [
-                "crate_id": crateId,
-                "artist_name": crate.artistName,
-                "quantity": quantity,
-                "price_per_crate": crate.price
-            ]
-        )
-        
-        // Log purchase event
         AppsFlyerService.shared.logEvent("crate_purchased", withValues: [
             "crate_id": crateId,
             "artist_name": crate.artistName,

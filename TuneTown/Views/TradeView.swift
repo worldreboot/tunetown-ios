@@ -1084,7 +1084,7 @@ struct TradeView: View {
         } else if errorString.contains("STATE_ERROR") {
             return "Some items are no longer available for trade."
         } else if errorString.contains("LIMIT_REACHED") {
-            return "You have reached your monthly trade limit. Upgrade to Pro for unlimited trades."
+            return "You have reached your trade limit. Please try again later."
         } else if errorString.contains("ACTION_BLOCKED") {
             return "You cannot trade with this user."
         } else {
@@ -1099,7 +1099,7 @@ struct TradeView: View {
         } else if errorString.contains("STATE_ERROR") {
             return "Some items are no longer available for trade."
         } else if errorString.contains("LIMIT_REACHED") {
-            return "You have reached your monthly trade limit. Upgrade to Pro for unlimited trades."
+            return "You have reached your trade limit. Please try again later."
         } else if errorString.contains("ACTION_BLOCKED") {
             return "You cannot trade with this user."
         } else {
