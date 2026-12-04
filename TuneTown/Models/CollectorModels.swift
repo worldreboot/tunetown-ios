@@ -17,7 +17,8 @@ struct GrantedCard: Decodable, Identifiable, Hashable {
     let source: String?
     /// What grant_card stored besides the source: the Pressings stamps (variant, First Pressing)
     /// are read from it; other features' keys are ignored.
-    let extra: CardStamps?
+    // A var with a default keeps the memberwise init usable without it; Codable still decodes it.
+    var extra: CardStamps? = nil
 
     var id: Int { userDropId }
 
