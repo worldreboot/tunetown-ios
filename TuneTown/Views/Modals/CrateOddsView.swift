@@ -11,6 +11,8 @@ struct CrateOddsView: View {
     @State private var odds: [CrateRarityOdds] = []
     @State private var isLoading = true
     @State private var failed = false
+    /// Album-set boost to rare+ odds for this player (Record Store), 0 without one.
+    @State private var boostPercent: Double = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -32,7 +34,7 @@ struct CrateOddsView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(.white)
             } else {
-                ForEach(odds) { row in
+                ForEach(RecordStoreBoost.apply(boostPercent, to: odds)) { row in
                     HStack {
                         Circle()
                             .fill(color(for: row.rarity))
@@ -49,6 +51,11 @@ struct CrateOddsView: View {
                 Text("Chance per song drop.")
                     .font(.system(size: 11))
                     .foregroundColor(.gray)
+                if boostPercent > 0 {
+                    Label("Your Vinyl Shelf boosts rare and epic odds by \(Int(boostPercent))% for this artist (included above).", systemImage: "opticaldisc.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(CollectorStyle.gold)
+                }
             }
         }
         .padding(16)
@@ -66,6 +73,9 @@ struct CrateOddsView: View {
         onAvailabilityChange?(false)
         do {
             odds = try await CrateService.shared.fetchArtistOdds(artistId: artistId)
+            if FeatureFlagService.shared.isOn(.bountiesSets) {
+                boostPercent = (try? await RecordStoreService.shared.artistBoost(artistId: artistId).boostPercent) ?? 0
+            }
         } catch {
             print("❌ [CrateOddsView] Failed to load odds: \(error)")
             failed = true

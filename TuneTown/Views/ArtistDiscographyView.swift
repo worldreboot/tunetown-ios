@@ -573,6 +573,17 @@ struct ArtistDiscographyView: View {
         return sections
     }
     
+    /// Owned/total songs on an album for the Record Store's album sets, counting each title once
+    /// (as the server does). Nil while the feature is off.
+    private func albumSetProgress(_ tracks: [TrackData], owned: Set<String>) -> (owned: Int, total: Int)? {
+        guard FeatureFlagService.shared.isOn(.bountiesSets) else { return nil }
+        func key(_ track: TrackData) -> String { track.name.lowercased().trimmingCharacters(in: .whitespaces) }
+        let total = Set(tracks.map(key)).count
+        guard total >= 3 else { return nil }
+        let have = Set(tracks.filter { owned.contains($0.id) }.map(key)).count
+        return (have, total)
+    }
+
     @ViewBuilder
     private func tracksGridView(data: DiscographyData, scrollProxy: ScrollViewProxy) -> some View {
         let sections = processRowsIntoSections()
@@ -599,7 +610,7 @@ struct ArtistDiscographyView: View {
                     // Section headers automatically span the full width of the grid
                     Section(header: Group {
                         if let header = section.header {
-                            AlbumHeaderView(header: header)
+                            AlbumHeaderView(header: header, progress: albumSetProgress(section.tracks, owned: data.ownedTrackIds))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 8)
                                 // Add background to header to prevent content bleeding through
@@ -1643,6 +1654,8 @@ private func getLevelFromXP(_ xp: Int) -> Int {
 
 private struct AlbumHeaderView: View {
     let header: AlbumHeader
+    /// Owned/total songs, shown when the Record Store's album sets are on.
+    var progress: (owned: Int, total: Int)? = nil
     
     var body: some View {
         HStack(spacing: 12) {
@@ -1672,6 +1685,22 @@ private struct AlbumHeaderView: View {
                 .foregroundColor(.white.opacity(0.9))
             
             Spacer()
+
+            if let progress {
+                HStack(spacing: 4) {
+                    if progress.owned >= progress.total {
+                        Image(systemName: "opticaldisc.fill").accessibilityHidden(true)
+                    }
+                    Text("\(progress.owned)/\(progress.total)")
+                }
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundColor(progress.owned >= progress.total ? Color(white: 0.92) : .white.opacity(0.6))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.white.opacity(progress.owned >= progress.total ? 0.18 : 0.08)))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(progress.owned) of \(progress.total) songs owned")
+            }
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 10)

@@ -157,6 +157,7 @@ struct ProfileView: View {
                                     .padding(.bottom, 30)
                             }
                             
+                            VinylShelfStrip(userId: targetUserId)
                             // Navigation Tabs
                             ProfileTabs(activeTab: $activeTab)
                                 .padding(.bottom, 20)
