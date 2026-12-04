@@ -139,7 +139,8 @@ struct MixtapeBuilderView: View {
                         multiplier: preview.multiplier,
                         transitionBonus: preview.transitionBonus,
                         votes: nil,
-                        total: preview.total
+                        total: preview.total,
+                        viralBonus: preview.viralBonus ?? 0
                     )
                 } else {
                     Text("Add cards to see how they score for today's theme.")
@@ -161,11 +162,16 @@ struct MixtapeScoreRows: View {
     let transitionBonus: Int
     let votes: (wins: Int, points: Int)?
     let total: Int
+    /// Live Meta: +2 per Viral card.
+    var viralBonus: Int = 0
 
     var body: some View {
         VStack(spacing: 6) {
             row("Theme fit", "\(themeFit)")
             row("Rarity bonus", "+\(rarityBonus)")
+            if viralBonus > 0 {
+                row("Viral bonus", "+\(viralBonus)", color: LiveMetaStyle.viral)
+            }
             row(
                 "Smooth transitions ×\(String(format: "%.1f", multiplier))",
                 "+\(transitionBonus)",
@@ -244,6 +250,8 @@ struct MixtapeCardPicker: View {
                             }
                         }
                         .padding(12)
+                        // Live Meta: Viral auras and Legacy badges on the cards.
+                        .liveStatusStore(.shared)
                     }
                 }
             }

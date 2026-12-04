@@ -50,6 +50,9 @@ struct TrackStatChips: View {
     let mood: String?
     let era: String?
     let popularity: Int?
+    /// Live Meta: boosted energy/popularity get a ▲ and a Viral chip; Legacy gets its own chip.
+    let viral: Bool
+    let legacy: Bool
 
     init(stats: TrackStats?) {
         bpm = stats?.bpm
@@ -57,6 +60,8 @@ struct TrackStatChips: View {
         mood = stats?.mood
         era = stats?.era
         popularity = stats?.popularity
+        viral = stats?.viral ?? false
+        legacy = stats?.legacy ?? false
     }
 
     init(card: MixtapeCard) {
@@ -65,6 +70,8 @@ struct TrackStatChips: View {
         mood = card.mood
         era = card.era
         popularity = card.popularity
+        viral = card.viral ?? false
+        legacy = card.legacy ?? false
     }
 
     var body: some View {
@@ -74,11 +81,14 @@ struct TrackStatChips: View {
 
     private var items: [(String, Color)] {
         var out: [(String, Color)] = []
+        let up = viral ? " ▲" : ""
+        if viral { out.append(("Viral", LiveMetaStyle.viral)) }
         out.append((bpm.map { "\($0) BPM" } ?? "? BPM", .white.opacity(0.8)))
-        if let energy { out.append(("Energy \(energy)", Color(red: 1.0, green: 0.55, blue: 0.3))) }
+        if let energy { out.append(("Energy \(energy)\(up)", viral ? LiveMetaStyle.viral : Color(red: 1.0, green: 0.55, blue: 0.3))) }
         if let mood { out.append((mood.capitalized, MixtapeStyle.moodColor(mood))) }
         if let era { out.append((era, Color(red: 0.6, green: 0.8, blue: 1.0))) }
-        if let popularity { out.append(("Pop \(popularity)", CollectorStyle.purple)) }
+        if let popularity { out.append(("Pop \(popularity)\(up)", viral ? LiveMetaStyle.viral : CollectorStyle.purple)) }
+        if legacy { out.append(("Legacy", LiveMetaStyle.legacy)) }
         return out
     }
 }

@@ -54,7 +54,8 @@ struct MyMixtapeView: View {
                     multiplier: mixtape.transitionMultiplier,
                     transitionBonus: mixtape.transitionBonus,
                     votes: (wins: mixtape.voteWins, points: mixtape.voteScore),
-                    total: mixtape.finalScore
+                    total: mixtape.finalScore,
+                    viralBonus: mixtape.breakdown?.viralBonus ?? 0
                 )
             }
 

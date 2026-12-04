@@ -87,6 +87,9 @@ struct MixtapeCard: Decodable, Hashable, Identifiable {
     let releaseYear: Int?
     let popularity: Int?
     let genre: String?
+    /// Live Meta: the song was Viral / Legacy when the card was entered.
+    let viral: Bool?
+    let legacy: Bool?
 
     var id: String { "\(dropId ?? 0)-\(trackId)" }
 }
@@ -101,6 +104,8 @@ struct MixtapeCardScore: Decodable, Hashable {
     let trackId: String
     let fit: Int
     let rarityBonus: Int
+    /// Live Meta: +2 for a Viral card.
+    let viralBonus: Int?
     let points: Int
     let criteria: [Criterion]?
 }
@@ -120,6 +125,7 @@ struct MixtapeBreakdown: Decodable, Hashable {
     let transitions: [MixtapeTransition]
     let themeFit: Int
     let rarityBonus: Int
+    let viralBonus: Int?
     let baseScore: Int
     let smoothCount: Int
     let multiplier: Double
@@ -215,12 +221,18 @@ struct TrackStats: Decodable, Hashable {
     let releaseYear: Int?
     let popularity: Int
     let genre: String?
+    /// Live Meta: energy and popularity above already include the Viral boost / Legacy floor.
+    let viral: Bool?
+    let legacy: Bool?
+    let viralGain: Int?
 
     enum CodingKeys: String, CodingKey {
         case trackId = "track_id"
         case bpm, energy, mood, era
         case releaseYear = "release_year"
         case popularity, genre
+        case viral, legacy
+        case viralGain = "viral_gain"
     }
 }
 

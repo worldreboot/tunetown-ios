@@ -265,6 +265,8 @@ struct LibraryView: View {
                     }
                     .padding(.horizontal, gridPadding)
                     .padding(.bottom, 100)
+                    // Live Meta: Viral auras and Legacy badges on the grid's cards.
+                    .liveStatusStore(.shared)
                 }
                 .refreshable {
                     await refreshData()
