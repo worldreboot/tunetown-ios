@@ -141,13 +141,15 @@ struct HomeView: View {
                         .padding(.horizontal, 16)
 
                         // Listening rewards: Last.fm plays fill a meter toward a free crate.
-                        ListeningRewardsCard(
-                            status: viewModel.listeningStatus,
-                            isWorking: viewModel.isListeningWorking,
-                            onConnect: { Task { await viewModel.connectLastfm() } },
-                            onRefresh: { Task { await viewModel.syncListening() } }
-                        )
-                        .padding(.horizontal, 16)
+                        if ListeningRewards.isEnabled {
+                            ListeningRewardsCard(
+                                status: viewModel.listeningStatus,
+                                isWorking: viewModel.isListeningWorking,
+                                onConnect: { Task { await viewModel.connectLastfm() } },
+                                onRefresh: { Task { await viewModel.syncListening() } }
+                            )
+                            .padding(.horizontal, 16)
+                        }
 
                         // Currency Display and Get Songs Button
                         VStack(spacing: 16) {

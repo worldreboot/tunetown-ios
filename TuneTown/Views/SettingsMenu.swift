@@ -468,24 +468,26 @@ struct SettingsMenu: View {
                             */
                             
                             // LISTENING Section: link Last.fm to earn crates for the songs you play
-                            SettingsSection(title: "LISTENING") {
-                                SettingsItem(
-                                    icon: "headphones",
-                                    title: "Last.fm",
-                                    value: isLinkingLastfm
-                                        ? "Linking..."
-                                        : (listeningStatus?.connected == true ? (listeningStatus?.username ?? "Linked") : "Not linked"),
-                                    valueColor: listeningStatus?.connected == true
-                                        ? Color(red: 76/255, green: 217/255, blue: 100/255)
-                                        : Color(red: 160/255, green: 160/255, blue: 160/255),
-                                    action: {
-                                        if listeningStatus?.connected == true {
-                                            showUnlinkLastfmAlert = true
-                                        } else {
-                                            Task { await linkLastfm() }
+                            if ListeningRewards.isEnabled {
+                                SettingsSection(title: "LISTENING") {
+                                    SettingsItem(
+                                        icon: "headphones",
+                                        title: "Last.fm",
+                                        value: isLinkingLastfm
+                                            ? "Linking..."
+                                            : (listeningStatus?.connected == true ? (listeningStatus?.username ?? "Linked") : "Not linked"),
+                                        valueColor: listeningStatus?.connected == true
+                                            ? Color(red: 76/255, green: 217/255, blue: 100/255)
+                                            : Color(red: 160/255, green: 160/255, blue: 160/255),
+                                        action: {
+                                            if listeningStatus?.connected == true {
+                                                showUnlinkLastfmAlert = true
+                                            } else {
+                                                Task { await linkLastfm() }
+                                            }
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             }
 
                             // FRIENDS Section
@@ -804,8 +806,10 @@ struct SettingsMenu: View {
                 await fetchProfile()
                 await fetchSubscriptionStatus()
             }
-            Task {
-                listeningStatus = try? await LastfmService.shared.fetchStatus()
+            if ListeningRewards.isEnabled {
+                Task {
+                    listeningStatus = try? await LastfmService.shared.fetchStatus()
+                }
             }
         }
     }

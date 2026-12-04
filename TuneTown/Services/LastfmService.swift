@@ -65,6 +65,13 @@ enum LastfmLinkError: LocalizedError {
     }
 }
 
+/// Listening rewards are off for now: since December 1, 2026 Last.fm only shares listening history
+/// with apps whose API key owner pays for Pro, and only for non-commercial use without its written
+/// consent. Set to true to bring back the Home card, the Settings row and the syncs.
+enum ListeningRewards {
+    static let isEnabled = false
+}
+
 @MainActor
 final class LastfmService {
     static let shared = LastfmService()

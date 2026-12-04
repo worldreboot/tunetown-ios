@@ -253,7 +253,7 @@ class HomeViewModel: ObservableObject {
     
     /// Counts new Last.fm plays. If they earned crates, reloads the crates and shows a toast.
     func syncListening() async {
-        guard currentUserId != nil else { return }
+        guard ListeningRewards.isEnabled, currentUserId != nil else { return }
         isListeningWorking = true
         defer { isListeningWorking = false }
 
@@ -270,6 +270,7 @@ class HomeViewModel: ObservableObject {
 
     /// Opens Last.fm sign-in and links the account.
     func connectLastfm() async {
+        guard ListeningRewards.isEnabled else { return }
         isListeningWorking = true
         defer { isListeningWorking = false }
 
