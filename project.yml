@@ -50,6 +50,8 @@ targets:
           PROVISIONING_PROFILE_SPECIFIER: "Tune64"
     frameworks:
       - OpenGLES
+      - ShazamKit
+      - AVFAudio
     dependencies:
       - target: OneSignalNotificationServiceExtension
         embed: true
