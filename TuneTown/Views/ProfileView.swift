@@ -157,6 +157,7 @@ struct ProfileView: View {
                                     .padding(.bottom, 30)
                             }
                             
+                            JukeboxStationStrip(ownerId: targetUserId ?? currentUserId) // shows only when the jukebox flag is on and the station has cards
                             // Navigation Tabs
                             ProfileTabs(activeTab: $activeTab)
                                 .padding(.bottom, 20)
