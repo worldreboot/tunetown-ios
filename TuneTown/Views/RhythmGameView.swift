@@ -1,9 +1,18 @@
 import SwiftUI
 import AVFoundation
 
+/// What a rhythm run is for: one of the player's cards (coins, leaderboard), or a capture fight
+/// over the chorus window of a song they don't own yet (see Views/Collector/Capture).
+enum RhythmRunContext {
+    case drop(OpenedDrop)
+    case capture(CaptureFightContext)
+}
+
 struct RhythmGameView: View {
     @Environment(\.scenePhase) private var scenePhase
-    let drop: OpenedDrop
+    let context: RhythmRunContext
+    /// Capture fights hand the server's verdict here instead of showing the coin popup.
+    private var onCaptureFinished: (@MainActor (CaptureFightResult) -> Void)?
     // Chart already fetched by the presenting screen (selection view), so we
     // can skip a duplicate round of Supabase queries on appear.
     let preloadedChart: RhythmGameService.BeatChartResponse?
@@ -43,8 +52,42 @@ struct RhythmGameView: View {
     @State private var countdownInterrupted = false
     
     init(drop: OpenedDrop, preloadedChart: RhythmGameService.BeatChartResponse? = nil, width: Int = 375, height: Int = 812) {
-        self.drop = drop
+        self.context = .drop(drop)
         self.preloadedChart = preloadedChart
+    }
+
+    /// A capture fight: plays only the encounter's chorus window and reports the verdict.
+    init(capture fight: CaptureFightContext, onCaptureFinished: @escaping @MainActor (CaptureFightResult) -> Void) {
+        self.context = .capture(fight)
+        self.preloadedChart = nil
+        self.onCaptureFinished = onCaptureFinished
+    }
+
+    private var captureFight: CaptureFightContext? {
+        if case let .capture(fight) = context { return fight }
+        return nil
+    }
+
+    // Title, artist and art to show until the chart arrives.
+    private var fallbackTitle: String {
+        switch context {
+        case let .drop(drop): return drop.trackName
+        case let .capture(fight): return fight.title
+        }
+    }
+
+    private var fallbackArtist: String {
+        switch context {
+        case let .drop(drop): return drop.artistName
+        case let .capture(fight): return fight.artistName
+        }
+    }
+
+    private var fallbackImageURL: String? {
+        switch context {
+        case let .drop(drop): return drop.imageUrl
+        case let .capture(fight): return fight.imageUrl
+        }
     }
     
     var body: some View {
@@ -220,15 +263,15 @@ struct RhythmGameView: View {
                 Color.black.ignoresSafeArea()
             } else {
                 RhythmGameplayBackdrop(
-                    imageURLString: chartData?.imageUrl ?? drop.imageUrl,
+                    imageURLString: chartData?.imageUrl ?? fallbackImageURL,
                     tintHex: chartData?.colors?.background ?? chartData?.colors?.border
                 )
             }
 
             PortraitRhythmGameView(
                 session: session,
-                title: chartData?.trackTitle ?? drop.trackName,
-                artist: chartData?.artistName ?? drop.artistName,
+                title: chartData?.trackTitle ?? fallbackTitle,
+                artist: chartData?.artistName ?? fallbackArtist,
                 bpm: chartData?.beats.tempo,
                 color: chartData?.colors?.border ?? chartData?.colors?.background,
                 onRendererReady: { ready in
@@ -292,11 +335,11 @@ struct RhythmGameView: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 8) {
                             if let chartData {
-                                Text(chartData.trackTitle ?? drop.trackName)
+                                Text(chartData.trackTitle ?? fallbackTitle)
                                     .font(.headline)
                                     .foregroundColor(.white)
                                     .lineLimit(1)
-                                Text(chartData.artistName ?? drop.artistName)
+                                Text(chartData.artistName ?? fallbackArtist)
                                     .font(.subheadline)
                                     .foregroundColor(.gray)
                                     .lineLimit(1)
@@ -306,7 +349,7 @@ struct RhythmGameView: View {
                         
                         Spacer()
                         
-                        if chartData != nil {
+                        if chartData != nil, captureFight == nil {
                             Button {
                                 showLeaderboard = true
                             } label: {
@@ -325,11 +368,22 @@ struct RhythmGameView: View {
                 }
             }
             
-            if isFinished, let completedRun {
+            if isFinished, completedRun != nil, captureFight != nil, submissionErrorMessage == nil {
+                // A capture fight has no replay or leaderboard: the server's verdict comes next.
+                VStack(spacing: 14) {
+                    ProgressView().tint(.white)
+                    Text("Judging your fight…")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundColor(.white)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.opacity(0.75))
+                .transition(.opacity)
+            } else if isFinished, let completedRun, captureFight == nil {
                 RhythmResultsView(
                     summary: completedRun,
-                    trackTitle: chartData?.trackTitle ?? drop.trackName,
-                    artistName: chartData?.artistName ?? drop.artistName,
+                    trackTitle: chartData?.trackTitle ?? fallbackTitle,
+                    artistName: chartData?.artistName ?? fallbackArtist,
                     onReplay: { replayGame() },
                     onShowLeaderboard: { showLeaderboard = true }
                 )
@@ -371,13 +425,13 @@ struct RhythmGameView: View {
     private var countdownSongInfoView: some View {
         VStack {
             VStack(spacing: 6) {
-                Text(chartData?.trackTitle ?? drop.trackName)
+                Text(chartData?.trackTitle ?? fallbackTitle)
                     .font(.system(size: 18, weight: .heavy, design: .rounded))
                     .foregroundColor(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
                 
-                Text(chartData?.artistName ?? drop.artistName)
+                Text(chartData?.artistName ?? fallbackArtist)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundColor(.white.opacity(0.78))
                     .lineLimit(1)
@@ -436,7 +490,7 @@ struct RhythmGameView: View {
             }
             // Note mapping + chart build (sort, lane indexing) run off the
             // main thread; only the final assignment happens on MainActor.
-            let notes = makeNotes(from: chart)
+            let notes = captureFight.map { captureNotes(from: chart, fight: $0) } ?? makeNotes(from: chart)
             try await session.loadChart(notes: notes)
             await MainActor.run {
                 chartData = chart
@@ -452,14 +506,14 @@ struct RhythmGameView: View {
                 )
             }
             do {
-                try await session.prepareAudio(url: previewURL)
+                try await session.prepareAudio(url: audioURL(for: previewURL))
             } catch {
                 let freshPreviewURLString = try await RhythmGameService.shared.fetchDeezerPreviewUrl(trackId: chart.trackId)
                 guard freshPreviewURLString != previewURLString,
                       let freshPreviewURL = URL(string: freshPreviewURLString) else {
                     throw error
                 }
-                try await session.prepareAudio(url: freshPreviewURL)
+                try await session.prepareAudio(url: audioURL(for: freshPreviewURL))
             }
             
             await MainActor.run {
@@ -490,7 +544,13 @@ struct RhythmGameView: View {
     private func loadPlayableChart() async throws -> RhythmGameService.BeatChartResponse {
         while true {
             try Task.checkCancellation()
-            let chart = try await RhythmGameService.shared.getBeatChart(dropId: drop.id)
+            let chart: RhythmGameService.BeatChartResponse
+            switch context {
+            case let .drop(drop):
+                chart = try await RhythmGameService.shared.getBeatChart(dropId: drop.id)
+            case let .capture(fight):
+                chart = try await CaptureService.chart(trackId: fight.trackId)
+            }
             if isPlayable(chart), chart.beats.isProcessing != true {
                 return chart
             }
@@ -529,6 +589,37 @@ struct RhythmGameView: View {
         }
     }
     
+    /// A capture fight plays only the notes inside the encounter's window (a note counts when it
+    /// starts and ends inside it, as the server decides), moved back so the window starts at 0,
+    /// to match the cut audio (audioURL(for:)).
+    private func captureNotes(from chart: RhythmGameService.BeatChartResponse, fight: CaptureFightContext) -> [ChartNote] {
+        let startMs = Double(fight.windowStartMs)
+        let endMs = Double(fight.windowEndMs)
+        let offset = startMs / 1000
+        return (chart.notes ?? []).filter { note in
+            let end = note.type.lowercased() == "hold" ? note.time + max(0, note.duration) : note.time
+            return note.time * 1000 >= startMs && end * 1000 <= endMs
+        }.map { note in
+            ChartNote(
+                timeSeconds: note.time - offset,
+                lane: note.lane,
+                type: noteType(note.type),
+                durationSeconds: note.duration,
+                swipeDirection: swipeDirection(note.dir)
+            )
+        }
+    }
+
+    /// The audio to play: the whole preview, or for a capture fight just its chorus window.
+    private func audioURL(for previewURL: URL) async throws -> URL {
+        guard let fight = captureFight else { return previewURL }
+        return try await CaptureAudioClip.windowFile(
+            remoteURL: previewURL,
+            startMs: fight.windowStartMs,
+            endMs: fight.windowEndMs
+        )
+    }
+
     private func noteType(_ rawValue: String) -> NoteType {
         switch rawValue.lowercased() {
         case "hold": return .hold
@@ -567,8 +658,18 @@ struct RhythmGameView: View {
         isRunning = false
         // Start the server-side run now, during the 3-second countdown, so it's recorded before
         // the song begins. Each countdown (including replays) is a new run.
-        let dropId = drop.id
-        runIdTask = Task { await RhythmGameService.shared.startRun(dropId: dropId) }
+        switch context {
+        case let .drop(drop):
+            let dropId = drop.id
+            runIdTask = Task { await RhythmGameService.shared.startRun(dropId: dropId) }
+        case let .capture(fight):
+            // Each start uses one of the encounter's attempts, so a countdown restarted after a
+            // trip to the background keeps the token it already has.
+            if runIdTask == nil {
+                let encounterId = fight.encounterId
+                runIdTask = Task { await CaptureService.startRun(encounterId: encounterId) }
+            }
+        }
 
         // The song starts 0.1 s after "GO!". The countdown's sleeps always finish a little late,
         // and a start time already in the past gets pushed back, which made the notes jump
@@ -710,6 +811,12 @@ struct RhythmGameView: View {
         guard let summary = completedRun else { return }
         
         scoreSubmitted = true
+        if let fight = captureFight {
+            await submitCaptureFight(summary, fight: fight)
+            return
+        }
+        guard case let .drop(drop) = context else { return }
+        let dropId = drop.id
         let replayEvents = summary.events.sorted { lhs, rhs in
             if abs(lhs.noteTimeSeconds - rhs.noteTimeSeconds) > 0.0005 {
                 return lhs.noteTimeSeconds < rhs.noteTimeSeconds
@@ -730,7 +837,7 @@ struct RhythmGameView: View {
         guard !replayEvents.isEmpty else { return }
 
         var payload: [String: AnyCodable] = [
-            "drop_id": AnyCodable(drop.id),
+            "drop_id": AnyCodable(dropId),
             "perfect": AnyCodable(summary.perfect),
             "great": AnyCodable(summary.great),
             "good": AnyCodable(summary.good),
@@ -762,7 +869,7 @@ struct RhythmGameView: View {
         do {
             let (keyId, assertion, signedBodyData) = try await signPayloadWithAttestationRecovery(payload)
             let response = try await RhythmGameService.shared.submitRun(
-                dropId: drop.id,
+                dropId: dropId,
                 perfect: summary.perfect,
                 great: summary.great,
                 good: summary.good,
@@ -800,6 +907,60 @@ struct RhythmGameView: View {
         }
     }
     
+    /// Sends a capture fight. Times go back to seconds from the start of the song (the fight
+    /// played the window from 0). A fight with no taps is still sent: missing everything is a
+    /// result (the song escapes), not an error.
+    private func submitCaptureFight(_ summary: RhythmRunSummary, fight: CaptureFightContext) async {
+        let offset = Double(fight.windowStartMs) / 1000
+        let events = summary.events.sorted { lhs, rhs in
+            if abs(lhs.noteTimeSeconds - rhs.noteTimeSeconds) > 0.0005 {
+                return lhs.noteTimeSeconds < rhs.noteTimeSeconds
+            }
+            return lhs.lane < rhs.lane
+        }.map { event -> [String: AnyCodable] in
+            [
+                "note_time": AnyCodable(event.noteTimeSeconds + offset),
+                "input_time": AnyCodable(event.inputTimeSeconds + offset),
+                "judgement": AnyCodable(replayJudgement(event.type)),
+                "lane": AnyCodable(event.lane)
+            ]
+        }
+
+        var payload: [String: AnyCodable] = [
+            "encounter_id": AnyCodable(fight.encounterId),
+            "perfect": AnyCodable(summary.perfect),
+            "great": AnyCodable(summary.great),
+            "good": AnyCodable(summary.good),
+            "miss": AnyCodable(summary.miss),
+            "max_combo": AnyCodable(summary.maxCombo),
+            "replay_data": AnyCodable(events)
+        ]
+        if let durationMs = summary.durationMs {
+            payload["duration_ms"] = AnyCodable(durationMs)
+        }
+        guard let runId = await runIdTask?.value else {
+            await MainActor.run {
+                scoreSubmitted = false
+                submissionErrorMessage = "This fight couldn't be started on the server. Close it and fight again if you have an attempt left."
+            }
+            return
+        }
+        payload["run_id"] = AnyCodable(runId)
+
+        do {
+            let result = try await CaptureService.submitFight(payload: payload)
+            await MainActor.run {
+                submissionErrorMessage = nil
+                onCaptureFinished?(result)
+            }
+        } catch {
+            await MainActor.run {
+                scoreSubmitted = false
+                submissionErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
     private func replayJudgement(_ type: JudgementType) -> String {
         switch type {
         case .perfect: return "perfect"

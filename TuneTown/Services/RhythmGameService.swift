@@ -12,7 +12,8 @@ class RhythmGameService {
     }
     
     struct BeatChartResponse: Codable {
-        let dropId: Int
+        // Nil for a chart fetched by track id (a capture fight on a song the player does not own).
+        let dropId: Int?
         let trackId: String
         let trackTitle: String?
         let artistName: String?
