@@ -233,6 +233,14 @@ struct CardView: View {
                 mainCardContent
             }
         }
+        // Live Meta's Viral aura and Viral/Legacy badges (only where a screen provides a
+        // LiveStatusStore). The card face sits 8pt below this ZStack's centre (16pt top padding).
+        .liveMetaAura(
+            trackId: card.spotifyTrackId,
+            cardSize: CGSize(width: cardWidth, height: cardHeight),
+            centerOffsetY: 8,
+            paused: animationsPaused
+        )
         .scaleEffect(isPressed ? 0.96 : 1.0)
         // 3D transforms force a separate render pass, so they're only applied on cards that can
         // actually tilt (enable3DGestures); the angles are always 0 otherwise.
