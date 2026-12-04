@@ -131,7 +131,9 @@ struct GetSongsModal: View {
     }
 }
 
-struct ArtistCratePackView: View {
+/// The 3D record crate the player buys, as shown in the store and the buy popup. It is the same
+/// crate they later see on Home and open.
+struct ArtistCrate3DView: View {
     let crate: ArtistCrate
     let width: CGFloat
     let height: CGFloat
@@ -143,20 +145,16 @@ struct ArtistCratePackView: View {
     }
 
     var body: some View {
-        SceneKitPackView(
-            configuration: Pack3DConfiguration(
+        SceneKitCrateView(
+            configuration: Crate3DConfiguration(
                 imageUrl: crate.imageUrl,
-                prizeImageUrl: crate.imageUrl,
-                title: "tune64",
-                artistName: crate.artistName,
-                showsPackLabels: true,
-                cardPreviews: []
+                artistName: crate.artistName
             ),
-            phase: .idle,
+            // Store rows are small and many; the buy popup shows one big crate.
+            style: width > 140 ? .showcase : .thumbnail,
             tilt: CGPoint(x: -0.12, y: 0.08)
         )
         .frame(width: width, height: height)
-        .scaleEffect(1.08)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -169,7 +167,7 @@ struct ArtistCrateCard: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 14) {
-                ArtistCratePackView(crate: crate)
+                ArtistCrate3DView(crate: crate)
                     .frame(width: 102, height: 134)
 
                 // Crate Info

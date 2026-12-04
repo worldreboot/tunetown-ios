@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Opening a crate: the dealt cards lie face down in a ring. The player spins it, taps the card in
-/// front to keep it, then sees the rest of the pack turn over.
+/// front to keep it, then sees the rest of the crate turn over.
 ///
 /// The server deals the cards (crate-deal), each drawn on the published odds, and only reveals
 /// them once one is picked (crate-pick). The pick is real: the kept card is the one at that spot.
@@ -159,7 +159,7 @@ struct CardRingPickerView: View {
 
     private var header: some View {
         VStack(spacing: 8) {
-            Text(revealRest ? "THE REST OF THE PACK" : "PICK A CARD")
+            Text(revealRest ? "THE REST OF THE CRATE" : "PICK A CARD")
                 .font(.monumentExtended(size: 20))
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
@@ -300,7 +300,7 @@ struct CardRingPickerView: View {
         }
     }
 
-    /// Shows the kept card big, turns it over with its rarity, then turns the rest of the pack.
+    /// Shows the kept card big, turns it over with its rarity, then turns the rest of the crate.
     private func revealPickedCard() async {
         withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
             showPickedCard = true

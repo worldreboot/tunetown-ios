@@ -21,10 +21,10 @@ struct PackOpeningDebugView: View {
 
             switch viewModel.state {
             case .packReveal:
-                Pack3DRevealView(
+                CrateRevealView(
                     viewModel: viewModel,
-                    packImageUrl: currentArtist?.imageUrl,
-                    packArtistName: currentArtist?.name ?? "Test Pack",
+                    crateImageUrl: currentArtist?.imageUrl,
+                    crateArtistName: currentArtist?.name ?? "Test Crate",
                     onClose: { dismiss() }
                 )
                 .id(currentPackId)

@@ -50,7 +50,7 @@ struct PurchaseConfirmationModal: View {
                         VStack(spacing: 24) {
                             // Artist Info
                             VStack(spacing: 16) {
-                                ArtistCratePackView(crate: crate, width: 176, height: 240)
+                                ArtistCrate3DView(crate: crate, width: 176, height: 240)
                                     .frame(width: 190, height: 250)
                                 
                                 Text(crate.artistName)

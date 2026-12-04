@@ -147,7 +147,7 @@ struct NewUserOnboardingView: View {
     private func exampleDropsArtwork(accentColor: Color) -> some View {
         ZStack {
             ForEach(Array(exampleDrops.prefix(2).enumerated()), id: \.offset) { index, drop in
-                LightweightPackPreview(drop: drop)
+                LightweightCratePreview(drop: drop)
                 .frame(width: 112, height: 154)
                 .scaleEffect(1.08)
                 .rotationEffect(.degrees(index == 0 ? -9 : 9))
@@ -520,49 +520,29 @@ private struct TradeUserBadge: View {
     }
 }
 
-private struct LightweightPackPreview: View {
+/// A flat drawing of the wooden record crate (no 3D view, so onboarding stays light): the drop's
+/// cover on a sleeve sticking out of the top, and a "tune64" stencil on the front.
+private struct LightweightCratePreview: View {
     let drop: ExampleDrop
 
-    private var backgroundColor: Color {
-        Color(hex: drop.backgroundColor) ?? Color(red: 24/255, green: 24/255, blue: 30/255)
-    }
+    private let woodLight = Color(red: 0.80, green: 0.56, blue: 0.32)
+    private let woodDark = Color(red: 0.55, green: 0.35, blue: 0.19)
+    private let ink = Color(red: 0.16, green: 0.09, blue: 0.04)
 
     private var borderColor: Color {
         Color(hex: drop.borderColor) ?? Color.white.opacity(0.24)
     }
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            backgroundColor,
-                            Color.black
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(borderColor.opacity(0.9), lineWidth: 2)
-                )
-                .shadow(color: borderColor.opacity(0.28), radius: 18, x: 0, y: 8)
-
-            VStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Image("app-icon-transparent")
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 18, height: 18)
-
-                    Text("tune64")
-                        .font(.monumentExtended(size: 8))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                }
-
+        ZStack(alignment: .bottom) {
+            // Sleeves standing in the crate: two plain ones behind the drop's cover.
+            ZStack(alignment: .bottom) {
+                sleeve(Color(red: 0.19, green: 0.13, blue: 0.36))
+                    .rotationEffect(.degrees(-7))
+                    .offset(x: -10, y: -4)
+                sleeve(Color(red: 0.25, green: 0.08, blue: 0.09))
+                    .rotationEffect(.degrees(6))
+                    .offset(x: 10, y: -8)
                 CachedAsyncImage(url: URL(string: drop.coverUrl), transaction: Transaction(animation: nil)) { phase in
                     switch phase {
                     case .success(let image):
@@ -570,47 +550,84 @@ private struct LightweightPackPreview: View {
                             .resizable()
                             .aspectRatio(contentMode: .fill)
                     default:
-                        Image("crate-icon")
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .padding(12)
-                            .foregroundColor(.white)
+                        Color(red: 0.11, green: 0.11, blue: 0.12)
                     }
                 }
-                .frame(width: 72, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.white.opacity(0.22), lineWidth: 1)
-                )
+                .frame(width: 82, height: 82)
+                .clipShape(RoundedRectangle(cornerRadius: 3))
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.white.opacity(0.2), lineWidth: 1))
+                .shadow(color: borderColor.opacity(0.35), radius: 10, x: 0, y: 0)
+            }
+            .padding(.bottom, 40)
 
-                VStack(spacing: 2) {
-                    Text(drop.artist)
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
+            crateFront
+                .frame(width: 112, height: 84)
+        }
+        .frame(width: 112, height: 154, alignment: .bottom)
+    }
 
-                    Text("PACK")
-                        .font(.monumentExtended(size: 8))
-                        .foregroundColor(borderColor)
-                        .lineLimit(1)
+    private func sleeve(_ color: Color) -> some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(color)
+            .frame(width: 80, height: 80)
+            .overlay(Circle().stroke(Color.white.opacity(0.1), lineWidth: 2).padding(8))
+    }
+
+    private var crateFront: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(LinearGradient(colors: [woodLight, woodDark], startPoint: .top, endPoint: .bottom))
+
+            // Plank seams.
+            VStack(spacing: 0) {
+                ForEach(0..<3) { index in
+                    Rectangle()
+                        .fill(Color.clear)
+                        .overlay(alignment: .top) {
+                            if index > 0 {
+                                Rectangle().fill(ink.opacity(0.55)).frame(height: 1.5)
+                            }
+                        }
                 }
             }
-            .padding(10)
 
-            VStack {
-                Rectangle()
-                    .fill(Color.white.opacity(0.22))
-                    .frame(height: 2)
-                    .padding(.top, 18)
-                Spacer()
-                Rectangle()
-                    .fill(Color.white.opacity(0.16))
-                    .frame(height: 2)
-                    .padding(.bottom, 18)
+            VStack(spacing: 4) {
+                Text("TUNE64")
+                    .font(.monumentExtended(size: 11))
+                    .tracking(1.5)
+                    .foregroundColor(ink.opacity(0.85))
+                    .lineLimit(1)
+
+                Text(drop.artist.uppercased())
+                    .font(.system(size: 8, weight: .heavy))
+                    .tracking(0.8)
+                    .foregroundColor(ink.opacity(0.9))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color(red: 0.94, green: 0.89, blue: 0.78))
+                    .rotationEffect(.degrees(-2))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 10)
+
+            // Worn edges and steel corners.
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(ink.opacity(0.45), lineWidth: 2)
+            VStack {
+                HStack { corner; Spacer(); corner }
+                Spacer()
+                HStack { corner; Spacer(); corner }
+            }
+            .padding(2)
         }
+        .shadow(color: .black.opacity(0.45), radius: 10, x: 0, y: 6)
+    }
+
+    private var corner: some View {
+        RoundedRectangle(cornerRadius: 1.5)
+            .fill(Color(red: 0.26, green: 0.25, blue: 0.26))
+            .frame(width: 10, height: 10)
     }
 }
 
