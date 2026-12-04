@@ -140,6 +140,15 @@ struct HomeView: View {
                         )
                         .padding(.horizontal, 16)
 
+                        // Listening rewards: Last.fm plays fill a meter toward a free crate.
+                        ListeningRewardsCard(
+                            status: viewModel.listeningStatus,
+                            isWorking: viewModel.isListeningWorking,
+                            onConnect: { Task { await viewModel.connectLastfm() } },
+                            onRefresh: { Task { await viewModel.syncListening() } }
+                        )
+                        .padding(.horizontal, 16)
+
                         // Currency Display and Get Songs Button
                         VStack(spacing: 16) {
                             // 100 Coins Tooltip
@@ -373,6 +382,42 @@ struct HomeView: View {
                 Task { await viewModel.loadCrates() }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .listeningStatusDidChange)) { note in
+            // Linked or unlinked in Settings. Syncs (synced != nil) are handled by syncListening.
+            guard let status = note.object as? ListeningStatus, status.synced == nil else { return }
+            viewModel.listeningStatus = status
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            // Songs played while away may have earned a crate.
+            if viewModel.listeningStatus?.connected == true {
+                Task { await viewModel.syncListening() }
+            }
+        }
+        .alert(
+            "Last.fm",
+            isPresented: Binding(
+                get: { viewModel.listeningErrorMessage != nil },
+                set: { if !$0 { viewModel.listeningErrorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.listeningErrorMessage ?? "")
+        }
+        .overlay(alignment: .top) {
+            if let grants = viewModel.listeningPackToast {
+                ListeningPackToast(grants: grants)
+                    .padding(.top, 12)
+                    .padding(.horizontal, 16)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .onTapGesture { viewModel.listeningPackToast = nil }
+                    .task {
+                        try? await Task.sleep(nanoseconds: 4_000_000_000)
+                        withAnimation { viewModel.listeningPackToast = nil }
+                    }
+            }
+        }
+        .animation(.spring(), value: viewModel.listeningPackToast != nil)
         .onReceive(NotificationCenter.default.publisher(for: .openRhythmGame)) { _ in
             showRhythmGameSelection = true
         }
@@ -571,9 +616,11 @@ struct HomeView: View {
             async let lastfmTask = viewModel.checkLastfmConnection()
             async let rhythmStatusTask = viewModel.loadRhythmGameStatus()
             async let goalTask = viewModel.loadArtistGoal()
+            async let listeningTask = viewModel.syncListening()
             async let referralPreviewsTask = loadReferralInvitePreviews(for: session.user.id.uuidString)
 
             await goalTask
+            await listeningTask
             await profileTask
             await dropsTask
             await cratesTask

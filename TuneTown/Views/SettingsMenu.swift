@@ -55,6 +55,12 @@ struct SettingsMenu: View {
     @State private var inviteCount: Int = 0
     @State private var isLoadingInviteCount = false
     
+    // Last.fm (listening rewards)
+    @State private var listeningStatus: ListeningStatus?
+    @State private var isLinkingLastfm = false
+    @State private var showUnlinkLastfmAlert = false
+    @State private var lastfmMessage: String?
+
     // Subscription status
     @State private var isPro: Bool = false
     @State private var hasActiveBoost: Bool = false
@@ -461,6 +467,27 @@ struct SettingsMenu: View {
                             }
                             */
                             
+                            // LISTENING Section: link Last.fm to earn crates for the songs you play
+                            SettingsSection(title: "LISTENING") {
+                                SettingsItem(
+                                    icon: "headphones",
+                                    title: "Last.fm",
+                                    value: isLinkingLastfm
+                                        ? "Linking..."
+                                        : (listeningStatus?.connected == true ? (listeningStatus?.username ?? "Linked") : "Not linked"),
+                                    valueColor: listeningStatus?.connected == true
+                                        ? Color(red: 76/255, green: 217/255, blue: 100/255)
+                                        : Color(red: 160/255, green: 160/255, blue: 160/255),
+                                    action: {
+                                        if listeningStatus?.connected == true {
+                                            showUnlinkLastfmAlert = true
+                                        } else {
+                                            Task { await linkLastfm() }
+                                        }
+                                    }
+                                )
+                            }
+
                             // FRIENDS Section
                             SettingsSection(title: "FRIENDS") {
                                 InviteCountView(userId: currentUserId ?? "")
@@ -727,6 +754,22 @@ struct SettingsMenu: View {
         } message: {
             Text(restoreMessage ?? "")
         }
+        .alert("Unlink Last.fm?", isPresented: $showUnlinkLastfmAlert) {
+            Button("Cancel", role: .cancel) {}
+            Button("Unlink", role: .destructive) {
+                Task { await unlinkLastfm() }
+            }
+        } message: {
+            Text("Songs you play won't earn crates until you link again. Your progress toward the next crate is kept.")
+        }
+        .alert("Last.fm", isPresented: Binding(
+            get: { lastfmMessage != nil },
+            set: { if !$0 { lastfmMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(lastfmMessage ?? "")
+        }
         .alert("Delete Account", isPresented: $showDeleteAccountAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
@@ -761,9 +804,35 @@ struct SettingsMenu: View {
                 await fetchProfile()
                 await fetchSubscriptionStatus()
             }
+            Task {
+                listeningStatus = try? await LastfmService.shared.fetchStatus()
+            }
         }
     }
-    
+
+    // MARK: - Last.fm
+
+    private func linkLastfm() async {
+        isLinkingLastfm = true
+        defer { isLinkingLastfm = false }
+        do {
+            listeningStatus = try await LastfmService.shared.connect()
+            lastfmMessage = "Linked! Every \(listeningStatus?.playsPerPack ?? 25) songs you play from now on earns a free crate."
+        } catch LastfmLinkError.cancelled {
+            // The player closed the page.
+        } catch {
+            lastfmMessage = (error as? LocalizedError)?.errorDescription ?? "Couldn't link Last.fm. Please try again."
+        }
+    }
+
+    private func unlinkLastfm() async {
+        do {
+            listeningStatus = try await LastfmService.shared.disconnect()
+        } catch {
+            lastfmMessage = "Couldn't unlink Last.fm. Please try again."
+        }
+    }
+
     // MARK: - Restore Purchases
     
     /// Re-syncs App Store transactions: the Starter Pack (non-consumable) and Pro / Boost subscriptions.

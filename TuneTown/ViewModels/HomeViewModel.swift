@@ -49,6 +49,12 @@ class HomeViewModel: ObservableObject {
     // Last.fm
     @Published var isLastfmConnected: Bool? = nil
     @Published var isCheckingLastfm = false
+
+    // Listening rewards: plays on Last.fm fill a meter toward a free crate
+    @Published var listeningStatus: ListeningStatus?
+    @Published var isListeningWorking = false
+    @Published var listeningPackToast: [ListeningPackGrant]?
+    @Published var listeningErrorMessage: String?
     
     // Tooltips
     @Published var isTooltipDismissed = false
@@ -245,6 +251,45 @@ class HomeViewModel: ObservableObject {
         hasLoadedRhythmGameStatus = true
     }
     
+    /// Counts new Last.fm plays. If they earned crates, reloads the crates and shows a toast.
+    func syncListening() async {
+        guard currentUserId != nil else { return }
+        isListeningWorking = true
+        defer { isListeningWorking = false }
+
+        do {
+            let status = try await LastfmService.shared.sync()
+            applyListeningStatus(status)
+        } catch {
+            print("Error syncing listening: \(error)")
+            if listeningStatus == nil {
+                listeningStatus = try? await LastfmService.shared.fetchStatus()
+            }
+        }
+    }
+
+    /// Opens Last.fm sign-in and links the account.
+    func connectLastfm() async {
+        isListeningWorking = true
+        defer { isListeningWorking = false }
+
+        do {
+            listeningStatus = try await LastfmService.shared.connect()
+        } catch LastfmLinkError.cancelled {
+            // The player closed the page.
+        } catch {
+            listeningErrorMessage = (error as? LocalizedError)?.errorDescription ?? "Couldn't link Last.fm. Please try again."
+        }
+    }
+
+    func applyListeningStatus(_ status: ListeningStatus) {
+        listeningStatus = status
+        if let grants = status.packsGranted, !grants.isEmpty {
+            listeningPackToast = grants
+            Task { await loadCrates() }
+        }
+    }
+
     func checkLastfmConnection() async {
         guard let userId = currentUserId else { return }
         
