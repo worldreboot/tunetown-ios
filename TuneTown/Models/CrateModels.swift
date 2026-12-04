@@ -289,6 +289,32 @@ struct CrateOpenRequest: Codable {
 struct CratePickRequest: Codable {
     let dealId: Int
     let index: Int
+    /// True while the drop guess (`soundcheck` flag) is on: the server then answers "guessing" and
+    /// the card's rarity is decided by how fast the player names its song. Left out otherwise.
+    var guess: Bool? = nil
+}
+
+/// crate-pick's answer: today's opened response, or (drop guess on) status "guessing" with the
+/// guess to play and no card identity yet.
+struct CratePickResponse: Decodable {
+    let open: CrateOpenResponse
+    let guessId: DropGuessID?
+    let state: DropGuessState?
+
+    var isGuessing: Bool { open.status == "guessing" }
+
+    private enum CodingKeys: String, CodingKey {
+        case guessId
+        case state
+    }
+
+    init(from decoder: Decoder) throws {
+        open = try CrateOpenResponse(from: decoder)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guessId = try? container.decodeIfPresent(DropGuessID.self, forKey: .guessId)
+        // A state the app can't read is fetched again by id rather than failing the pick.
+        state = try? container.decodeIfPresent(DropGuessState.self, forKey: .state)
+    }
 }
 
 struct CrateOpenCard: Codable, Identifiable {

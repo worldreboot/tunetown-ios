@@ -66,6 +66,9 @@ struct CardRingPickerView: View {
             }
         }
         .onAppear(perform: playIntro)
+        .onChange(of: viewModel.guessRevealPending) { pending in
+            if pending { revealGuessedCard() }
+        }
     }
 
     // MARK: - Ring
@@ -163,7 +166,9 @@ struct CardRingPickerView: View {
 
             Text(revealRest
                  ? "You kept the highlighted card."
-                 : "Spin the ring and tap the card in front. Every card has the same odds.")
+                 : FeatureFlagService.shared.isOn(.soundcheck)
+                    ? "Spin the ring and tap the card in front, then name its song. The faster you name it, the rarer it is."
+                    : "Spin the ring and tap the card in front. Every card has the same odds.")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundColor(.white.opacity(0.65))
                 .multilineTextAlignment(.center)
@@ -225,6 +230,16 @@ struct CardRingPickerView: View {
                     .foregroundColor(RarityColors.swiftUIColor(for: winner.rarityTier))
                     .opacity(pickedFaceUp ? 1 : 0)
 
+                // Drop guess: how fast the song was named, e.g. "Named in 1s — Epic".
+                if let line = viewModel.guessResultLine {
+                    Text(line)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(.white.opacity(0.9))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                        .opacity(pickedFaceUp ? 1 : 0)
+                }
+
                 FlipCard(isFaceUp: pickedFaceUp) {
                     CardView(
                         card: winner.toUserCard(),
@@ -265,35 +280,60 @@ struct CardRingPickerView: View {
     private func pick(_ index: Int) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.85)
         Task { @MainActor in
+            // In a drop guess this is false until the song has been named; the reveal then starts
+            // from `guessRevealPending`.
             guard await viewModel.pickRingCard(at: index) else { return }
+            await revealPickedCard()
+        }
+    }
 
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
-                showPickedCard = true
-            }
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            withAnimation(.easeInOut(duration: 0.6)) {
-                pickedFaceUp = true
-            }
-            try? await Task.sleep(nanoseconds: 550_000_000)
-            playRarityHaptics(for: viewModel.winnerDrop?.rarityTier)
+    /// A drop guess has finished: turn the card in front over with the guess's result line.
+    private func revealGuessedCard() {
+        viewModel.consumeGuessReveal()
+        if let picked = viewModel.pickedRingIndex, picked != frontIndex {
+            // Face the kept card (a resumed guess opens the ring straight on it, with no intro).
+            rotation = -Double(picked) * step
+            lastFrontIndex = picked
+        }
+        Task { @MainActor in
+            await revealPickedCard()
+        }
+    }
 
-            try? await Task.sleep(nanoseconds: 1_600_000_000)
-            withAnimation(.easeInOut(duration: 0.35)) {
-                showPickedCard = false
-            }
-            withAnimation(.easeInOut(duration: 0.7).delay(0.2)) {
-                revealRest = true
-            }
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            withAnimation(.easeOut(duration: 0.3)) {
-                showContinue = true
-            }
+    /// Shows the kept card big, turns it over with its rarity, then turns the rest of the pack.
+    private func revealPickedCard() async {
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+            showPickedCard = true
+        }
+        try? await Task.sleep(nanoseconds: 450_000_000)
+        withAnimation(.easeInOut(duration: 0.6)) {
+            pickedFaceUp = true
+        }
+        try? await Task.sleep(nanoseconds: 550_000_000)
+        playRarityHaptics(for: viewModel.winnerDrop?.rarityTier)
+
+        // A drop guess adds a result line to read, so the card stays up a little longer.
+        try? await Task.sleep(nanoseconds: viewModel.guessResultLine != nil ? 2_300_000_000 : 1_600_000_000)
+        withAnimation(.easeInOut(duration: 0.35)) {
+            showPickedCard = false
+        }
+        withAnimation(.easeInOut(duration: 0.7).delay(0.2)) {
+            revealRest = true
+        }
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        withAnimation(.easeOut(duration: 0.3)) {
+            showContinue = true
         }
     }
 
     private func playIntro() {
         guard !hasPlayedIntro else { return }
         hasPlayedIntro = true
+        if viewModel.guessRevealPending {
+            // A resumed drop guess: the card is already chosen, so skip the spin and reveal it.
+            revealGuessedCard()
+            return
+        }
         rotation = 180
         withAnimation(.spring(response: 1.1, dampingFraction: 0.78)) {
             rotation = 0

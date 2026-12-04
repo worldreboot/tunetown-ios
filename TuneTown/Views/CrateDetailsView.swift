@@ -135,6 +135,14 @@ class CrateDetailsViewModel: ObservableObject {
     @Published private(set) var isPickingCard = false
     private var dealId: Int?
 
+    // Drop guess (`soundcheck` flag): after the pick the player names the card's song, and how
+    // fast they do sets its rarity. While `activeGuess` is set the guess screen covers the flow.
+    @Published private(set) var activeGuess: DropGuessState?
+    /// "Named in 1s — Epic", shown with the card when the ring reveals it.
+    @Published private(set) var guessResultLine: String?
+    /// Set when a finished guess is waiting for the ring to reveal its card.
+    @Published private(set) var guessRevealPending = false
+
     /// Real crates open with the card ring; the debug pack keeps the old grid and reel.
     var usesCardRing: Bool { !isDebugPackOpening }
 
@@ -299,6 +307,13 @@ class CrateDetailsViewModel: ObservableObject {
         self.loadedPurchaseId = purchaseId
         self.loadedCrateId = crateId
         self.loadedCrate = crate
+
+        // A guess left unfinished (the app was closed mid-guess) comes first: its crate is already
+        // spent, so the player finishes it and gets that card before opening anything else.
+        if await resumePendingGuessIfAny() {
+            hasLoadedData = true
+            return
+        }
         await self.showDefaultOpeningFlow(crateId: crateId)
     }
 
@@ -595,16 +610,27 @@ class CrateDetailsViewModel: ObservableObject {
     /// Keeps the face-down card at `index`. On success every card is face up in `drops`, in the
     /// order dealt, and `winnerDrop` is the kept one.
     func pickRingCard(at index: Int) async -> Bool {
-        guard let dealId, pickedRingIndex == nil, !isPickingCard else { return false }
+        guard let dealId, pickedRingIndex == nil, !isPickingCard, activeGuess == nil else { return false }
         isPickingCard = true
         defer { isPickingCard = false }
 
         do {
-            let response = try await CrateService.shared.pickCard(dealId: dealId, index: index)
+            let pickResponse = try await CrateService.shared.pickCard(
+                dealId: dealId,
+                index: index,
+                guess: FeatureFlagService.shared.isOn(.soundcheck)
+            )
+            let response = pickResponse.open
             updateDailyDropStatus(dailyLimit: response.dailyLimit, opensToday: response.opensToday, isPro: response.isPro)
 
             if response.status == "failed" {
                 return handleFailedCrateResponse(response)
+            }
+            if pickResponse.isGuessing {
+                // The crate is spent but the card isn't revealed: the guess decides its rarity.
+                // The ring waits (returns false) and reveals once the guess has finished.
+                await startDropGuess(pickResponse)
+                return false
             }
             guard let cards = response.cards, !cards.isEmpty else {
                 state = .error("No drops returned from crate.")
@@ -646,6 +672,124 @@ class CrateDetailsViewModel: ObservableObject {
         withAnimation {
             state = .result
         }
+    }
+
+    // MARK: - Drop Guess
+
+    private func startDropGuess(_ response: CratePickResponse) async {
+        var guess = response.state
+        if guess == nil, let guessId = response.guessId {
+            guess = try? await DropGuessService.state(guessId: guessId)
+        }
+        guard let guess else {
+            state = .error("Couldn't start naming this song. Open the crate again to carry on.")
+            return
+        }
+        _ = DropGuessResume.claim(guess.guessId)
+        if guess.isFinished {
+            completeDropGuess(guess)
+        } else {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                activeGuess = guess
+            }
+        }
+    }
+
+    /// Opens the guess screen for an unfinished guess, if the player has one. True when it did.
+    private func resumePendingGuessIfAny() async -> Bool {
+        guard let pending = await DropGuessService.pendingIfEnabled(),
+              DropGuessResume.claim(pending.guessId) else {
+            return false
+        }
+        // The guess may be for another artist's crate: show that artist on the cards and result.
+        if let name = pending.artistName {
+            artistName = name
+        }
+        if pending.isFinished {
+            completeDropGuess(pending)
+        } else {
+            activeGuess = pending
+        }
+        return true
+    }
+
+    /// The guess has ended and the server has granted the card: lay out the crate's cards face up
+    /// as a normal pick would, so the ring reveals the kept one and the flow carries on to the
+    /// result as before.
+    func completeDropGuess(_ guess: DropGuessState) {
+        DropGuessResume.release(guess.guessId)
+        guard let card = guess.card else {
+            activeGuess = nil
+            state = .error("Your card is saved, but we couldn't show it. You'll find it in your collection.")
+            return
+        }
+
+        let crateArtistName = guess.artistName ?? card.artistName
+        let cards = guess.cards ?? []
+        let picked = cards.isEmpty ? 0 : min(max(guess.cardIndex ?? 0, 0), cards.count - 1)
+        let winner = CrateDropUI(
+            id: card.trackId,
+            trackName: card.title,
+            artistName: card.artistName,
+            imageUrl: card.coverUrl,
+            rarityTier: card.rarity.lowercased(),
+            backgroundColor: card.backgroundColor ?? "#23243A",
+            borderColor: card.borderColor ?? "#7F6CFF",
+            isWinner: true,
+            craftNumber: card.craftNumber
+        )
+
+        if cards.isEmpty {
+            drops = [winner]
+        } else {
+            drops = cards.enumerated().map { offset, item in
+                // The kept card comes from the grant itself: its rarity is the one the guess earned.
+                if offset == picked { return winner }
+                let rank = item.rarityScore ?? item.rank ?? 0.0
+                return CrateDropUI(
+                    id: item.trackId,
+                    trackName: item.title,
+                    artistName: item.artistName ?? crateArtistName,
+                    imageUrl: item.coverUrl,
+                    rarityTier: item.rarity?.lowercased() ?? getRarityFromRank(rank),
+                    backgroundColor: item.backgroundColor ?? "#23243A",
+                    borderColor: item.borderColor ?? "#7F6CFF",
+                    isWinner: false,
+                    craftNumber: nil
+                )
+            }
+        }
+
+        if ringCardCount != drops.count {
+            ringCardCount = drops.count
+        }
+        winnerDrop = drops[picked]
+        collectedTrackId = card.trackId
+        if let spotifyId = card.artistSpotifyId, !spotifyId.isEmpty, loadedCrate?.artistName != crateArtistName {
+            // A resumed guess from another artist's crate: point Collect at that artist.
+            artistId = nil
+            artistSpotifyId = nil
+            applyArtistContext(rawArtistId: spotifyId, resolvedSpotifyId: spotifyId)
+        }
+        hasFinalizedOpening = true
+        pickedRingIndex = picked
+        guessResultLine = guess.resultLine
+        guessRevealPending = true
+
+        let urls = drops.compactMap { $0.imageUrl }.compactMap { URL(string: $0) }
+        Task { await ImagePrefetcher.shared.prefetch(urls) }
+
+        withAnimation(.easeInOut(duration: 0.3)) {
+            activeGuess = nil
+            if state != .cardRing {
+                state = .cardRing
+            }
+        }
+    }
+
+    /// The ring has started revealing the guessed card.
+    func consumeGuessReveal() {
+        guessRevealPending = false
     }
 
     private func handleFailedCrateResponse(_ response: CrateOpenResponse) -> Bool {
@@ -1132,7 +1276,7 @@ struct CrateDetailsView: View {
             case .spinning:
                 ReelView(viewModel: viewModel)
             case .cardRing:
-                CardRingPickerView(viewModel: viewModel, artistName: crate.artistName)
+                CardRingPickerView(viewModel: viewModel, artistName: viewModel.artistName ?? crate.artistName)
             case .packReveal:
                 Pack3DRevealView(
                     viewModel: viewModel,
@@ -1159,6 +1303,16 @@ struct CrateDetailsView: View {
                 ErrorView(message: message, onDismiss: {
                     dismiss()
                 })
+            }
+
+            // Drop guess: name the picked card's song before it is revealed.
+            if let guess = viewModel.activeGuess {
+                DropGuessView(state: guess) { finished in
+                    viewModel.completeDropGuess(finished)
+                }
+                .id(guess.guessId)
+                .transition(.opacity)
+                .zIndex(20)
             }
         }
         .navigationBarHidden(true)

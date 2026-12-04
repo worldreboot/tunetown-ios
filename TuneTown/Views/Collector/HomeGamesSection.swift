@@ -116,7 +116,9 @@ struct HomeGamesSection: View {
     let onSelect: (HomeGame) -> Void
 
     private var visible: [HomeGame] {
-        HomeGame.allCases.filter { flags.isOn($0.feature) }
+        // Soundcheck has no tile: its flag now means "name the song of every crate drop", which
+        // happens inside the crate flow (DropGuessView), not as a once-a-day game.
+        HomeGame.allCases.filter { $0 != .soundcheck && flags.isOn($0.feature) }
     }
 
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]

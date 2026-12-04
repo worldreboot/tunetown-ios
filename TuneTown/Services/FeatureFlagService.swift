@@ -60,4 +60,22 @@ final class FeatureFlagService: ObservableObject {
         if let string = value as? String, let double = Double(string) { return double }
         return fallback
     }
+
+    /// A list of numbers from the feature's config (e.g. Soundcheck's `stages_ms`), empty when
+    /// missing so callers can fall back to their defaults.
+    func numbers(_ feature: CollectorFeature, _ key: String) -> [Double] {
+        guard let values = flags[feature.rawValue]?.config?[key]?.value as? [Any] else { return [] }
+        return values.compactMap { value in
+            if let double = value as? Double { return double }
+            if let int = value as? Int { return Double(int) }
+            if let string = value as? String { return Double(string) }
+            return nil
+        }
+    }
+
+    /// A list of strings from the feature's config (e.g. Soundcheck's `stage_rarities`).
+    func strings(_ feature: CollectorFeature, _ key: String) -> [String] {
+        guard let values = flags[feature.rawValue]?.config?[key]?.value as? [Any] else { return [] }
+        return values.compactMap { $0 as? String }
+    }
 }

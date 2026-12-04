@@ -14,6 +14,8 @@ struct HomeView: View {
     @State private var showGoalPicker: Bool = false
     @State private var showSongdle: Bool = false
     @State private var activeGame: HomeGame?
+    /// A crate drop guess left unfinished (the app was closed mid-guess), resumed on launch.
+    @State private var pendingDropGuess: DropGuessState?
     @ObservedObject private var featureFlags = FeatureFlagService.shared
     @State private var showInviteShareOptions: Bool = false
     @State private var referralInvitePreviews: [ReferralInvitePreview] = []
@@ -520,6 +522,15 @@ struct HomeView: View {
             if !featureFlags.hasLoaded {
                 await featureFlags.load()
             }
+            // Its crate is already spent, so finish naming the song and hand over the card.
+            if let pending = await DropGuessService.pendingIfEnabled(), DropGuessResume.claim(pending.guessId) {
+                pendingDropGuess = pending
+            }
+        }
+        .fullScreenCover(item: $pendingDropGuess, onDismiss: {
+            Task { await viewModel.loadCrates() }
+        }) { guess in
+            DropGuessResumeView(state: guess) { pendingDropGuess = nil }
         }
         .onChange(of: showRhythmGameSelection) { newValue in
             // Refresh currency when returning from rhythm game (user may have earned coins)

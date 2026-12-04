@@ -321,11 +321,12 @@ class CrateService {
     }
 
     /// Keeps the face-down card at `index` and opens the crate. Status "opened" returns every card
-    /// face up in dealt order, the kept one marked `isDrop`.
-    func pickCard(dealId: Int, index: Int) async throws -> CrateOpenResponse {
+    /// face up in dealt order, the kept one marked `isDrop`. With `guess` (the drop guess is on) the
+    /// server may instead answer "guessing": the player names the song to set the card's rarity.
+    func pickCard(dealId: Int, index: Int, guess: Bool) async throws -> CratePickResponse {
         try await EdgeFunctionClient.call(
             "crate-pick",
-            body: CratePickRequest(dealId: dealId, index: index)
+            body: CratePickRequest(dealId: dealId, index: index, guess: guess ? true : nil)
         )
     }
 

@@ -69,76 +69,17 @@ struct SoundcheckView: View {
     // MARK: - Guessing
 
     private func guessPanel(_ puzzle: SoundcheckPuzzle) -> some View {
-        CollectorPanel {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundColor(.white.opacity(0.5))
-                    TextField("Search a song or artist", text: $model.query)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .foregroundColor(.white)
-                    if model.isSearching {
-                        ProgressView().tint(.white).scaleEffect(0.8)
-                    } else if !model.query.isEmpty {
-                        Button {
-                            model.query = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundColor(.white.opacity(0.5))
-                        }
-                        .accessibilityLabel("Clear search")
-                    }
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
-
-                if !model.results.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(model.results) { result in
-                            Button {
-                                Task { await model.guess(result) }
-                            } label: {
-                                HStack {
-                                    Text("\(result.title) — \(result.artistName)")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundColor(.white)
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.leading)
-                                    Spacer(minLength: 8)
-                                    Image(systemName: "arrow.up.circle.fill")
-                                        .foregroundColor(accent)
-                                }
-                                .padding(.vertical, 10)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(model.isSubmitting)
-                            .accessibilityLabel("Guess \(result.title) by \(result.artistName)")
-                            Divider().background(Color.white.opacity(0.1))
-                        }
-                    }
-                } else if model.query.trimmingCharacters(in: .whitespaces).count >= 2 && !model.isSearching {
-                    Text("No songs found.")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.white.opacity(0.55))
-                }
-
-                Button {
-                    Task { await model.skip() }
-                } label: {
-                    HStack {
-                        if model.isSubmitting { ProgressView().tint(.white) }
-                        Text(skipTitle(puzzle))
-                            .font(.system(size: 14, weight: .bold))
-                    }
-                    .foregroundColor(.white.opacity(0.85))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
-                    .background(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
-                }
-                .disabled(model.isSubmitting)
-            }
-        }
+        SoundcheckSearchPanel(
+            query: $model.query,
+            results: model.results,
+            isSearching: model.isSearching,
+            isSubmitting: model.isSubmitting,
+            showsNoResults: model.query.trimmingCharacters(in: .whitespaces).count >= 2,
+            skipTitle: skipTitle(puzzle),
+            accent: accent,
+            onGuess: { result in Task { await model.guess(result) } },
+            onSkip: { Task { await model.skip() } }
+        )
     }
 
     private func skipTitle(_ puzzle: SoundcheckPuzzle) -> String {
@@ -272,24 +213,50 @@ struct SoundcheckView: View {
     }
 }
 
-/// The stages across the top: clip length and the rarity a right answer there earns.
+/// The stages across the top: clip length and the rarity a right answer there earns. Shared by
+/// the daily Soundcheck and the crate drop guess.
 struct SoundcheckStageBar: View {
-    let puzzle: SoundcheckPuzzle
+    let stagesMs: [Int]
+    let rarities: [String]
+    let currentStage: Int
+    let isPlaying: Bool
+    let guesses: [SoundcheckGuess]
     let accent: Color
+
+    init(stagesMs: [Int], rarities: [String], currentStage: Int, isPlaying: Bool, guesses: [SoundcheckGuess], accent: Color) {
+        self.stagesMs = stagesMs
+        self.rarities = rarities
+        self.currentStage = currentStage
+        self.isPlaying = isPlaying
+        self.guesses = guesses
+        self.accent = accent
+    }
+
+    init(puzzle: SoundcheckPuzzle, accent: Color) {
+        self.init(
+            stagesMs: puzzle.stages,
+            rarities: puzzle.stages.indices.map { puzzle.rarity(forStage: $0) },
+            currentStage: puzzle.currentStage,
+            isPlaying: puzzle.isPlaying,
+            guesses: puzzle.guesses ?? [],
+            accent: accent
+        )
+    }
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(Array(puzzle.stages.enumerated()), id: \.offset) { index, ms in
+            ForEach(Array(stagesMs.enumerated()), id: \.offset) { index, ms in
+                let rarity = rarities.indices.contains(index) ? rarities[index] : "common"
                 VStack(spacing: 5) {
                     RoundedRectangle(cornerRadius: 4)
                         .fill(fill(for: index))
                         .frame(height: 8)
                     Text(SoundcheckShare.seconds(ms))
                         .font(.system(size: 13, weight: .heavy))
-                        .foregroundColor(index == puzzle.currentStage && puzzle.isPlaying ? .white : .white.opacity(0.55))
-                    Text(RarityColors.displayName(for: puzzle.rarity(forStage: index)))
+                        .foregroundColor(index == currentStage && isPlaying ? .white : .white.opacity(0.55))
+                    Text(RarityColors.displayName(for: rarity))
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(RarityColors.swiftUIColor(for: puzzle.rarity(forStage: index)).opacity(0.9))
+                        .foregroundColor(RarityColors.swiftUIColor(for: rarity).opacity(0.9))
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .combine)
@@ -298,12 +265,124 @@ struct SoundcheckStageBar: View {
     }
 
     private func fill(for index: Int) -> Color {
-        if let guess = puzzle.guesses?.first(where: { $0.stage == index }) {
+        if let guess = guesses.first(where: { $0.stage == index }) {
             if guess.correct { return accent }
             return guess.skipped ? Color.white.opacity(0.35) : Color(red: 1, green: 0.4, blue: 0.4)
         }
-        if puzzle.isPlaying && index == puzzle.currentStage { return .white }
+        if isPlaying && index == currentStage { return .white }
         return Color.white.opacity(0.12)
+    }
+}
+
+/// Search field, matching songs and the Skip button. Shared by the daily Soundcheck and the
+/// crate drop guess; `scrollsResults` puts long lists (a whole discography) in their own scroll.
+struct SoundcheckSearchPanel: View {
+    @Binding var query: String
+    let results: [SoundcheckSearchResult]
+    let isSearching: Bool
+    let isSubmitting: Bool
+    /// Show "No songs found." when the list is empty (only once the player has typed).
+    let showsNoResults: Bool
+    let skipTitle: String
+    let accent: Color
+    var placeholder = "Search a song or artist"
+    var showsArtist = true
+    var scrollsResults = false
+    let onGuess: (SoundcheckSearchResult) -> Void
+    let onSkip: () -> Void
+
+    var body: some View {
+        CollectorPanel {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.white.opacity(0.5))
+                    TextField(placeholder, text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .foregroundColor(.white)
+                    if isSearching {
+                        ProgressView().tint(.white).scaleEffect(0.8)
+                    } else if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundColor(.white.opacity(0.5))
+                        }
+                        .accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
+
+                if !results.isEmpty {
+                    if scrollsResults {
+                        ScrollView(showsIndicators: true) {
+                            resultRows
+                        }
+                        .frame(maxHeight: .infinity)
+                    } else {
+                        resultRows
+                    }
+                } else if showsNoResults && !isSearching {
+                    Text("No songs found.")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.white.opacity(0.55))
+                }
+
+                if scrollsResults && results.isEmpty {
+                    Spacer(minLength: 0)
+                }
+
+                Button(action: onSkip) {
+                    HStack {
+                        if isSubmitting { ProgressView().tint(.white) }
+                        Text(skipTitle)
+                            .font(.system(size: 14, weight: .bold))
+                    }
+                    .foregroundColor(.white.opacity(0.85))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                }
+                .disabled(isSubmitting)
+            }
+        }
+    }
+
+    private var resultRows: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(results) { result in
+                Button {
+                    onGuess(result)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(showsArtist ? "\(result.title) — \(result.artistName)" : result.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.white)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            if !showsArtist, let album = result.albumTitle, !album.isEmpty {
+                                Text(album)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.5))
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "arrow.up.circle.fill")
+                            .foregroundColor(accent)
+                    }
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isSubmitting)
+                .accessibilityLabel("Guess \(result.title) by \(result.artistName)")
+                Divider().background(Color.white.opacity(0.1))
+            }
+        }
     }
 }
 

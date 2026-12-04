@@ -13,6 +13,9 @@ enum SoundcheckService {
 
     private struct SearchBody: Encodable {
         let query: String
+        /// Set for a crate drop guess: only that crate artist's songs are searched, and an empty
+        /// query lists them all.
+        let guessId: DropGuessID?
     }
 
     /// Today's puzzle, created on the first call of the day.
@@ -30,10 +33,10 @@ enum SoundcheckService {
         return data
     }
 
-    static func search(_ query: String) async throws -> [SoundcheckSearchResult] {
+    static func search(_ query: String, guessId: DropGuessID? = nil) async throws -> [SoundcheckSearchResult] {
         let response: SoundcheckSearchResponse = try await EdgeFunctionClient.call(
             "soundcheck-search",
-            body: SearchBody(query: query)
+            body: SearchBody(query: query, guessId: guessId)
         )
         return try response.orThrow().results ?? []
     }

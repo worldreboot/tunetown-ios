@@ -48,7 +48,9 @@ struct CrateOddsView: View {
                             .foregroundColor(.white.opacity(0.85))
                     }
                 }
-                Text("Chance per song drop.")
+                Text(FeatureFlagService.shared.isOn(.soundcheck)
+                     ? "Chance per song drop: which songs come up and their normal rarity."
+                     : "Chance per song drop.")
                     .font(.system(size: 11))
                     .foregroundColor(.gray)
                 if boostPercent > 0 {
@@ -56,6 +58,10 @@ struct CrateOddsView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(CollectorStyle.gold)
                 }
+            }
+
+            if FeatureFlagService.shared.isOn(.soundcheck) {
+                dropGuessSection
             }
         }
         .padding(16)
@@ -65,6 +71,44 @@ struct CrateOddsView: View {
         .task(id: artistId) {
             await load()
         }
+    }
+
+    /// The drop guess: each card's song is random (the odds above), but its rarity is set by how
+    /// fast the player names it. Stages and rarities come from the `soundcheck` flag config.
+    private var dropGuessSection: some View {
+        let stages = DropGuessRules.stagesMs
+        let rarities = DropGuessRules.stageRarities
+        return VStack(alignment: .leading, spacing: 8) {
+            Divider().background(Color.white.opacity(0.15))
+                .padding(.vertical, 2)
+            Label("Name that song", systemImage: "waveform")
+                .font(.monumentExtended(size: 13))
+                .foregroundColor(.white)
+            Text("The song you get is random, but its rarity is up to you: after you pick a card you hear its first second and name the song. Skip to hear more. The faster you name it, the rarer the card.")
+                .font(.system(size: 12))
+                .foregroundColor(.white.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(stages.enumerated()), id: \.offset) { index, ms in
+                let rarity = DropGuessRules.rarity(forStage: index, rarities: rarities)
+                HStack {
+                    Circle()
+                        .fill(color(for: rarity))
+                        .frame(width: 10, height: 10)
+                    Text("Named in \(SoundcheckShare.seconds(ms))")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.white)
+                    Spacer()
+                    Text(RarityColors.displayName(for: rarity))
+                        .font(.monumentExtended(size: 13))
+                        .foregroundColor(color(for: rarity))
+                }
+            }
+            Text("Miss every stage and you still keep the card, as \(RarityColors.displayName(for: "common")).")
+                .font(.system(size: 11))
+                .foregroundColor(.gray)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func load() async {
