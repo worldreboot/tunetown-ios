@@ -13,6 +13,8 @@ struct HomeView: View {
     @State private var showRhythmGameSelection: Bool = false
     @State private var showGoalPicker: Bool = false
     @State private var showSongdle: Bool = false
+    @State private var activeGame: HomeGame?
+    @ObservedObject private var featureFlags = FeatureFlagService.shared
     @State private var showInviteShareOptions: Bool = false
     @State private var referralInvitePreviews: [ReferralInvitePreview] = []
     
@@ -272,6 +274,11 @@ struct HomeView: View {
                             }
                         }
                         .padding(.vertical, 20)
+
+                        // Collector features that are switched on (feature_flags).
+                        HomeGamesSection(flags: featureFlags) { game in
+                            activeGame = game
+                        }
                         
                         // Leaderboards Buttons
                         VStack(spacing: 12) {
@@ -486,6 +493,20 @@ struct HomeView: View {
                             }
                         }
                 }
+            }
+        }
+        .fullScreenCover(item: $activeGame, onDismiss: {
+            // A collector screen may have granted cards or moved coins.
+            Task {
+                await viewModel.loadProfile()
+                await viewModel.loadCrates()
+            }
+        }) { game in
+            HomeGameCover(game: game) { activeGame = nil }
+        }
+        .task {
+            if !featureFlags.hasLoaded {
+                await featureFlags.load()
             }
         }
         .onChange(of: showRhythmGameSelection) { newValue in

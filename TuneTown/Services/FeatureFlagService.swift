@@ -1,0 +1,63 @@
+import Foundation
+import Supabase
+
+/// The collector-loop features. Each one ships switched off and is turned on from the
+/// `feature_flags` table, without a new build.
+enum CollectorFeature: String, CaseIterable, Identifiable {
+    case soundcheck
+    case crateDig = "crate_dig"
+    case radio
+    case scan
+    case capture
+    case mixtapes
+    case pressings
+    case liveMeta = "live_meta"
+    case bountiesSets = "bounties_sets"
+    case jukebox
+
+    var id: String { rawValue }
+}
+
+/// A feature's switch and its tunable numbers, as `get_feature_flags` returns them.
+struct FeatureFlagEntry: Decodable {
+    let enabled: Bool
+    let config: [String: AnyCodable]?
+}
+
+/// Loads `get_feature_flags` and answers "is this feature on?" for the views.
+@MainActor
+final class FeatureFlagService: ObservableObject {
+    static let shared = FeatureFlagService()
+
+    @Published private(set) var flags: [String: FeatureFlagEntry] = [:]
+    @Published private(set) var hasLoaded = false
+
+    private init() {}
+
+    func load() async {
+        do {
+            let result: [String: FeatureFlagEntry] = try await SupabaseManager.client
+                .rpc("get_feature_flags")
+                .execute()
+                .value
+            flags = result
+        } catch {
+            // Flags off is the safe default: features stay hidden when the call fails.
+            print("⚠️ [FeatureFlagService] Could not load feature flags: \(error)")
+        }
+        hasLoaded = true
+    }
+
+    func isOn(_ feature: CollectorFeature) -> Bool {
+        flags[feature.rawValue]?.enabled ?? false
+    }
+
+    /// A number from the feature's config, or `fallback` when it is missing.
+    func number(_ feature: CollectorFeature, _ key: String, fallback: Double) -> Double {
+        guard let value = flags[feature.rawValue]?.config?[key]?.value else { return fallback }
+        if let double = value as? Double { return double }
+        if let int = value as? Int { return Double(int) }
+        if let string = value as? String, let double = Double(string) { return double }
+        return fallback
+    }
+}
