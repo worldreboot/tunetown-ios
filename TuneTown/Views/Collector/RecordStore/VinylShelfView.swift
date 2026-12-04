@@ -51,7 +51,7 @@ struct VinylShelfView: View {
                     Text("Your sets boost rare, epic and legendary odds on crates in these genres (up to +\(Int(shelf.maxBoostPercent ?? 20))% each):")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.white.opacity(0.65))
-                    FlowChips(items: shelf.boosts.map { "\($0.genre.capitalized) +\(Int($0.boostPercent))%" })
+                    ShelfBoostChips(items: shelf.boosts.map { "\($0.genre.capitalized) +\(Int($0.boostPercent))%" })
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -197,7 +197,7 @@ struct VinylShelfView: View {
 }
 
 /// Small rounded chips that wrap onto new lines.
-private struct FlowChips: View {
+private struct ShelfBoostChips: View {
     let items: [String]
 
     var body: some View {
