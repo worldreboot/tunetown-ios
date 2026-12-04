@@ -82,6 +82,8 @@ let package = Package(
                 // "Library not loaded: .../SwiftUICore.framework/SwiftUICore".
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("OpenGLES"),
+                // "In the Wild" scanning recognises songs with ShazamKit.
+                .linkedFramework("ShazamKit"),
             ]
         ),
     ]

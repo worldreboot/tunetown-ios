@@ -52,6 +52,8 @@
 	<true/>
 	<key>NSContactsUsageDescription</key>
 	<string>Tune64 lists your contacts so you can invite friends by text or email. Your contacts stay on your device.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Tune64 listens for a few seconds to recognise songs playing around you so you can collect them.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>We need access to save images to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
