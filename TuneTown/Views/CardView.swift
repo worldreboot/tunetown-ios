@@ -305,6 +305,11 @@ struct CardView: View {
             if showsCraftBadge {
                 craftNumberBadge(card.craftNumber ?? 1)
             }
+
+            // 4. Pressings: variant ribbon and First Pressing stamp, when the card has them.
+            if let stamps = card.stamps {
+                CardStampOverlay(stamps: stamps, cardWidth: cardWidth, cardHeight: cardHeight)
+            }
         }
         .frame(width: cardWidth, height: cardHeight + (isEpic ? 20 : 0)) // Adjust frame for aura
         .padding(.top, 16)

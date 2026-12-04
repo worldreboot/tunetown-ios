@@ -15,6 +15,10 @@ struct GrantedCard: Decodable, Identifiable, Hashable {
     let backgroundColor: String?
     let borderColor: String?
     let source: String?
+    /// What grant_card stored besides the source: the Pressings stamps (variant, First Pressing)
+    /// are read from it; other features' keys are ignored.
+    // A var with a default keeps the memberwise init usable without it; Codable still decodes it.
+    var extra: CardStamps? = nil
 
     var id: Int { userDropId }
 
@@ -31,7 +35,8 @@ struct GrantedCard: Decodable, Identifiable, Hashable {
             artistSpotifyId: artistSpotifyId,
             paletteAlbumSpotifyId: nil,
             albumArtPalettes: AlbumArtPalettes(backgroundColor: backgroundColor, borderColor: borderColor),
-            droppedAt: nil
+            droppedAt: nil,
+            stamps: extra
         )
     }
 }

@@ -14,6 +14,14 @@ struct UserCard: Codable, Identifiable, Hashable {
     let paletteAlbumSpotifyId: String?
     let albumArtPalettes: AlbumArtPalettes?
     let droppedAt: String?
+    /// First Pressing number and variant recording from source_data (Pressings). Nil on most cards.
+    let stamps: CardStamps?
+
+    var firstPressing: Int? { stamps?.firstPressing }
+    var firstPressingSize: Int? { stamps?.firstPressingSize }
+    var variant: String? { stamps?.variant }
+    var variantLabel: String? { stamps?.variantLabel }
+    var variantTrackId: String? { stamps?.variantTrackId }
 
     init(
         id: Int,
@@ -28,7 +36,8 @@ struct UserCard: Codable, Identifiable, Hashable {
         artistSpotifyId: String? = nil,
         paletteAlbumSpotifyId: String?,
         albumArtPalettes: AlbumArtPalettes?,
-        droppedAt: String?
+        droppedAt: String?,
+        stamps: CardStamps? = nil
     ) {
         self.id = id
         self.imageUrl = imageUrl
@@ -43,6 +52,7 @@ struct UserCard: Codable, Identifiable, Hashable {
         self.paletteAlbumSpotifyId = paletteAlbumSpotifyId
         self.albumArtPalettes = albumArtPalettes
         self.droppedAt = droppedAt
+        self.stamps = stamps?.nonEmpty
     }
 
     enum CodingKeys: String, CodingKey {
@@ -59,6 +69,7 @@ struct UserCard: Codable, Identifiable, Hashable {
         case paletteAlbumSpotifyId = "palette_album_spotify_id"
         case albumArtPalettes = "album_art_palettes"
         case droppedAt = "dropped_at"
+        case stamps
     }
 }
 

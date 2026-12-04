@@ -52,12 +52,18 @@ struct CardDetailsView: View {
                             artistSpotifyId: cardData.artistSpotifyId,
                             paletteAlbumSpotifyId: cardData.paletteAlbumSpotifyId,
                             albumArtPalettes: cardData.albumArtPalettes,
-                            droppedAt: nil
+                            droppedAt: nil,
+                            stamps: cardData.stamps
                         ),
                         cardWidth: min(UIScreen.main.bounds.width * 0.75, 300),
                         cardHeight: min(UIScreen.main.bounds.width * 0.75 * 1.6, 480),
                         onPress: {}
                     )
+
+                    if let stamps = cardData.stamps {
+                        CardStampDetails(stamps: stamps)
+                            .padding(.top, 18)
+                    }
 
                     Spacer()
                 }
@@ -205,6 +211,8 @@ struct CardDetailsView: View {
                 .execute()
                 .value
 
+            let stamps = CardStamps(sourceData: response.sourceData).nonEmpty
+
             // Prioritize direct columns, fallback to relation
             let palettes: AlbumArtPalettes?
             if let bgColor = response.backgroundColor, let borderCol = response.borderColor {
@@ -233,13 +241,15 @@ struct CardDetailsView: View {
                     spotifyTrackId: response.spotifyTrackId,
                     artistSpotifyId: response.artistSpotifyId,
                     paletteAlbumSpotifyId: response.paletteAlbumSpotifyId,
-                    albumArtPalettes: palettes
+                    albumArtPalettes: palettes,
+                    stamps: stamps
                 )
                 self.isLoading = false
             }
 
-            // Start playing preview when card data is loaded and has track ID
-            if let trackId = response.spotifyTrackId {
+            // Start playing preview when card data is loaded and has track ID. A variant card (a
+            // live or acoustic recording) plays that recording instead of the studio track.
+            if let trackId = stamps?.variantTrackId ?? response.spotifyTrackId {
                 await loadAndPlayPreview(trackId: trackId)
             }
         } catch {
@@ -323,6 +333,7 @@ private struct CardData {
     let artistSpotifyId: String?
     let paletteAlbumSpotifyId: String?
     let albumArtPalettes: AlbumArtPalettes?
+    let stamps: CardStamps?
 }
 
 #Preview {

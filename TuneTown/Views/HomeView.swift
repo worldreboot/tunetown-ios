@@ -430,6 +430,18 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .openRhythmGame)) { _ in
             showRhythmGameSelection = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .pressingsOpenArtistCrate)) { note in
+            // Release Radar's "Open crate": close it, then show that crate's purchase sheet as Get
+            // Songs does, once the cover has gone.
+            guard let crate = note.object as? ArtistCrate else { return }
+            activeGame = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                viewModel.selectedCrate = crate
+                viewModel.purchaseQuantity = 1
+                viewModel.shouldReopenShopAfterConfirm = false
+                viewModel.isConfirmModalVisible = true
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .subscriptionAccessDidChange)) { _ in
             // A purchase or renewal was just applied on the server: refresh the Pro/Boost badge.
             Task { await viewModel.loadProfile() }
