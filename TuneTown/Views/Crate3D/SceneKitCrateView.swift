@@ -590,11 +590,11 @@ struct SceneKitCrateView: UIViewRepresentable {
                 pitch = 0.2
             case (.stage, false):
                 // The locked crate is a cube with the padlock hanging low: aim a little lower.
-                target = Float(height) * (lockedCrate == nil ? 0.8 : 0.68)
+                target = Float(height) * (lockedCrate == nil ? 0.8 : 0.45)
                 distance = 5.9
                 pitch = 0.24
             case (.thumbnail, _), (.showcase, _):
-                target = Float(height) * (lockedCrate == nil ? 0.71 : 0.62)
+                target = Float(height) * (lockedCrate == nil ? 0.71 : 0.4)
                 distance = 5.3
                 pitch = 0.23
             }

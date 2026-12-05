@@ -11,12 +11,11 @@ import UIKit
 /// skinned chain the .blend uses).
 ///
 /// The model and keyframes are loaded once and shared by every crate on screen. Crates that never
-/// open (lists, the buy popup) get a flattened copy: a handful of draw calls instead of one per
-/// chain link.
+/// open (lists, the buy popup) get a static copy with no keyframes to play.
 enum LockedCrateModel {
-    /// How wide the crate is in the scene: about as tall as the old crate (0.98), so it fits the
-    /// portrait crate views with room for the padlock and chains hanging off it.
-    static let width: Float = 1.05
+    /// How wide the crate is in the scene: big enough to fill the portrait crate views, with room
+    /// for the padlock and chains hanging off it.
+    static let width: Float = 1.25
     /// The animation was made at 30 fps; it plays a little faster in the app.
     static let openSpeed: Double = 1.5
 
@@ -63,12 +62,12 @@ enum LockedCrateModel {
         }
     }
 
-    /// Makes a crate. `animated` crates can open; the others are one flattened, static node.
+    /// Makes a crate. `animated` crates can open; the others are a static copy.
     static func makeInstance(animated: Bool) -> Instance? {
         guard let prototype else { return nil }
         guard animated else {
             return Instance(
-                node: prototype.flattened.clone(),
+                node: prototype.staticCopy.clone(),
                 height: prototype.height,
                 labelCenter: prototype.labelCenter,
                 labelSize: prototype.labelSize,
@@ -166,7 +165,7 @@ enum LockedCrateModel {
 
     private struct Prototype {
         let node: SCNNode
-        let flattened: SCNNode
+        let staticCopy: SCNNode
         let tracks: [(String, Track)]
         let height: CGFloat
         let labelCenter: SCNVector3
@@ -253,14 +252,25 @@ enum LockedCrateModel {
 
         NSLog("LockedCrateModel: ready, %ld moving parts, crate height %.2f", tracks.count, Double(height))
 
-        // The static copy: everything merged into one node, scaled the same way.
-        let flattened = SCNNode()
-        flattened.scale = node.scale
-        flattened.addChildNode(model.flattenedClone())
+        // The static copy: every mesh one level deep, carrying its full placement, with none of
+        // the importer's transform nodes in between. Don't use flattenedClone() on this model: on
+        // the phone it dropped every part's transform (the crate came out twice the size, lying on
+        // its back, with the padlock in the middle of it), and merging this rebuilt copy instead
+        // came out empty.
+        let baked = SCNNode()
+        model.enumerateHierarchy { child, _ in
+            guard let geometry = child.geometry else { return }
+            let copy = SCNNode(geometry: geometry)
+            copy.simdTransform = model.simdConvertTransform(matrix_identity_float4x4, from: child)
+            baked.addChildNode(copy)
+        }
+        let staticCopy = SCNNode()
+        staticCopy.scale = node.scale
+        staticCopy.addChildNode(baked)
 
         return Prototype(
             node: node,
-            flattened: flattened,
+            staticCopy: staticCopy,
             tracks: tracks,
             height: CGFloat(data.body.max[2] * scale),
             labelCenter: labelCenter,
