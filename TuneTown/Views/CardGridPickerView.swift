@@ -186,7 +186,6 @@ struct CardGridPickerView: View {
         } back: {
             CardBackView(
                 artistName: artistName,
-                number: index + 1,
                 stickers: peekState?.peeks(at: index) ?? [],
                 width: width
             )
@@ -246,7 +245,7 @@ struct CardGridPickerView: View {
                 if let peekState {
                     peekPanel(peekState, index: selectedIndex)
                 }
-                gradientButton("KEEP CARD \(selectedIndex + 1)") { pick(selectedIndex) }
+                gradientButton("KEEP THIS CARD") { pick(selectedIndex) }
             }
         } else {
             Text(peekState != nil ? "Tap a card to peek at it or keep it" : "Tap a card to choose it")
@@ -289,7 +288,7 @@ struct CardGridPickerView: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("PEEK AT CARD \(index + 1)")
+                Text("PEEK AT THIS CARD")
                     .font(.system(size: 12, weight: .heavy))
                     .tracking(1)
                     .foregroundColor(.white.opacity(0.8))
@@ -598,11 +597,9 @@ private enum Tune64Icon {
 }
 
 /// The back of a face-down card: a dark tune64 card with a glowing rim, record grooves around the
-/// tune64 icon, and the wordmark. On top go the card's number in the grid (in two corners, like a
-/// playing card) and a sticker for each fact peeked at.
+/// tune64 icon, and the wordmark. On top goes a sticker for each fact peeked at.
 private struct CardBackView: View {
     let artistName: String
-    var number: Int?
     var stickers: [CratePeek] = []
     var width: CGFloat = 118
 
@@ -684,7 +681,6 @@ private struct CardBackView: View {
                 .strokeBorder(Color.white.opacity(0.22), lineWidth: max(0.5, width * 0.006))
                 .padding(inset)
 
-            cornerNumbers
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -720,29 +716,8 @@ private struct CardBackView: View {
                 .foregroundColor(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Capsule()
-                .fill(rimGradient)
-                .frame(width: width * 0.3, height: max(1, width * 0.012))
         }
         .padding(.horizontal, inset + width * 0.04)
-    }
-
-    /// The card's number in the top-left corner and, upside down, in the bottom-right.
-    @ViewBuilder
-    private var cornerNumbers: some View {
-        if let number {
-            let label = Text("\(number)")
-                .font(.monumentExtended(size: max(8, width * 0.085)))
-                .foregroundColor(.white.opacity(0.9))
-            ZStack {
-                label
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                label
-                    .rotationEffect(.degrees(180))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            }
-            .padding(inset + width * 0.035)
-        }
     }
 
     private var stickerStack: some View {
