@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Opening a crate: the dealt cards come out of the torn pack face down and land in a grid. The
-/// player can peek at facts about a card (its year, album or BPM, like Crate Digging), keeps one,
+/// player can peek at facts about a card (its year, album or cover, like Crate Digging), keeps one,
 /// names its song if the drop guess is on, then sees the rest of the pack turn over.
 ///
 /// The server deals the cards (crate-deal), each drawn on the published odds, answers peeks
@@ -284,7 +284,7 @@ struct CardGridPickerView: View {
         let counterColor: Color = viewModel.peekError != nil
             ? Color(red: 1, green: 0.45, blue: 0.45)
             : cost > 0 ? CollectorStyle.gold : Color(red: 0.45, green: 0.9, blue: 0.6)
-        let attributes: [String] = state.attributes ?? ["year", "album", "bpm"]
+        let attributes: [String] = state.attributes ?? ["year", "album", "cover"]
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
