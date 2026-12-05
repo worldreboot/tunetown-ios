@@ -330,6 +330,15 @@ class CrateService {
         )
     }
 
+    /// Uncovers one fact ("year", "album" or "bpm") about a face-down card of a dealt crate. The
+    /// server decides what it costs and never says which song the card is.
+    func peekCard(dealId: Int, index: Int, attribute: String) async throws -> CratePeekResponse {
+        try await EdgeFunctionClient.call(
+            "crate-peek",
+            body: CratePeekRequest(dealId: dealId, index: index, attribute: attribute)
+        )
+    }
+
     func crateOpenStatus(purchaseId: Int) async throws -> CrateOpenResponse {
         try await EdgeFunctionClient.call(
             "crate-open-status",

@@ -357,6 +357,64 @@ struct CrateOpenResponse: Codable {
     let cardCount: Int?
     /// crate-pick: which of the dealt cards was kept. `cards` are in dealt order.
     let pickedIndex: Int?
+    /// crate-deal: whether the player may peek at the face-down cards, and what they've uncovered.
+    let peek: CratePeekState?
+}
+
+/// One fact the player uncovered about a face-down card. `attribute` is "year", "album" or "bpm";
+/// `value` is "unknown" when the server doesn't know it (those peeks are free).
+struct CratePeek: Codable, Hashable {
+    let index: Int
+    let attribute: String
+    let value: String
+
+    var isUnknown: Bool { value == "unknown" }
+
+    /// The text on the card's sticker: "1998", "Album name", "120 BPM".
+    var stickerText: String {
+        switch attribute {
+        case "year": return isUnknown ? "Year ?" : value
+        case "bpm": return isUnknown ? "BPM ?" : "\(value) BPM"
+        default: return isUnknown ? "Album ?" : value
+        }
+    }
+}
+
+/// Peeking at a dealt crate, as the server allows it: which facts can be peeked, the ones
+/// uncovered so far and what the next one costs. `enabled` is false while the feature is off.
+struct CratePeekState: Codable, Equatable {
+    let enabled: Bool
+    let attributes: [String]?
+    let peeks: [CratePeek]?
+    let freePeeks: Int?
+    let freePeeksLeft: Int?
+    let peekCost: Double?
+    let nextPeekCost: Double?
+    let balance: Double?
+
+    func peeks(at index: Int) -> [CratePeek] {
+        (peeks ?? []).filter { $0.index == index }
+    }
+
+    func peek(at index: Int, attribute: String) -> CratePeek? {
+        (peeks ?? []).first { $0.index == index && $0.attribute == attribute }
+    }
+}
+
+/// crate-peek: uncover one fact about the face-down card at `index`.
+struct CratePeekRequest: Codable {
+    let dealId: Int
+    let index: Int
+    let attribute: String
+}
+
+struct CratePeekResponse: Decodable {
+    let status: String
+    let peek: CratePeek?
+    let charged: Bool?
+    let state: CratePeekState?
+    let message: String?
+    let code: String?
 }
 
 struct PrepareCrateDropResponse: Codable {

@@ -135,6 +135,12 @@ class CrateDetailsViewModel: ObservableObject {
     @Published private(set) var isPickingCard = false
     private var dealId: Int?
 
+    // Peeking at the face-down cards before picking (`crate_peek` flag, decided by the server).
+    @Published private(set) var peekState: CratePeekState?
+    /// "index-attribute" of the peek being fetched.
+    @Published private(set) var peekingKey: String?
+    @Published var peekError: String?
+
     // Drop guess (`soundcheck` flag): after the pick the player names the card's song, and how
     // fast they do sets its rarity. While `activeGuess` is set the guess screen covers the flow.
     @Published private(set) var activeGuess: DropGuessState?
@@ -600,10 +606,32 @@ class CrateDetailsViewModel: ObservableObject {
 
             self.dealId = dealId
             self.ringCardCount = cardCount
+            self.peekState = response.peek
             return true
         } catch {
             handleCrateOpenError(error)
             return false
+        }
+    }
+
+    /// True when the server lets the player peek at this deal's face-down cards.
+    var canPeek: Bool { peekState?.enabled == true && pickedRingIndex == nil }
+
+    /// Uncovers one fact about the face-down card at `index`.
+    func peekRingCard(at index: Int, attribute: String) async {
+        guard let dealId, canPeek, peekingKey == nil, !isPickingCard else { return }
+        peekingKey = "\(index)-\(attribute)"
+        peekError = nil
+        defer { peekingKey = nil }
+        do {
+            let response = try await CrateService.shared.peekCard(dealId: dealId, index: index, attribute: attribute)
+            if response.status == "ok", let state = response.state {
+                peekState = state
+            } else {
+                peekError = response.message ?? "Couldn't peek. Try again."
+            }
+        } catch {
+            peekError = "Couldn't peek. Try again."
         }
     }
 
@@ -781,7 +809,8 @@ class CrateDetailsViewModel: ObservableObject {
 
         withAnimation(.easeInOut(duration: 0.3)) {
             activeGuess = nil
-            if state != .cardRing {
+            // The card grid is already up when it was dealt out of the pack (state .packReveal).
+            if state != .cardRing && state != .packReveal {
                 state = .cardRing
             }
         }
@@ -1276,7 +1305,7 @@ struct CrateDetailsView: View {
             case .spinning:
                 ReelView(viewModel: viewModel)
             case .cardRing:
-                CardRingPickerView(viewModel: viewModel, artistName: viewModel.artistName ?? crate.artistName)
+                CardGridPickerView(viewModel: viewModel, artistName: viewModel.artistName ?? crate.artistName)
             case .packReveal:
                 Pack3DRevealView(
                     viewModel: viewModel,
@@ -1728,6 +1757,8 @@ struct Pack3DRevealView: View {
     @State private var isPreparingPack = false
     @State private var previewOrderSignature = ""
     @State private var previewOrder: [UUID] = []
+    /// The face-down cards have come out of the torn pack into the grid.
+    @State private var showCardGrid = false
 
     private var tilt: CGPoint {
         CGPoint(
@@ -1818,6 +1849,14 @@ struct Pack3DRevealView: View {
                 .onAppear {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.45)
                 }
+
+            if showCardGrid {
+                CardGridPickerView(
+                    viewModel: viewModel,
+                    artistName: viewModel.artistName ?? packArtistName,
+                    emergesFromPack: true
+                )
+            }
 
             if canClose {
                 VStack {
@@ -1932,6 +1971,11 @@ struct Pack3DRevealView: View {
                 .scaleEffect(tearZoomScale)
                 .offset(y: tearZoomOffsetY)
                 .animation(.spring(response: 0.42, dampingFraction: 0.82), value: isZoomedForTear)
+                // Once the cards are out, the empty pack drops away.
+                .offset(y: showCardGrid ? geometry.size.height * 0.85 : 0)
+                .opacity(showCardGrid ? 0 : 1)
+                .animation(.easeIn(duration: 0.6).delay(0.35), value: showCardGrid)
+                .allowsHitTesting(!showCardGrid)
 
                 if phase == .tearPrompt {
                     Text("Trace the tear line")
@@ -1986,13 +2030,15 @@ struct Pack3DRevealView: View {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.85)
         Task { @MainActor in
             refreshPreviewOrder()
-            try? await Task.sleep(nanoseconds: 720_000_000)
             if viewModel.usesCardRing {
-                // The cards are still face down: go straight to the ring to pick one.
+                // Once the torn top has flown off, the face-down cards come out of the pack into
+                // the grid, where the player picks one.
+                try? await Task.sleep(nanoseconds: 380_000_000)
                 guard !hasCompleted else { return }
                 hasCompleted = true
-                viewModel.completePackReveal()
+                showCardGrid = true
             } else {
+                try? await Task.sleep(nanoseconds: 720_000_000)
                 beginOpening()
             }
         }
