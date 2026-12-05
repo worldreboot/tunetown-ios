@@ -85,6 +85,7 @@ let package = Package(
                 .linkedFramework("OpenGLES"),
                 // "In the Wild" scanning recognises songs with ShazamKit.
                 .linkedFramework("ShazamKit"),
+                .linkedFramework("CoreMotion"),
             ]
         ),
     ]

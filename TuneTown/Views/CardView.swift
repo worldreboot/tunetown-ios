@@ -32,7 +32,6 @@ struct CardView: View {
     @State private var titleTextWidth: CGFloat = 0
     @State private var needsScrolling: Bool = false
     @State private var idleTitleSliding = false
-    @State private var titleShimmerOffset: CGFloat = -100
 
     // Epic Animation States
     @State private var auraScale: CGFloat = 1.0
@@ -292,6 +291,17 @@ struct CardView: View {
                     .drawingGroup()
             }
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+
+            // 1b. Light that moves with the phone's tilt, and foil on the metallic rarities.
+            // Large cards only: grid cards are drawn once and stay still.
+            if cardWidth >= 230 {
+                CardFoilOverlay(
+                    rarity: normalizeRarity(card.rarityTier),
+                    size: CGSize(width: cardWidth, height: cardHeight),
+                    cornerRadius: 28,
+                    isActive: runsLoopingEffects
+                )
+            }
 
             // 2. Dynamic Text Overlay
             // Must sit ON TOP of the drawingGroup to render sharp text
@@ -618,15 +628,9 @@ struct CardView: View {
                 Color.clear
                     .frame(width: availableTextWidth, height: titleCalculatedFontSize * 1.4)
                     .overlay(
-                        // 2. The Moving Light Source
-                        LinearGradient(
-                            gradient: Gradient(colors: [.clear, .white.opacity(0.4), .clear]),
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: availableTextWidth * 0.6)
-                        .offset(x: titleShimmerOffset) // Animates across the viewport
-                        .blendMode(.overlay)
+                        // 2. The light source: it follows the phone's tilt (CardFoilOverlay on
+                        // the same card keeps the tilt reader running).
+                        TiltTitleLight(width: availableTextWidth)
                     )
                     .mask(
                         // FIX IS HERE:
@@ -639,18 +643,6 @@ struct CardView: View {
                             //    This ensures the mask's coordinate system matches the ZStack's coordinate system
                             .frame(width: availableTextWidth, alignment: .leading)
                     )
-                    .onAppear {
-                        if runsLoopingEffects {
-                            startSheenAnimation()
-                        }
-                    }
-                    .onChange(of: animationsPaused) { _ in
-                        if runsLoopingEffects {
-                            startSheenAnimation()
-                        } else {
-                            stopSheenAnimation()
-                        }
-                    }
             }
         }
     }
@@ -805,20 +797,6 @@ struct CardView: View {
 
     // MARK: - Helpers & Logic
     
-    private func startSheenAnimation() {
-        titleShimmerOffset = -100
-        withAnimation(.linear(duration: 2.5).repeatForever(autoreverses: false)) {
-            titleShimmerOffset = availableTextWidth * 1.6
-        }
-    }
-    
-    // Overwriting the repeatForever animation with a short one cancels it
-    private func stopSheenAnimation() {
-        withAnimation(.linear(duration: 0.1)) {
-            titleShimmerOffset = -100
-        }
-    }
-
     private func handlePress() {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { isPressed = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {

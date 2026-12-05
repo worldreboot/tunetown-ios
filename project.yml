@@ -51,6 +51,7 @@ targets:
     frameworks:
       - OpenGLES
       - ShazamKit
+      - CoreMotion
       - AVFAudio
     dependencies:
       - target: OneSignalNotificationServiceExtension
