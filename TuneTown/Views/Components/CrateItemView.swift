@@ -36,7 +36,8 @@ struct CrateItemView: View {
                     cardPreviews: []
                 ),
                 phase: .idle,
-                tilt: .zero
+                tilt: .zero,
+                isThumbnail: true
             )
             .frame(width: 160, height: 220)
             .scaleEffect(1.12)

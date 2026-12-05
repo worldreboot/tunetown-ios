@@ -2403,21 +2403,32 @@ private struct FingerTraceDemo: View {
     }
 }
 
+/// Stops its scene while it isn't on screen, so packs in lists don't keep animating off screen.
+final class PackSCNView: SCNView {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        scene?.isPaused = window == nil
+    }
+}
+
 struct SceneKitPackView: UIViewRepresentable {
     let configuration: Pack3DConfiguration
     let phase: Pack3DRevealPhase
     let tilt: CGPoint
+    /// A pack shown in a list or popup: it never opens, so it skips the cards inside and renders
+    /// more cheaply.
+    var isThumbnail = false
 
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(isThumbnail: isThumbnail)
     }
 
     func makeUIView(context: Context) -> SCNView {
-        let view = SCNView()
+        let view = PackSCNView()
         view.backgroundColor = .clear
         view.allowsCameraControl = false
         view.autoenablesDefaultLighting = false
-        view.antialiasingMode = .multisampling4X
+        view.antialiasingMode = isThumbnail ? .multisampling2X : .multisampling4X
         view.scene = context.coordinator.makeScene()
         context.coordinator.apply(configuration: configuration)
         return view
@@ -2428,7 +2439,33 @@ struct SceneKitPackView: UIViewRepresentable {
         context.coordinator.apply(phase: phase, tilt: tilt)
     }
 
+    static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {
+        view.scene?.isPaused = true
+    }
+
     final class Coordinator {
+        private let isThumbnail: Bool
+        /// Textures that are the same for every pack (gloss, bands, edges), drawn once.
+        private static var sharedTextures: [String: UIImage] = [:]
+        /// This pack's label textures, by whether the top brand is included.
+        private var labelTextures: [String: UIImage] = [:]
+        private var currentLabelKey: String?
+        private var appliedLabelIncludesTopBrand: Bool?
+        private var appliedTornTopLabelKey: String?
+        private var surfaceIsTorn: Bool?
+        private var lastTilt: CGPoint?
+
+        init(isThumbnail: Bool = false) {
+            self.isThumbnail = isThumbnail
+        }
+
+        private func sharedTexture(_ key: String, _ make: () -> UIImage) -> UIImage {
+            if let texture = Self.sharedTextures[key] { return texture }
+            let texture = make()
+            Self.sharedTextures[key] = texture
+            return texture
+        }
+
         private let scene = SCNScene()
         private let packNode = SCNNode()
         private let prizeCardNode = SCNNode()
@@ -2503,6 +2540,8 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         func apply(configuration: Pack3DConfiguration) {
+            // SwiftUI calls this on every update (each finger movement while tilting or tearing).
+            guard configuration != currentConfiguration else { return }
             let tint = UIColor(red: 0.12, green: 0.12, blue: 0.15, alpha: 1)
             let textureKey = [
                 configuration.imageUrl ?? "__pack_fallback__",
@@ -2513,8 +2552,15 @@ struct SceneKitPackView: UIViewRepresentable {
                 configuration.cardPreviews.map { "\($0.id):\($0.imageUrl ?? "")" }.joined(separator: ",")
             ].joined(separator: "|")
             currentConfiguration = configuration
-            setPackLabels(configuration)
-            setTornTopLabel(configuration)
+            let labelKey = "\(configuration.title)|\(configuration.artistName)|\(configuration.showsPackLabels)"
+            if labelKey != currentLabelKey {
+                currentLabelKey = labelKey
+                labelTextures.removeAll()
+                let includesTopBrand = appliedLabelIncludesTopBrand ?? true
+                appliedLabelIncludesTopBrand = nil
+                setPackLabels(configuration, includesTopBrand: includesTopBrand)
+                setTornTopLabel(configuration)
+            }
             if currentTextureKey != textureKey {
                 currentTextureKey = textureKey
                 let fallback = fallbackImage(for: configuration, tint: tint)
@@ -2522,7 +2568,7 @@ struct SceneKitPackView: UIViewRepresentable {
                 setPrizeCardImages(previews: configuration.cardPreviews, images: [:], fallbackImage: nil, configuration: configuration)
 
                 let packImageUrl = configuration.imageUrl
-                let prizeImageUrl = configuration.prizeImageUrl
+                let prizeImageUrl = isThumbnail ? nil : configuration.prizeImageUrl
                 let hasPreviewImageUrl = configuration.cardPreviews.contains { $0.imageUrl?.isEmpty == false }
                 guard (packImageUrl?.isEmpty == false) || (prizeImageUrl?.isEmpty == false) || hasPreviewImageUrl else { return }
 
@@ -2583,14 +2629,17 @@ struct SceneKitPackView: UIViewRepresentable {
 
         func apply(phase: Pack3DRevealPhase, tilt: CGPoint) {
             if phase != currentPhase {
+                // Once the tear view is set up, tracing only moves the tilt and the gloss.
+                let wasTracing = currentPhase.isTraceActive
                 currentPhase = phase
+                lastTilt = nil
                 switch phase {
                 case .idle:
                     applyIdleAnimation()
                 case .tearPrompt:
-                    applyTearPromptAnimation(progress: 0)
+                    if wasTracing { updateTearProgress(0) } else { applyTearPromptAnimation(progress: 0) }
                 case let .tearing(progress):
-                    applyTearPromptAnimation(progress: progress)
+                    if wasTracing { updateTearProgress(progress) } else { applyTearPromptAnimation(progress: progress) }
                 case .tornOff:
                     applyTornOffAnimation()
                 case .opening:
@@ -2598,12 +2647,8 @@ struct SceneKitPackView: UIViewRepresentable {
                 }
             }
 
-            if case let .tearing(progress) = phase {
-                applyTearPromptAnimation(progress: progress)
-                return
-            }
-
-            guard phase == .idle else { return }
+            guard phase == .idle, tilt != lastTilt else { return }
+            lastTilt = tilt
             SCNTransaction.begin()
             SCNTransaction.animationDuration = 0.12
             packNode.eulerAngles = SCNVector3(
@@ -2626,7 +2671,9 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func buildPack() {
-            buildPrizeCard()
+            if !isThumbnail {
+                buildPrizeCard()
+            }
 
             frontImageNode.geometry = makeRectangleGeometry(width: packWidth, height: packHeight)
             frontImageNode.position = SCNVector3(0, 0, 0.001)
@@ -2635,7 +2682,7 @@ struct SceneKitPackView: UIViewRepresentable {
 
             buildWrapperOverlays()
             buildTornOpeningMask()
-            buildPackWipeSlices()
+            // The diagonal-wipe slices aren't built: no opening uses them any more.
 
             labelOverlayNode.geometry = makeRectangleGeometry(width: packWidth, height: packHeight)
             labelOverlayNode.position = SCNVector3(0, 0, 0.003)
@@ -3018,7 +3065,9 @@ struct SceneKitPackView: UIViewRepresentable {
             material.writesToDepthBuffer = false
             material.transparency = 1
             frontImageNode.geometry?.firstMaterial = material
-            setPackWipeSliceTexture(makePackCompositeTexture(from: texture ?? image, configuration: configuration))
+            if !packWipeSliceNodes.isEmpty {
+                setPackWipeSliceTexture(makePackCompositeTexture(from: texture ?? image, configuration: configuration))
+            }
 
             #if DEBUG
             if let texture {
@@ -3040,6 +3089,7 @@ struct SceneKitPackView: UIViewRepresentable {
             fallbackImage: UIImage?,
             configuration: Pack3DConfiguration
         ) {
+            guard !isThumbnail else { return }
             let fallbackTexture = makePrizeCardTexture(from: fallbackImage, configuration: configuration)
             let textures: [UIImage]
             if previews.isEmpty {
@@ -3114,6 +3164,8 @@ struct SceneKitPackView: UIViewRepresentable {
                 hostingController.view.layoutIfNeeded()
                 textures[id] = renderHostedCardTexture(hostingController.view, size: size)
                 hostingController.view.removeFromSuperview()
+                // One card per frame, so the pack keeps moving while they're drawn.
+                try? await Task.sleep(nanoseconds: 17_000_000)
             }
             return textures
         }
@@ -3173,11 +3225,17 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func setPackLabels(_ configuration: Pack3DConfiguration, includesTopBrand: Bool) {
-            let material = transparentTextureMaterial(makeLabelOverlayTexture(configuration, includesTopBrand: includesTopBrand))
-            labelOverlayNode.geometry?.firstMaterial = material
+            guard appliedLabelIncludesTopBrand != includesTopBrand else { return }
+            appliedLabelIncludesTopBrand = includesTopBrand
+            let key = "overlay|\(includesTopBrand)"
+            let texture = labelTextures[key] ?? makeLabelOverlayTexture(configuration, includesTopBrand: includesTopBrand)
+            labelTextures[key] = texture
+            labelOverlayNode.geometry?.firstMaterial = transparentTextureMaterial(texture)
         }
 
         private func setTornTopLabel(_ configuration: Pack3DConfiguration) {
+            guard appliedTornTopLabelKey != currentLabelKey else { return }
+            appliedTornTopLabelKey = currentLabelKey
             tornTopNode.geometry?.firstMaterial = bandMaterial(
                 image: makeTopBandTextureWithBrand(configuration)
             )
@@ -3614,6 +3672,11 @@ struct SceneKitPackView: UIViewRepresentable {
             tornOpeningEdgeNode.isHidden = true
             tornOpeningEdgeNode.opacity = 0
 
+            updateTearProgress(progress)
+        }
+
+        /// The only part of the tear view that follows the finger: the pack's lean and the gloss.
+        private func updateTearProgress(_ progress: CGFloat) {
             let clampedProgress = max(0, min(1, progress))
             SCNTransaction.begin()
             SCNTransaction.animationDuration = 0.16
@@ -3816,6 +3879,8 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func setPackSurfaceGeometry(tornTop: Bool) {
+            guard surfaceIsTorn != tornTop else { return }
+            surfaceIsTorn = tornTop
             let surfaceGeometry = tornTop
                 ? makeTornRemainingPackGeometry(width: packWidth, height: packHeight)
                 : makeRectangleGeometry(width: packWidth, height: packHeight)
@@ -4368,6 +4433,10 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func makeTornEdgeTexture() -> UIImage {
+            sharedTexture("tornEdge") { drawTornEdgeTexture() }
+        }
+
+        private func drawTornEdgeTexture() -> UIImage {
             let size = CGSize(width: 700, height: 36)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
@@ -4409,6 +4478,10 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func makeTopTearEdgeTexture() -> UIImage {
+            sharedTexture("topTearEdge") { drawTopTearEdgeTexture() }
+        }
+
+        private func drawTopTearEdgeTexture() -> UIImage {
             let size = CGSize(width: 700, height: 36)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
@@ -4450,6 +4523,12 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func makeBandTexture(size: CGSize, baseColor: UIColor, topHighlight: Bool) -> UIImage {
+            sharedTexture("band|\(size.width)x\(size.height)|\(topHighlight)|\(baseColor)") {
+                drawBandTexture(size: size, baseColor: baseColor, topHighlight: topHighlight)
+            }
+        }
+
+        private func drawBandTexture(size: CGSize, baseColor: UIColor, topHighlight: Bool) -> UIImage {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.opaque = false
@@ -4501,6 +4580,10 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func makeEdgeTexture(isLeft: Bool) -> UIImage {
+            sharedTexture("edge|\(isLeft)") { drawEdgeTexture(isLeft: isLeft) }
+        }
+
+        private func drawEdgeTexture(isLeft: Bool) -> UIImage {
             let size = CGSize(width: 64, height: 1000)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
@@ -4716,6 +4799,10 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func makeGlossTexture() -> UIImage {
+            sharedTexture("gloss") { drawGlossTexture() }
+        }
+
+        private func drawGlossTexture() -> UIImage {
             let size = CGSize(width: 768, height: 768)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
