@@ -31,6 +31,15 @@ enum AppReviewPrompt {
         lastPaywallAt = Date()
     }
 
+    /// True while a rating ask is coming up, or within a minute of one or of a paywall, so other
+    /// pop-ups can stay out of the way.
+    static var hasRecentPrompt: Bool {
+        if isAskPending { return true }
+        return [lastPaywallAt, lastAskAt]
+            .compactMap { $0 }
+            .contains { Date().timeIntervalSince($0) < 60 }
+    }
+
     private static var askCount: Int {
         let count = UserDefaults.standard.integer(forKey: askCountKey)
         if count == 0 && UserDefaults.standard.bool(forKey: legacyFirstCrateKey) {

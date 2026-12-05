@@ -1100,6 +1100,8 @@ struct InviteProUnlockBanner: View {
 }
 
 struct InviteShareOptionsModal: View {
+    /// Friends who already joined, shown in the banner's slots.
+    var referredProfiles: [ReferralInvitePreview] = []
     let onShareInvite: () -> Void
     let onInstagramStory: () -> Void
     let onInstagramDM: () -> Void
@@ -1111,7 +1113,7 @@ struct InviteShareOptionsModal: View {
                 Color.black.ignoresSafeArea()
 
                 VStack(spacing: 14) {
-                    InviteProUnlockBanner()
+                    InviteProUnlockBanner(referredProfiles: referredProfiles)
                         .padding(.top, 12)
 
                     inviteOptionButton(

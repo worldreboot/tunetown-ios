@@ -34,26 +34,32 @@ struct ArtistGoalProgressBar: View {
     }
 }
 
-private struct ArtistGoalAvatar: View {
+/// The next crate's pack: the same 3D model shown on Home and when opening a crate.
+private struct ArtistGoalPack: View {
     let imageUrl: String?
-    let size: CGFloat
+    let artistName: String
+    /// How tall the pack itself looks.
+    let height: CGFloat
 
     var body: some View {
-        CachedAsyncImage(url: imageUrl.flatMap(URL.init(string:))) { image in
-            image
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-        } placeholder: {
-            ZStack {
-                Circle().fill(goalAccent.opacity(0.35))
-                Image(systemName: "music.note")
-                    .font(.system(size: size * 0.4, weight: .bold))
-                    .foregroundColor(.white.opacity(0.8))
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+        // The model fills about half the height of its scene; the rest is empty space around it.
+        // Draw the scene at full size, but only take up the pack's own space in the layout.
+        SceneKitPackView(
+            configuration: Pack3DConfiguration(
+                imageUrl: imageUrl,
+                prizeImageUrl: nil,
+                title: "tune64",
+                artistName: artistName,
+                showsPackLabels: true,
+                cardPreviews: []
+            ),
+            phase: .idle,
+            tilt: .zero
+        )
+        .frame(width: height * 1.6, height: height * 2)
+        .frame(width: height * 0.76, height: height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -66,7 +72,12 @@ struct ArtistGoalCard: View {
     var body: some View {
         HStack(spacing: 14) {
             Button(action: onChangeArtist) {
-                ArtistGoalAvatar(imageUrl: goal?.artistImageUrl, size: 52)
+                ArtistGoalPack(
+                    imageUrl: goal?.artistImageUrl,
+                    artistName: goal?.artistName ?? "Free crate",
+                    height: 104
+                )
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Change goal artist")
@@ -130,6 +141,30 @@ struct ArtistGoalCard: View {
     }
 }
 
+/// A pack in the artist picker. The 3D model only exists while its row is on screen, so a long list
+/// doesn't keep dozens of them running.
+private struct ArtistGoalOptionPack: View {
+    let option: ArtistGoalOption
+    private let height: CGFloat = 92
+
+    @State private var isOnScreen = false
+
+    var body: some View {
+        ZStack {
+            if isOnScreen {
+                ArtistGoalPack(
+                    imageUrl: option.artistImageUrl,
+                    artistName: option.artistName,
+                    height: height
+                )
+            }
+        }
+        .frame(width: height * 0.76, height: height)
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
+    }
+}
+
 /// Lets the player point their goal at another artist they collect. Progress carries over.
 struct ArtistGoalPickerSheet: View {
     let currentGoal: ArtistGoal?
@@ -157,7 +192,7 @@ struct ArtistGoalPickerSheet: View {
                         .padding(32)
                 } else {
                     ScrollView {
-                        VStack(spacing: 10) {
+                        LazyVStack(spacing: 10) {
                             Text("Your progress carries over to the artist you pick.")
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundColor(.white.opacity(0.6))
@@ -198,7 +233,7 @@ struct ArtistGoalPickerSheet: View {
             Task { await choose(option) }
         } label: {
             HStack(spacing: 12) {
-                ArtistGoalAvatar(imageUrl: option.artistImageUrl, size: 44)
+                ArtistGoalOptionPack(option: option)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(option.artistName)
                         .font(.system(size: 15, weight: .bold))
@@ -217,6 +252,7 @@ struct ArtistGoalPickerSheet: View {
                 }
             }
             .padding(12)
+            .contentShape(Rectangle())
             .background(
                 RoundedRectangle(cornerRadius: 14)
                     .fill(Color.white.opacity(isCurrent ? 0.1 : 0.05))
@@ -269,7 +305,8 @@ struct ArtistGoalRunSummary: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                ArtistGoalAvatar(imageUrl: goal.artistImageUrl, size: 36)
+                ArtistGoalPack(imageUrl: goal.artistImageUrl, artistName: goal.artistName, height: 112)
+                    .scaleEffect(showUnlocked ? 1.1 : 1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(goal.artistName) crate")
                         .font(.system(size: 14, weight: .bold))
@@ -278,13 +315,13 @@ struct ArtistGoalRunSummary: View {
                     Text(showUnlocked ? unlockedText : "\(goal.coinsToGo) coins to go")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(showUnlocked ? goalAccentLight : .white.opacity(0.65))
-                        .lineLimit(2)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
 
-            ArtistGoalProgressBar(fraction: displayedFraction, height: 10)
+                    ArtistGoalProgressBar(fraction: displayedFraction, height: 10)
+                        .padding(.top, 6)
+                }
+            }
         }
         .padding(12)
         .background(

@@ -18,6 +18,8 @@ struct HomeView: View {
     @State private var pendingDropGuess: DropGuessState?
     @ObservedObject private var featureFlags = FeatureFlagService.shared
     @State private var showInviteShareOptions: Bool = false
+    /// Waits a moment on Home before sliding up the invite pop-up; cancelled on leaving Home.
+    @State private var invitePromptTask: Task<Void, Never>?
     @State private var referralInvitePreviews: [ReferralInvitePreview] = []
     
     var body: some View {
@@ -242,14 +244,6 @@ struct HomeView: View {
                             
                             rhythmGameButton
                             
-                            if !viewModel.isPro {
-                                InviteProUnlockBanner(referredProfiles: referralInvitePreviews) {
-                                    showInviteShareOptions = true
-                                }
-                                .padding(.top, 4)
-                                .padding(.bottom, 4)
-                            }
-
                             if isAlbumdleEnabled {
                                 Button(action: {
                                     showSongdle = true
@@ -362,9 +356,18 @@ struct HomeView: View {
             }
             .navigationBarHidden(true)
             .onAppear {
-                Task {
+                let loading = Task {
                     await loadInitialData()
                 }
+                invitePromptTask?.cancel()
+                invitePromptTask = Task {
+                    await loading.value
+                    await showInvitePromptIfDue()
+                }
+            }
+            .onDisappear {
+                invitePromptTask?.cancel()
+                invitePromptTask = nil
             }
             .onChange(of: viewModel.inGameCurrency) { _ in
                 viewModel.resetTooltips()
@@ -457,6 +460,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showInviteShareOptions) {
             InviteShareOptionsModal(
+                referredProfiles: referralInvitePreviews,
                 onShareInvite: {
                     shareInvite()
                 },
@@ -681,6 +685,24 @@ struct HomeView: View {
         } catch {
             print("Error loading initial data: \(error)")
         }
+    }
+
+    /// Slides the invite pop-up up by itself now and then, for players without Pro who have opened
+    /// at least one crate. Waits so Home (and any paywall or rating prompt) comes first.
+    private func showInvitePromptIfDue() async {
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        guard !Task.isCancelled,
+              let userId = currentUserId,
+              viewModel.userProfile != nil,
+              !viewModel.isPro,
+              !viewModel.openedDrops.isEmpty,
+              !showInviteShareOptions,
+              InvitePrompt.isDue(for: userId),
+              InvitePrompt.isScreenFree else {
+            return
+        }
+        InvitePrompt.noteShown(for: userId)
+        showInviteShareOptions = true
     }
 
     private func loadReferralInvitePreviews(for userId: String) async {
