@@ -26,16 +26,21 @@ struct CrateItemView: View {
     
     private var crateContent: some View {
         VStack(spacing: 6) {
-            SceneKitCrateView(
-                configuration: Crate3DConfiguration(
+            SceneKitPackView(
+                configuration: Pack3DConfiguration(
                     imageUrl: crate.artistImage,
-                    artistName: crate.artistName
+                    prizeImageUrl: crate.artistImage,
+                    title: "tune64",
+                    artistName: crate.artistName,
+                    showsPackLabels: true,
+                    cardPreviews: []
                 ),
-                style: .thumbnail
+                phase: .idle,
+                tilt: .zero
             )
             .frame(width: 160, height: 220)
+            .scaleEffect(1.12)
             .allowsHitTesting(false)
-            .accessibilityLabel("\(crate.artistName) crate")
             
             if isUnboxing {
                 HStack(spacing: 6) {

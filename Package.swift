@@ -53,8 +53,6 @@ let package = Package(
                 "crate-icon.png",
                 "currency-icon.png",
                 "Resources/CoinShop",
-                // The 3D crate model: xtool.yml copies it to Bundle.main.
-                "Resources/Crate",
                 "monument-extended.ttf",
                 "Native/OpenGLESView.swift",
                 "Native/RhythmGameEngine.cpp",

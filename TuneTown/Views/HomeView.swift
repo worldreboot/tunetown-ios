@@ -118,8 +118,7 @@ struct HomeView: View {
                                 }
                                 
                                 ScrollView(.horizontal, showsIndicators: false) {
-                                    // Lazy so only the 3D crates in view are built and animated.
-                                    LazyHStack(spacing: 16) {
+                                    HStack(spacing: 16) {
                                         ForEach(viewModel.purchasedCrates) { crate in
                                             NavigationLink(destination: CrateDetailsView(crate: crate)) {
                                                 CrateItemView(
