@@ -41,10 +41,12 @@ final class DropGuessViewModel: ObservableObject {
         self.onFinished = onFinished
     }
 
-    /// The songs to show: the artist's list filtered by what's typed (or the server's results).
+    /// The songs to show: nothing until something is typed, then the artist's songs that match it
+    /// (or the server's results). The full list is never shown, so the screen opens on the search
+    /// bar alone and the player has to recall the song.
     var visibleSongs: [SoundcheckSearchResult] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return allSongs }
+        guard !text.isEmpty else { return [] }
         if let searchResults { return searchResults }
         return allSongs.filter {
             $0.title.localizedCaseInsensitiveContains(text)
