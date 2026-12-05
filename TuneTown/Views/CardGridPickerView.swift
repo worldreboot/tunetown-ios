@@ -603,10 +603,20 @@ private struct CardBackView: View {
 
     var body: some View {
         artwork
-            .frame(width: width, height: height)
             // Drawn once into an image: a grid of these scrolls and scales as single layers.
             .drawingGroup()
+            // The icon and wordmark go on top of that image, so they stay sharp.
+            .overlay(
+                VStack(spacing: 0) {
+                    medallion
+                        .padding(.top, height * 0.12)
+                    Spacer(minLength: 0)
+                    wordmark
+                        .padding(.bottom, height * 0.13)
+                }
+            )
             .overlay(stickerStack, alignment: .bottomLeading)
+            .frame(width: width, height: height)
     }
 
     private var artwork: some View {
@@ -639,6 +649,9 @@ private struct CardBackView: View {
                 }
             }
             .offset(y: -height * 0.08)
+            // The rings are bigger than the card. Without this they set the card's layout size,
+            // and everything else was drawn to that wider size.
+            .frame(width: width, height: height)
 
             // A sheen across the top corner.
             LinearGradient(
@@ -652,16 +665,9 @@ private struct CardBackView: View {
                 .strokeBorder(Color.white.opacity(0.22), lineWidth: max(0.5, width * 0.006))
                 .padding(inset)
 
-            VStack(spacing: 0) {
-                medallion
-                    .padding(.top, height * 0.13)
-                Spacer(minLength: 0)
-                wordmark
-                    .padding(.bottom, height * 0.115)
-            }
-
             cornerNumbers
         }
+        .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -681,13 +687,13 @@ private struct CardBackView: View {
                 .scaledToFit()
                 .padding(-width * 0.05)
         }
-        .frame(width: width * 0.6, height: width * 0.6)
+        .frame(width: width * 0.66, height: width * 0.66)
     }
 
     private var wordmark: some View {
         VStack(spacing: width * 0.03) {
             Text("TUNE64")
-                .font(.monumentExtended(size: max(8, width * 0.115)))
+                .font(.monumentExtended(size: max(8, width * 0.13)))
                 .fontWeight(.bold)
                 .foregroundColor(.white)
                 .lineLimit(1)
@@ -695,12 +701,6 @@ private struct CardBackView: View {
             Capsule()
                 .fill(rimGradient)
                 .frame(width: width * 0.3, height: max(1, width * 0.012))
-            Text(artistName.uppercased())
-                .font(.system(size: max(6, width * 0.058), weight: .semibold))
-                .tracking(width * 0.012)
-                .foregroundColor(.white.opacity(0.62))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
         }
         .padding(.horizontal, inset + width * 0.04)
     }
