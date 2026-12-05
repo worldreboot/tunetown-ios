@@ -16,6 +16,7 @@ struct CardGridPickerView: View {
     var emergesFromPack = false
 
     @State private var dealt = false
+    @State private var fallsIn = false
     @State private var selectedIndex: Int?
     @State private var showPickedCard = false
     @State private var pickedFaceUp = false
@@ -24,69 +25,52 @@ struct CardGridPickerView: View {
     @State private var hasPlayedIntro = false
 
     private let selectionHaptic = UISelectionFeedbackGenerator()
-    private let headerHeight: CGFloat = 118
-    private let panelHeight: CGFloat = 196
+    // The grid of the original pack opening: two cards a row, falling in one after another.
+    private let gridPadding: CGFloat = 8
+    private let cardMargin: CGFloat = 4
+    private let fallStagger: Double = 0.3
 
     private var count: Int { max(viewModel.ringCardCount, 1) }
+    private var rowCount: Int { (count + 1) / 2 }
     private var hasPicked: Bool { viewModel.pickedRingIndex != nil }
     private var peekState: CratePeekState? { viewModel.peekState?.enabled == true ? viewModel.peekState : nil }
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = GridLayout(
-                count: count,
-                area: CGRect(
-                    x: 0,
-                    y: headerHeight,
-                    width: geometry.size.width,
-                    height: max(120, geometry.size.height - headerHeight - panelHeight)
-                )
-            )
-            // Where the torn pack's mouth is on screen (the tear line of the zoomed-in pack).
-            let mouth = CGPoint(
-                x: geometry.size.width / 2,
-                y: geometry.size.height - max(86, geometry.safeAreaInsets.bottom + 70)
-            )
+            let cardWidth = max(60, (geometry.size.width - gridPadding * 2) / 2 - cardMargin * 2)
+            let cardHeight = cardWidth * 1.5
 
             ZStack {
                 VStack(spacing: 0) {
                     header
-                        .padding(.top, 22)
+                        .padding(.top, 14)
                         .padding(.horizontal, 24)
-                        .frame(height: headerHeight, alignment: .top)
+                        .padding(.bottom, 10)
 
-                    Spacer(minLength: 0)
+                    ScrollViewReader { proxy in
+                        ScrollView(showsIndicators: false) {
+                            VStack(spacing: cardMargin * 2) {
+                                ForEach(0..<rowCount, id: \.self) { row in
+                                    HStack(spacing: cardMargin * 2) {
+                                        ForEach(row * 2..<min(count, row * 2 + 2), id: \.self) { index in
+                                            cell(index: index, width: cardWidth, height: cardHeight, proxy: proxy)
+                                        }
+                                    }
+                                    .id("row-\(row)")
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 12)
+                            .padding(.bottom, 24)
+                        }
+                    }
 
                     panel
                         .padding(.horizontal, 20)
-                        .padding(.bottom, 20)
-                        .frame(height: panelHeight, alignment: .bottom)
+                        .padding(.top, 10)
+                        .padding(.bottom, 16)
                 }
                 .opacity(dealt ? 1 : 0)
-                .animation(.easeOut(duration: 0.35).delay(emergesFromPack ? 0.75 : 0), value: dealt)
-
-                ForEach(0..<count, id: \.self) { index in
-                    let isSelected = selectedIndex == index && !hasPicked
-                    gridCard(index: index, width: layout.cardWidth, height: layout.cardHeight)
-                        .frame(width: layout.cardWidth, height: layout.cardHeight)
-                        .scaleEffect(dealt ? (isSelected ? 1.07 : 1) : 0.42)
-                        .rotationEffect(.degrees(dealt ? 0 : Double((index % 5) - 2) * 7))
-                        .opacity(dealt ? 1 : 0)
-                        .position(dealt ? layout.center(of: index) : mouth)
-                        .zIndex(isSelected ? 2 : 1)
-                        .animation(
-                            emergesFromPack
-                                ? .spring(response: 0.55, dampingFraction: 0.8).delay(Double(index) * 0.06)
-                                : nil,
-                            value: dealt
-                        )
-                        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: selectedIndex)
-                        .onTapGesture { tap(index) }
-                        .accessibilityElement()
-                        .accessibilityLabel(accessibilityLabel(for: index))
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { tap(index) }
-                }
 
                 if showPickedCard, let winner = viewModel.winnerDrop {
                     pickedOverlay(winner)
@@ -101,40 +85,39 @@ struct CardGridPickerView: View {
         }
     }
 
-    /// Where each card sits: rows of up to `columns`, the last row centred, sized to fit `area`.
-    private struct GridLayout {
-        let count: Int
-        let area: CGRect
-        let columns: Int
-        let rows: Int
-        let cardWidth: CGFloat
-        let cardHeight: CGFloat
-        let gap: CGFloat = 12
-
-        init(count: Int, area: CGRect) {
-            self.count = count
-            self.area = area
-            let columns = count <= 4 ? 2 : count <= 9 ? 3 : count <= 12 ? 4 : 5
-            let rows = Int((Double(count) / Double(columns)).rounded(.up))
-            self.columns = columns
-            self.rows = rows
-            let byWidth = (area.width - 32 - CGFloat(columns - 1) * 12) / CGFloat(columns)
-            let byHeight = (area.height - 12 - CGFloat(rows - 1) * 12) / CGFloat(rows) / 1.5
-            cardWidth = max(40, min(byWidth, byHeight, 130))
-            cardHeight = cardWidth * 1.5
+    private func cell(index: Int, width: CGFloat, height: CGFloat, proxy: ScrollViewProxy) -> some View {
+        let isSelected = selectedIndex == index && !hasPicked
+        return FallInCard(
+            index: index,
+            animates: fallsIn,
+            staggerDelay: fallStagger,
+            onStart: {
+                // Follow the falling cards down the grid, as the original opening did.
+                guard rowCount > 2, selectedIndex == nil else { return }
+                withAnimation(.easeInOut(duration: 0.5)) {
+                    proxy.scrollTo("row-\(index / 2)", anchor: .center)
+                }
+            },
+            onLanded: {
+                // Once the last card is down, go back to the top to choose.
+                guard index == count - 1, rowCount > 2, selectedIndex == nil else { return }
+                withAnimation(.easeInOut(duration: 0.6)) {
+                    proxy.scrollTo("row-0", anchor: .top)
+                }
+            }
+        ) {
+            gridCard(index: index, width: width, height: height)
+                .frame(width: width, height: height)
         }
-
-        func center(of index: Int) -> CGPoint {
-            let row = index / columns
-            let column = index % columns
-            let inRow = min(columns, count - row * columns)
-            let rowWidth = CGFloat(inRow) * cardWidth + CGFloat(inRow - 1) * gap
-            let gridHeight = CGFloat(rows) * cardHeight + CGFloat(rows - 1) * gap
-            return CGPoint(
-                x: area.midX - rowWidth / 2 + cardWidth / 2 + CGFloat(column) * (cardWidth + gap),
-                y: area.midY - gridHeight / 2 + cardHeight / 2 + CGFloat(row) * (cardHeight + gap)
-            )
-        }
+        .scaleEffect(isSelected ? 1.03 : 1)
+        .zIndex(isSelected ? 2 : 1)
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: selectedIndex)
+        .padding(cardMargin)
+        .onTapGesture { tap(index) }
+        .accessibilityElement()
+        .accessibilityLabel(accessibilityLabel(for: index))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { tap(index) }
     }
 
     // MARK: - Cards
@@ -171,7 +154,7 @@ struct CardGridPickerView: View {
             )
         }
         .overlay(
-            RoundedRectangle(cornerRadius: min(28, width * 0.22), style: .continuous)
+            RoundedRectangle(cornerRadius: min(28, width * 0.14), style: .continuous)
                 .stroke(highlight, lineWidth: 3)
         )
         .opacity(revealRest && !isPicked ? 0.85 : 1)
@@ -442,20 +425,15 @@ struct CardGridPickerView: View {
             revealGuessedCard()
             return
         }
-        guard emergesFromPack else {
-            dealt = true
-            return
-        }
-        // Start from the pack's mouth, then let the cards fly out one after another, with a light
-        // tap for each.
+        fallsIn = emergesFromPack
+        dealt = true
+        guard emergesFromPack else { return }
+        // A light tap as each card lands.
         let taps = UIImpactFeedbackGenerator(style: .light)
         taps.prepare()
-        DispatchQueue.main.async {
-            dealt = true
-        }
         for index in 0..<count {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12 + Double(index) * 0.06) {
-                taps.impactOccurred(intensity: 0.4)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(index) * fallStagger + 0.45) {
+                taps.impactOccurred(intensity: 0.5)
             }
         }
     }
@@ -513,9 +491,70 @@ private struct FlipCard<Front: View, Back: View>: View {
     }
 }
 
-/// The back of a face-down card, built like the front: artwork on top fading into a bordered panel
-/// with the title below. The artwork is the tune64 icon on the app's purple and pink, the title is
-/// the tune64 name. On top go the card's number in the grid and a sticker for each fact peeked at.
+/// Drops its card in from above with a spin and a bounce, the way the original pack opening dealt
+/// its cards: one after another, `staggerDelay` apart.
+private struct FallInCard<Content: View>: View {
+    let index: Int
+    let animates: Bool
+    let staggerDelay: Double
+    var onStart: () -> Void = {}
+    var onLanded: () -> Void = {}
+    @ViewBuilder let content: () -> Content
+
+    @State private var translateY: CGFloat = 0
+    @State private var scale: CGFloat = 1
+    @State private var opacity: Double = 1
+    @State private var rotation: Double = 0
+    @State private var hasAnimated = false
+
+    private let dropDuration: Double = 0.7
+
+    var body: some View {
+        content()
+            .offset(y: translateY)
+            .opacity(opacity)
+            .scaleEffect(scale)
+            .rotationEffect(.degrees(rotation))
+            .onAppear(perform: fall)
+    }
+
+    private func fall() {
+        guard animates, !hasAnimated else { return }
+        hasAnimated = true
+
+        // Start above the slot, small and tilted, without animating into that pose.
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            translateY = -160
+            scale = 0.4
+            opacity = 0
+            rotation = -12
+        }
+
+        let delay = Double(index) * staggerDelay
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            onStart()
+            withAnimation(.easeOut(duration: 0.4)) { opacity = 1 }
+            withAnimation(.easeOut(duration: dropDuration)) { translateY = 0 }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { rotation = 0 }
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { scale = 1.04 }
+        }
+        // The bounce as it lands.
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay + dropDuration) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.64)) { translateY = -4 }
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { scale = 1 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay + dropDuration + 0.3) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.67)) { translateY = 0 }
+            onLanded()
+        }
+    }
+}
+
+/// The back of a face-down card: a dark tune64 card with a glowing rim, record grooves around the
+/// tune64 icon, and the wordmark. On top go the card's number in the grid (in two corners, like a
+/// playing card) and a sticker for each fact peeked at.
 private struct CardBackView: View {
     let artistName: String
     var number: Int?
@@ -523,137 +562,159 @@ private struct CardBackView: View {
     var width: CGFloat = 118
 
     private var height: CGFloat { width * 1.5 }
-    // The front's corner radius and border width, eased down on small cards.
-    private var cornerRadius: CGFloat { min(28, width * 0.22) }
-    private var borderWidth: CGFloat { min(12, width * 0.09) }
-    private let background = Color(red: 0.07, green: 0.06, blue: 0.16)
+    private var cornerRadius: CGFloat { min(28, width * 0.14) }
+    private var rim: CGFloat { max(3, width * 0.035) }
+    private var inset: CGFloat { rim + width * 0.045 }
 
-    var body: some View {
-        ZStack {
-            VStack(spacing: 0) {
-                artwork
-                panel
-            }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-
-            VStack {
-                Spacer()
-                title
-                    .frame(width: width, height: height * 0.4)
-            }
-        }
-        .frame(width: width, height: height)
-        .overlay(numberLabel, alignment: .topLeading)
-        .overlay(stickerStack.padding(.bottom, height * 0.36), alignment: .bottomLeading)
+    private static let cyan = Color(red: 0.36, green: 0.86, blue: 1.0)
+    private var rimGradient: LinearGradient {
+        LinearGradient(
+            colors: [Self.cyan, CollectorStyle.purple, CollectorStyle.pink, CollectorStyle.purple, Self.cyan],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
     }
 
-    /// The top of the card, where the front has the album art.
+    var body: some View {
+        artwork
+            .frame(width: width, height: height)
+            // Drawn once into an image: a grid of these scrolls and scales as single layers.
+            .drawingGroup()
+            .overlay(stickerStack, alignment: .bottomLeading)
+    }
+
     private var artwork: some View {
         ZStack {
+            // The card stock: deep indigo falling to near black.
             LinearGradient(
-                colors: [CollectorStyle.indigo, CollectorStyle.purple, CollectorStyle.pink],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            RadialGradient(
-                colors: [Color.white.opacity(0.35), Color.clear],
-                center: .center,
-                startRadius: 0,
-                endRadius: width * 0.5
-            )
-            Image("app-icon-transparent")
-                .resizable()
-                .scaledToFit()
-                .frame(width: width * 0.78, height: width * 0.78)
-                .shadow(color: Color.black.opacity(0.35), radius: width * 0.03, y: width * 0.02)
-            // Fades into the panel below, as the front's art does.
-            LinearGradient(
-                gradient: Gradient(stops: [
-                    .init(color: .clear, location: 0.55),
-                    .init(color: background, location: 1.0),
-                ]),
+                colors: [
+                    Color(red: 0.17, green: 0.12, blue: 0.42),
+                    Color(red: 0.08, green: 0.06, blue: 0.2),
+                    Color(red: 0.03, green: 0.03, blue: 0.09),
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-        }
-        .frame(width: width, height: height * 0.6)
-        .clipped()
-    }
 
-    /// The bottom of the card: the front's panel and open-topped border, in tune64 purple.
-    private var panel: some View {
-        ZStack {
-            background
-            AnimatedBorderView(
-                borderType: .silver,
-                borderWidth: borderWidth,
-                cornerRadius: cornerRadius,
-                customBorderColor: "#7F6CFF",
-                topLeadingRadius: 0,
-                topTrailingRadius: 0,
-                bottomLeadingRadius: cornerRadius,
-                bottomTrailingRadius: cornerRadius,
-                isOpenTop: true,
-                isPaused: true
+            // A glow behind the icon.
+            RadialGradient(
+                colors: [CollectorStyle.purple.opacity(0.7), CollectorStyle.pink.opacity(0.18), .clear],
+                center: UnitPoint(x: 0.5, y: 0.42),
+                startRadius: 0,
+                endRadius: width * 0.78
             )
+
+            // Record grooves around the icon.
+            ZStack {
+                ForEach(0..<9, id: \.self) { ring in
+                    Circle()
+                        .stroke(Color.white.opacity(ring % 3 == 0 ? 0.13 : 0.06), lineWidth: max(0.5, width * 0.006))
+                        .frame(width: width * (0.66 + 0.14 * CGFloat(ring)), height: width * (0.66 + 0.14 * CGFloat(ring)))
+                }
+            }
+            .offset(y: -height * 0.08)
+
+            // A sheen across the top corner.
+            LinearGradient(
+                colors: [Color.white.opacity(0.14), .clear],
+                startPoint: .topLeading,
+                endPoint: UnitPoint(x: 0.6, y: 0.5)
+            )
+
+            // A fine inner frame.
+            RoundedRectangle(cornerRadius: max(2, cornerRadius - inset * 0.7), style: .continuous)
+                .strokeBorder(Color.white.opacity(0.22), lineWidth: max(0.5, width * 0.006))
+                .padding(inset)
+
+            VStack(spacing: 0) {
+                medallion
+                    .padding(.top, height * 0.13)
+                Spacer(minLength: 0)
+                wordmark
+                    .padding(.bottom, height * 0.115)
+            }
+
+            cornerNumbers
         }
-        .frame(width: width, height: height * 0.4)
-        .drawingGroup()
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(rimGradient, lineWidth: rim)
+        )
     }
 
-    private var title: some View {
-        VStack(spacing: width * 0.025) {
+    /// The tune64 icon, ringed like a record's label.
+    private var medallion: some View {
+        ZStack {
+            Circle()
+                .fill(Color.black.opacity(0.35))
+            Circle()
+                .strokeBorder(rimGradient, lineWidth: max(1, width * 0.012))
+            Image("app-icon-transparent")
+                .resizable()
+                .scaledToFit()
+                .padding(-width * 0.05)
+        }
+        .frame(width: width * 0.6, height: width * 0.6)
+    }
+
+    private var wordmark: some View {
+        VStack(spacing: width * 0.03) {
             Text("TUNE64")
-                .font(.monumentExtended(size: max(9, width / 15 * 1.5)))
+                .font(.monumentExtended(size: max(8, width * 0.115)))
                 .fontWeight(.bold)
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [.white, Color(red: 0.86, green: 0.82, blue: 1.0)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
+                .foregroundColor(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+            Capsule()
+                .fill(rimGradient)
+                .frame(width: width * 0.3, height: max(1, width * 0.012))
             Text(artistName.uppercased())
-                .font(.system(size: max(6, width / 15 * 0.95), weight: .semibold))
-                .tracking(0.8)
-                .foregroundColor(CollectorStyle.pink)
+                .font(.system(size: max(6, width * 0.058), weight: .semibold))
+                .tracking(width * 0.012)
+                .foregroundColor(.white.opacity(0.62))
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
-        .padding(.horizontal, borderWidth + width * 0.05)
-        .padding(.bottom, borderWidth * 0.6)
+        .padding(.horizontal, inset + width * 0.04)
     }
 
+    /// The card's number in the top-left corner and, upside down, in the bottom-right.
     @ViewBuilder
-    private var numberLabel: some View {
+    private var cornerNumbers: some View {
         if let number {
-            Text("\(number)")
-                .font(.system(size: max(9, width * 0.11), weight: .heavy, design: .rounded))
-                .foregroundColor(.white)
-                .frame(minWidth: width * 0.2, minHeight: width * 0.2)
-                .background(Circle().fill(Color.black.opacity(0.45)))
-                .padding(width * 0.05)
+            let label = Text("\(number)")
+                .font(.monumentExtended(size: max(8, width * 0.085)))
+                .foregroundColor(.white.opacity(0.9))
+            ZStack {
+                label
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                label
+                    .rotationEffect(.degrees(180))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
+            .padding(inset + width * 0.035)
         }
     }
 
     private var stickerStack: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: max(2, width * 0.015)) {
             ForEach(stickers, id: \.self) { peek in
                 Text(peek.stickerText)
-                    .font(.system(size: max(8, width * 0.1), weight: .heavy, design: .rounded))
+                    .font(.system(size: max(8, width * 0.075), weight: .heavy, design: .rounded))
                     .foregroundColor(.black.opacity(0.85))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1.5)
+                    .padding(.horizontal, width * 0.035)
+                    .padding(.vertical, width * 0.012)
                     .background(
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(stickerColor(peek.attribute).opacity(peek.isUnknown ? 0.55 : 1))
+                        RoundedRectangle(cornerRadius: width * 0.03)
+                            .fill(stickerColor(peek.attribute).opacity(peek.isUnknown ? 0.7 : 1))
                     )
+                    .rotationEffect(.degrees(-3))
             }
         }
-        .padding(.horizontal, width * 0.06)
+        .padding(.leading, inset + width * 0.02)
+        .padding(.bottom, height * 0.3)
     }
 }
