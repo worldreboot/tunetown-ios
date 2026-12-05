@@ -171,7 +171,7 @@ struct CardGridPickerView: View {
             )
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: min(28, width * 0.22), style: .continuous)
                 .stroke(highlight, lineWidth: 3)
         )
         .opacity(revealRest && !isPicked ? 0.85 : 1)
@@ -513,56 +513,117 @@ private struct FlipCard<Front: View, Back: View>: View {
     }
 }
 
-/// The back of a face-down card: its number in the grid, and a sticker for each fact peeked at.
+/// The back of a face-down card, built like the front: artwork on top fading into a bordered panel
+/// with the title below. The artwork is the tune64 icon on the app's purple and pink, the title is
+/// the tune64 name. On top go the card's number in the grid and a sticker for each fact peeked at.
 private struct CardBackView: View {
     let artistName: String
     var number: Int?
     var stickers: [CratePeek] = []
     var width: CGFloat = 118
 
+    private var height: CGFloat { width * 1.5 }
+    // The front's corner radius and border width, eased down on small cards.
+    private var cornerRadius: CGFloat { min(28, width * 0.22) }
+    private var borderWidth: CGFloat { min(12, width * 0.09) }
+    private let background = Color(red: 0.07, green: 0.06, blue: 0.16)
+
     var body: some View {
-        RoundedRectangle(cornerRadius: 10)
-            .fill(
-                LinearGradient(
-                    colors: [Color(red: 0.17, green: 0.12, blue: 0.38), Color(red: 0.05, green: 0.05, blue: 0.12)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(
-                        LinearGradient(
-                            colors: [Color(red: 127 / 255, green: 108 / 255, blue: 1), Color(red: 1, green: 0.43, blue: 0.78)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2
-                    )
-            )
-            .overlay(logo)
-            .overlay(numberLabel, alignment: .topLeading)
-            .overlay(stickerStack, alignment: .bottomLeading)
+        ZStack {
+            VStack(spacing: 0) {
+                artwork
+                panel
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+
+            VStack {
+                Spacer()
+                title
+                    .frame(width: width, height: height * 0.4)
+            }
+        }
+        .frame(width: width, height: height)
+        .overlay(numberLabel, alignment: .topLeading)
+        .overlay(stickerStack.padding(.bottom, height * 0.36), alignment: .bottomLeading)
     }
 
-    private var logo: some View {
-        VStack(spacing: width * 0.04) {
-            Image(systemName: "music.note")
-                .font(.system(size: width * 0.19, weight: .bold))
-            Text("tune64")
-                .font(.monumentExtended(size: width * 0.11))
+    /// The top of the card, where the front has the album art.
+    private var artwork: some View {
+        ZStack {
+            LinearGradient(
+                colors: [CollectorStyle.indigo, CollectorStyle.purple, CollectorStyle.pink],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            RadialGradient(
+                colors: [Color.white.opacity(0.35), Color.clear],
+                center: .center,
+                startRadius: 0,
+                endRadius: width * 0.5
+            )
+            Image("app-icon-transparent")
+                .resizable()
+                .scaledToFit()
+                .frame(width: width * 0.78, height: width * 0.78)
+                .shadow(color: Color.black.opacity(0.35), radius: width * 0.03, y: width * 0.02)
+            // Fades into the panel below, as the front's art does.
+            LinearGradient(
+                gradient: Gradient(stops: [
+                    .init(color: .clear, location: 0.55),
+                    .init(color: background, location: 1.0),
+                ]),
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .frame(width: width, height: height * 0.6)
+        .clipped()
+    }
+
+    /// The bottom of the card: the front's panel and open-topped border, in tune64 purple.
+    private var panel: some View {
+        ZStack {
+            background
+            AnimatedBorderView(
+                borderType: .silver,
+                borderWidth: borderWidth,
+                cornerRadius: cornerRadius,
+                customBorderColor: "#7F6CFF",
+                topLeadingRadius: 0,
+                topTrailingRadius: 0,
+                bottomLeadingRadius: cornerRadius,
+                bottomTrailingRadius: cornerRadius,
+                isOpenTop: true,
+                isPaused: true
+            )
+        }
+        .frame(width: width, height: height * 0.4)
+        .drawingGroup()
+    }
+
+    private var title: some View {
+        VStack(spacing: width * 0.025) {
+            Text("TUNE64")
+                .font(.monumentExtended(size: max(9, width / 15 * 1.5)))
+                .fontWeight(.bold)
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [.white, Color(red: 0.86, green: 0.82, blue: 1.0)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(artistName.uppercased())
-                .font(.system(size: max(6, width * 0.068), weight: .bold))
-                .tracking(1)
+                .font(.system(size: max(6, width / 15 * 0.95), weight: .semibold))
+                .tracking(0.8)
+                .foregroundColor(CollectorStyle.pink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
-        .foregroundColor(.white.opacity(0.85))
-        .padding(width * 0.07)
-        // Moves up to leave room for the stickers.
-        .offset(y: stickers.isEmpty ? 0 : -width * 0.18)
+        .padding(.horizontal, borderWidth + width * 0.05)
+        .padding(.bottom, borderWidth * 0.6)
     }
 
     @ViewBuilder
@@ -570,8 +631,10 @@ private struct CardBackView: View {
         if let number {
             Text("\(number)")
                 .font(.system(size: max(9, width * 0.11), weight: .heavy, design: .rounded))
-                .foregroundColor(.white.opacity(0.6))
-                .padding(width * 0.07)
+                .foregroundColor(.white)
+                .frame(minWidth: width * 0.2, minHeight: width * 0.2)
+                .background(Circle().fill(Color.black.opacity(0.45)))
+                .padding(width * 0.05)
         }
     }
 
@@ -591,6 +654,6 @@ private struct CardBackView: View {
                     )
             }
         }
-        .padding(width * 0.06)
+        .padding(.horizontal, width * 0.06)
     }
 }
