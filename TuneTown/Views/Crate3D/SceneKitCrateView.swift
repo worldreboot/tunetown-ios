@@ -236,7 +236,7 @@ struct SceneKitCrateView: UIViewRepresentable {
             }
             lockedCrate = model
             height = model.height
-            sleeveScale = 0.95
+            sleeveScale = 0.72
             crateNode.addChildNode(model.node)
 
             // The artist's label, pasted on the front planks under the chains.
@@ -589,11 +589,12 @@ struct SceneKitCrateView: UIViewRepresentable {
                 distance = 8.4
                 pitch = 0.2
             case (.stage, false):
-                target = Float(height) * 0.8
+                // The locked crate is a cube with the padlock hanging low: aim a little lower.
+                target = Float(height) * (lockedCrate == nil ? 0.8 : 0.68)
                 distance = 5.9
                 pitch = 0.24
             case (.thumbnail, _), (.showcase, _):
-                target = Float(height) * 0.71
+                target = Float(height) * (lockedCrate == nil ? 0.71 : 0.62)
                 distance = 5.3
                 pitch = 0.23
             }

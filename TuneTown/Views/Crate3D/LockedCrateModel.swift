@@ -14,9 +14,9 @@ import UIKit
 /// open (lists, the buy popup) get a flattened copy: a handful of draw calls instead of one per
 /// chain link.
 enum LockedCrateModel {
-    /// How wide the crate is in the scene. The rest of the scene (the records inside, the cards
-    /// rising out) is laid out for a crate about this size.
-    static let width: Float = 1.34
+    /// How wide the crate is in the scene: about as tall as the old crate (0.98), so it fits the
+    /// portrait crate views with room for the padlock and chains hanging off it.
+    static let width: Float = 1.05
     /// The animation was made at 30 fps; it plays a little faster in the app.
     static let openSpeed: Double = 1.5
 
