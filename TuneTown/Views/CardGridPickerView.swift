@@ -16,7 +16,6 @@ struct CardGridPickerView: View {
     var emergesFromPack = false
 
     @State private var dealt = false
-    @State private var fallsIn = false
     @State private var selectedIndex: Int?
     @State private var showPickedCard = false
     @State private var pickedFaceUp = false
@@ -25,10 +24,15 @@ struct CardGridPickerView: View {
     @State private var hasPlayedIntro = false
 
     private let selectionHaptic = UISelectionFeedbackGenerator()
-    // The grid of the original pack opening: two cards a row, falling in one after another.
+    // The grid of the original pack opening: two cards a row.
     private let gridPadding: CGFloat = 8
     private let cardMargin: CGFloat = 4
-    private let fallStagger: Double = 0.3
+    private let gridTopPadding: CGFloat = 12
+    private let headerHeight: CGFloat = 96
+    /// Seconds between one card leaving the pack and the next.
+    private let dealStagger: Double = 0.14
+    /// Cards fly out of the pack only when shown over it, and not when a finished guess is resumed.
+    private var fliesOut: Bool { emergesFromPack && !viewModel.guessRevealPending }
 
     private var count: Int { max(viewModel.ringCardCount, 1) }
     private var rowCount: Int { (count + 1) / 2 }
@@ -39,38 +43,75 @@ struct CardGridPickerView: View {
         GeometryReader { geometry in
             let cardWidth = max(60, (geometry.size.width - gridPadding * 2) / 2 - cardMargin * 2)
             let cardHeight = cardWidth * 1.5
+            // The torn pack's mouth, in the scrolling grid's coordinates (the grid starts under the
+            // header and runs to the bottom of the screen, so the mouth is inside it).
+            let mouth = CGPoint(
+                x: geometry.size.width / 2,
+                y: geometry.size.height - max(86, geometry.safeAreaInsets.bottom + 70) - headerHeight
+            )
 
             ZStack {
                 VStack(spacing: 0) {
                     header
                         .padding(.top, 14)
                         .padding(.horizontal, 24)
-                        .padding(.bottom, 10)
+                        .frame(height: headerHeight, alignment: .top)
+                        .opacity(dealt ? 1 : 0)
+                        .animation(.easeOut(duration: 0.35).delay(fliesOut ? 0.3 : 0), value: dealt)
 
-                    ScrollViewReader { proxy in
-                        ScrollView(showsIndicators: false) {
-                            VStack(spacing: cardMargin * 2) {
-                                ForEach(0..<rowCount, id: \.self) { row in
-                                    HStack(spacing: cardMargin * 2) {
-                                        ForEach(row * 2..<min(count, row * 2 + 2), id: \.self) { index in
-                                            cell(index: index, width: cardWidth, height: cardHeight, proxy: proxy)
-                                        }
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: cardMargin * 2) {
+                            ForEach(0..<rowCount, id: \.self) { row in
+                                HStack(spacing: cardMargin * 2) {
+                                    ForEach(row * 2..<min(count, row * 2 + 2), id: \.self) { index in
+                                        cell(
+                                            index: index,
+                                            width: cardWidth,
+                                            height: cardHeight,
+                                            mouth: mouth,
+                                            gridWidth: geometry.size.width
+                                        )
                                     }
-                                    .id("row-\(row)")
                                 }
+                                // Later rows are drawn over earlier ones, so a card leaving the
+                                // pack passes in front of the cards already down.
+                                .zIndex(Double(row))
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 12)
-                            .padding(.bottom, 24)
                         }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, gridTopPadding)
+                        // Room to scroll the last row clear of the panel.
+                        .padding(.bottom, 210)
                     }
+                }
 
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
                     panel
                         .padding(.horizontal, 20)
-                        .padding(.top, 10)
+                        .padding(.top, 34)
                         .padding(.bottom, 16)
+                        .frame(maxWidth: .infinity)
+                        .background(
+                            LinearGradient(
+                                gradient: Gradient(stops: [
+                                    .init(color: .clear, location: 0),
+                                    .init(color: Color.black.opacity(0.92), location: 0.3),
+                                    .init(color: .black, location: 1),
+                                ]),
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .ignoresSafeArea(edges: .bottom)
+                            .allowsHitTesting(false)
+                        )
                 }
+                // Comes in once the cards are out, so it doesn't cover the pack's mouth.
                 .opacity(dealt ? 1 : 0)
+                .animation(
+                    .easeOut(duration: 0.35).delay(fliesOut ? Double(count) * dealStagger + 0.45 : 0),
+                    value: dealt
+                )
 
                 if showPickedCard, let winner = viewModel.winnerDrop {
                     pickedOverlay(winner)
@@ -85,26 +126,23 @@ struct CardGridPickerView: View {
         }
     }
 
-    private func cell(index: Int, width: CGFloat, height: CGFloat, proxy: ScrollViewProxy) -> some View {
+    private func cell(index: Int, width: CGFloat, height: CGFloat, mouth: CGPoint, gridWidth: CGFloat) -> some View {
         let isSelected = selectedIndex == index && !hasPicked
-        return FallInCard(
+        // Where this card's slot is in the grid, to know how far it is from the pack's mouth.
+        let row = index / 2
+        let cellWidth = width + cardMargin * 2
+        let cellHeight = height + cardMargin * 2
+        let inRow = min(2, count - row * 2)
+        let side: CGFloat = inRow == 1 ? 0 : (index % 2 == 0 ? -1 : 1)
+        let slot = CGPoint(
+            x: gridWidth / 2 + side * (cellWidth + cardMargin * 2) / 2,
+            y: gridTopPadding + CGFloat(row) * (cellHeight + cardMargin * 2) + cellHeight / 2
+        )
+        return OutOfPackCard(
             index: index,
-            animates: fallsIn,
-            staggerDelay: fallStagger,
-            onStart: {
-                // Follow the falling cards down the grid, as the original opening did.
-                guard rowCount > 2, selectedIndex == nil else { return }
-                withAnimation(.easeInOut(duration: 0.5)) {
-                    proxy.scrollTo("row-\(index / 2)", anchor: .center)
-                }
-            },
-            onLanded: {
-                // Once the last card is down, go back to the top to choose.
-                guard index == count - 1, rowCount > 2, selectedIndex == nil else { return }
-                withAnimation(.easeInOut(duration: 0.6)) {
-                    proxy.scrollTo("row-0", anchor: .top)
-                }
-            }
+            animates: fliesOut,
+            staggerDelay: dealStagger,
+            fromOffset: CGSize(width: mouth.x - slot.x, height: mouth.y - slot.y)
         ) {
             gridCard(index: index, width: width, height: height)
                 .frame(width: width, height: height)
@@ -425,14 +463,14 @@ struct CardGridPickerView: View {
             revealGuessedCard()
             return
         }
-        fallsIn = emergesFromPack
+        let flies = fliesOut
         dealt = true
-        guard emergesFromPack else { return }
-        // A light tap as each card lands.
+        guard flies else { return }
+        // A light tap as each card leaves the pack.
         let taps = UIImpactFeedbackGenerator(style: .light)
         taps.prepare()
         for index in 0..<count {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(index) * fallStagger + 0.45) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(index) * dealStagger + 0.08) {
                 taps.impactOccurred(intensity: 0.5)
             }
         }
@@ -491,63 +529,51 @@ private struct FlipCard<Front: View, Back: View>: View {
     }
 }
 
-/// Drops its card in from above with a spin and a bounce, the way the original pack opening dealt
-/// its cards: one after another, `staggerDelay` apart.
-private struct FallInCard<Content: View>: View {
+/// Brings its card out of the torn pack: it starts small at the pack's mouth (`fromOffset` away from
+/// its place), then flies to its place in the grid, one card after another, `staggerDelay` apart.
+private struct OutOfPackCard<Content: View>: View {
     let index: Int
     let animates: Bool
     let staggerDelay: Double
-    var onStart: () -> Void = {}
-    var onLanded: () -> Void = {}
+    let fromOffset: CGSize
     @ViewBuilder let content: () -> Content
 
-    @State private var translateY: CGFloat = 0
+    @State private var offset: CGSize = .zero
     @State private var scale: CGFloat = 1
     @State private var opacity: Double = 1
     @State private var rotation: Double = 0
     @State private var hasAnimated = false
 
-    private let dropDuration: Double = 0.7
-
     var body: some View {
         content()
-            .offset(y: translateY)
-            .opacity(opacity)
             .scaleEffect(scale)
             .rotationEffect(.degrees(rotation))
-            .onAppear(perform: fall)
+            .offset(offset)
+            .opacity(opacity)
+            .onAppear(perform: deal)
     }
 
-    private func fall() {
+    private func deal() {
         guard animates, !hasAnimated else { return }
         hasAnimated = true
 
-        // Start above the slot, small and tilted, without animating into that pose.
+        // Start inside the pack, without animating into that pose.
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) {
-            translateY = -160
-            scale = 0.4
+            offset = fromOffset
+            scale = 0.3
             opacity = 0
-            rotation = -12
+            rotation = index % 2 == 0 ? -14 : 14
         }
 
-        let delay = Double(index) * staggerDelay
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            onStart()
-            withAnimation(.easeOut(duration: 0.4)) { opacity = 1 }
-            withAnimation(.easeOut(duration: dropDuration)) { translateY = 0 }
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { rotation = 0 }
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { scale = 1.04 }
-        }
-        // The bounce as it lands.
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay + dropDuration) {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.64)) { translateY = -4 }
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { scale = 1 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay + dropDuration + 0.3) {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.67)) { translateY = 0 }
-            onLanded()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 + Double(index) * staggerDelay) {
+            withAnimation(.easeOut(duration: 0.12)) { opacity = 1 }
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.76)) {
+                offset = .zero
+                scale = 1
+                rotation = 0
+            }
         }
     }
 }

@@ -1974,7 +1974,7 @@ struct Pack3DRevealView: View {
                 // Once the cards are out, the empty pack drops away.
                 .offset(y: showCardGrid ? geometry.size.height * 0.85 : 0)
                 .opacity(showCardGrid ? 0 : 1)
-                .animation(.easeIn(duration: 0.6).delay(0.35), value: showCardGrid)
+                .animation(.easeIn(duration: 0.6).delay(0.25 + Double(max(viewModel.ringCardCount, 1)) * 0.14), value: showCardGrid)
                 .allowsHitTesting(!showCardGrid)
 
                 if phase == .tearPrompt {
