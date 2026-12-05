@@ -110,6 +110,10 @@ struct DropGuessClipResponse: CollectorResponse {
     let stage: Int?
     let noPreview: Bool?
     let state: DropGuessState?
+    /// How long the player has to answer this stage, and how much of that is left (the clock
+    /// started when the stage's clip was first sent). Nil from a server without the limit.
+    let stageSeconds: Double?
+    let secondsLeft: Double?
 
     var clipData: Data? { clipBase64.flatMap { Data(base64Encoded: $0) } }
 }
@@ -120,6 +124,8 @@ struct DropGuessSubmitResponse: CollectorResponse {
     let code: String?
     let message: String?
     let correct: Bool?
+    /// True when the answer reached the server after the stage's time limit and counted as a skip.
+    let timedOut: Bool?
     let state: DropGuessState?
 }
 

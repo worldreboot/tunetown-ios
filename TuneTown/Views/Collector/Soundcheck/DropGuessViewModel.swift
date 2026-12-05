@@ -22,6 +22,11 @@ final class DropGuessViewModel: ObservableObject {
     @Published private(set) var feedback: String?
     /// Set once the guess has ended, for the short result banner before the card reveal.
     @Published private(set) var outcome: DropGuessState?
+    /// When the current stage's time runs out. Nil until the stage's clip has loaded, so loading
+    /// isn't counted against the player.
+    @Published private(set) var stageDeadline: Date?
+    /// How long a stage lasts, for the countdown bar.
+    @Published private(set) var stageSeconds: Double = 30
 
     let player = PreviewPlayer()
 
@@ -29,6 +34,7 @@ final class DropGuessViewModel: ObservableObject {
     /// Clips already fetched, by stage, so replaying a stage doesn't download again.
     private var clips: [Int: Data] = [:]
     private var searchTask: Task<Void, Never>?
+    private var timeoutTask: Task<Void, Never>?
     private var hasStarted = false
     private var hasFinished = false
 
@@ -106,6 +112,7 @@ final class DropGuessViewModel: ObservableObject {
     func stop() {
         player.stop()
         searchTask?.cancel()
+        timeoutTask?.cancel()
     }
 
     // MARK: - Private
@@ -138,6 +145,7 @@ final class DropGuessViewModel: ObservableObject {
             // Only play it if the player is still on that stage.
             if state.isPlaying && state.currentStage == stage {
                 player.play(clip: data)
+                startClock(stage: stage, total: response.stageSeconds, left: response.secondsLeft)
             }
             errorMessage = nil
         } catch {
@@ -145,7 +153,44 @@ final class DropGuessViewModel: ObservableObject {
         }
     }
 
-    private func submit(answer: String?, _ call: @escaping () async throws -> DropGuessSubmitResponse) async {
+    /// Starts the countdown for a stage whose clip has just arrived. The server's clock (started
+    /// when it first sent the clip) says how long is left; a server without the limit gets the
+    /// same 30 seconds counted here.
+    private func startClock(stage: Int, total: Double?, left: Double?) {
+        guard stageDeadline == nil else { return }
+        let seconds = total ?? 30
+        stageSeconds = seconds
+        let remaining = max(0, left ?? seconds)
+        stageDeadline = Date().addingTimeInterval(remaining)
+        timeoutTask?.cancel()
+        timeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            if Task.isCancelled { return }
+            await self?.timeOut(stage: stage)
+        }
+    }
+
+    /// The stage's time is up: move on as a skip. If an answer is already on its way, that
+    /// answer decides instead (the server allows a few seconds for it to arrive).
+    private func timeOut(stage: Int) async {
+        guard state.isPlaying, state.currentStage == stage, !hasFinished, !isSubmitting else { return }
+        let guessId = state.guessId
+        await submit(answer: nil, timedOut: true) {
+            try await DropGuessService.skip(guessId: guessId, stage: stage)
+        }
+    }
+
+    private func clearClock() {
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        stageDeadline = nil
+    }
+
+    private func submit(
+        answer: String?,
+        timedOut: Bool = false,
+        _ call: @escaping () async throws -> DropGuessSubmitResponse
+    ) async {
         isSubmitting = true
         player.stop()
         let previousStage = state.currentStage
@@ -157,7 +202,12 @@ final class DropGuessViewModel: ObservableObject {
                 await refreshState()
                 return
             }
-            apply(updated, previousStage: previousStage, wrongAnswer: response.correct == false ? answer : nil)
+            apply(
+                updated,
+                previousStage: previousStage,
+                wrongAnswer: response.correct == false ? answer : nil,
+                timedOut: timedOut || response.timedOut == true
+            )
         } catch {
             isSubmitting = false
             // A retried or stale answer (stage_mismatch): show where the server is now.
@@ -170,7 +220,7 @@ final class DropGuessViewModel: ObservableObject {
         }
     }
 
-    private func apply(_ updated: DropGuessState, previousStage: Int, wrongAnswer: String?) {
+    private func apply(_ updated: DropGuessState, previousStage: Int, wrongAnswer: String?, timedOut: Bool = false) {
         state = updated
         query = ""
         searchResults = nil
@@ -178,7 +228,14 @@ final class DropGuessViewModel: ObservableObject {
             finish(updated)
             return
         }
-        if let wrongAnswer {
+        if updated.currentStage != previousStage {
+            // A new stage gets a fresh clock once its clip arrives.
+            clearClock()
+        }
+        if timedOut {
+            feedback = "Time\u{2019}s up"
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        } else if let wrongAnswer {
             feedback = "Not \u{201C}\(wrongAnswer)\u{201D}"
             UINotificationFeedbackGenerator().notificationOccurred(.error)
         } else {
@@ -207,6 +264,7 @@ final class DropGuessViewModel: ObservableObject {
         state = finished
         player.stop()
         searchTask?.cancel()
+        clearClock()
         outcome = finished
         if finished.isWon {
             UINotificationFeedbackGenerator().notificationOccurred(.success)

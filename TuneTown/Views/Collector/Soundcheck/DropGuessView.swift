@@ -42,6 +42,15 @@ struct DropGuessView: View {
                 statusLine
                     .frame(minHeight: 18)
 
+                // The time left to answer this stage. The space is kept while a clip loads so
+                // the screen doesn't jump when the countdown appears.
+                ZStack {
+                    if let deadline = model.stageDeadline, model.outcome == nil {
+                        StageCountdown(deadline: deadline, total: model.stageSeconds, accent: accent)
+                    }
+                }
+                .frame(height: 16)
+
                 SoundcheckSearchPanel(
                     query: $model.query,
                     results: model.visibleSongs,
@@ -172,5 +181,42 @@ struct DropGuessResumeView: View {
             }
         }
         .onDisappear { DropGuessResume.release(state.guessId) }
+    }
+}
+
+/// Counts down the time left to answer a stage: a bar that drains and the seconds remaining. Both
+/// turn red for the last ten seconds.
+private struct StageCountdown: View {
+    let deadline: Date
+    let total: Double
+    let accent: Color
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { context in
+            let left = max(0, deadline.timeIntervalSince(context.date))
+            let fraction = total > 0 ? min(1, left / total) : 0
+            let color = left <= 10 ? Color(red: 1, green: 0.4, blue: 0.4) : accent
+
+            HStack(spacing: 8) {
+                Image(systemName: "timer")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(color)
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.12))
+                        Capsule().fill(color)
+                            .frame(width: geometry.size.width * fraction)
+                    }
+                }
+                .frame(height: 6)
+                Text("\(Int(left.rounded(.up)))s")
+                    .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundColor(color)
+                    .frame(width: 34, alignment: .trailing)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Time left to answer")
+        .accessibilityValue("\(Int(max(0, deadline.timeIntervalSinceNow).rounded(.up))) seconds")
     }
 }
