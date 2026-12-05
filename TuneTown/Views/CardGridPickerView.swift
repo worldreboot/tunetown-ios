@@ -710,12 +710,12 @@ private struct CardBackView: View {
 
     private var wordmark: some View {
         VStack(spacing: width * 0.03) {
-            Text("TUNE64")
-                .font(.monumentExtended(size: max(8, width * 0.13)))
-                .fontWeight(.bold)
+            // Written as on the home page: lowercase, in the title font at its own weight.
+            Text("tune64")
+                .font(.monumentExtended(size: max(8, width * 0.17)))
                 .foregroundColor(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.5)
         }
         .padding(.horizontal, inset + width * 0.04)
     }
