@@ -88,24 +88,30 @@ struct CardFoilOverlay: View {
     let isActive: Bool
 
     @ObservedObject private var tilt = CardTilt.shared
+    /// Multipliers from the Card Effects test screen; both 1 otherwise.
+    @ObservedObject private var tuning = CardFoilTuning.shared
     @State private var isWatching = false
 
     private var lightStrength: Double {
+        let base: Double
         switch rarity {
-        case "epic": return 0.30
-        case "rare": return 0.26
-        case "uncommon": return 0.20
-        default: return 0.13
+        case "epic": base = 0.30
+        case "rare": base = 0.26
+        case "uncommon": base = 0.20
+        default: base = 0.13
         }
+        return min(0.5, base * tuning.light)
     }
 
     private var foilStrength: Double {
+        let base: Double
         switch rarity {
-        case "epic": return 0.55
-        case "rare": return 0.42
-        case "uncommon": return 0.20
-        default: return 0
+        case "epic": base = 0.55
+        case "rare": base = 0.42
+        case "uncommon": base = 0.20
+        default: base = 0
         }
+        return min(1, base * tuning.foil)
     }
 
     private var foilColors: [Color] {

@@ -45,6 +45,7 @@ struct SettingsMenu: View {
     @State private var isRequestingIDFA = false
     @State private var showTradeContentDebug = false
     @State private var showPackOpeningDebug = false
+    @State private var showCardEffectsTest = false
     
     // Moderation and purchases
     @State private var showBlockedUsers = false
@@ -570,6 +571,20 @@ struct SettingsMenu: View {
                                 )
                             }
                             
+                            // Test screens that also show in the "Tune64 Dev" build, which is
+                            // compiled for release and so has no DEBUG section.
+                            if DevBuild.isDev {
+                                SettingsSection(title: "TEST SCREENS") {
+                                    SettingsItem(
+                                        icon: "sparkles",
+                                        title: "Card Effects",
+                                        action: {
+                                            showCardEffectsTest = true
+                                        }
+                                    )
+                                }
+                            }
+
                             // DEBUG Section (development builds only)
                             #if DEBUG
                             SettingsSection(title: "DEBUG") {
@@ -744,6 +759,9 @@ struct SettingsMenu: View {
         }
         .fullScreenCover(isPresented: $showPackOpeningDebug) {
             PackOpeningDebugView()
+        }
+        .fullScreenCover(isPresented: $showCardEffectsTest) {
+            CardEffectsTestView()
         }
         .sheet(isPresented: $showBlockedUsers) {
             BlockedUsersView()
