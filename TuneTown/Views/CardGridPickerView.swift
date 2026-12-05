@@ -327,7 +327,7 @@ struct CardGridPickerView: View {
         let fill: Color = revealed != nil
             ? stickerColor(attribute).opacity(revealed?.isUnknown == true ? 0.55 : 1)
             : Color.white.opacity(0.12)
-        let label: String = revealed.map { "\(title): \($0.isUnknown ? "unknown" : $0.value)" } ?? "Peek at the \(title)"
+        let label: String = revealed.map { $0.isUnknown ? "\(title): unknown" : $0.attribute == "album" ? $0.spokenText : "\(title): \($0.value)" } ?? "Peek at the \(title)"
         let hint: String = revealed != nil ? "" : cost > 0 ? "Costs \(Int(cost)) coins" : "Free"
 
         return Button {
@@ -498,7 +498,7 @@ struct CardGridPickerView: View {
             let kept = viewModel.pickedRingIndex == index ? ", kept" : ""
             return "\(drop.trackName), \(RarityColors.displayName(for: drop.rarityTier))\(kept)"
         }
-        let facts = (peekState?.peeks(at: index) ?? []).map(\.stickerText).joined(separator: ", ")
+        let facts = (peekState?.peeks(at: index) ?? []).map(\.spokenText).joined(separator: ", ")
         let selected = selectedIndex == index ? ", selected" : ""
         return "Face-down card \(index + 1)\(selected)" + (facts.isEmpty ? "" : ". \(facts)")
     }
@@ -726,7 +726,9 @@ private struct CardBackView: View {
                 Text(peek.stickerText)
                     .font(.system(size: max(8, width * 0.075), weight: .heavy, design: .rounded))
                     .foregroundColor(.black.opacity(0.85))
-                    .lineLimit(1)
+                    // An album's blanks can run long, so they may wrap; the rest stay on a line.
+                    .lineLimit(peek.attribute == "album" ? 4 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
                     .truncationMode(.tail)
                     .padding(.horizontal, width * 0.035)
                     .padding(.vertical, width * 0.012)

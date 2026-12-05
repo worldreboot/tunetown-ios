@@ -370,13 +370,34 @@ struct CratePeek: Codable, Hashable {
 
     var isUnknown: Bool { value == "unknown" }
 
-    /// The text on the card's sticker: "1998", "Album name", "120 BPM".
+    /// An album peek comes as a blank for each letter, words kept apart ("____ _____"): the
+    /// title's shape, never the title.
+    private var isBlanks: Bool {
+        attribute == "album" && !isUnknown && !value.isEmpty && value.allSatisfy { $0 == "_" || $0 == " " }
+    }
+
+    /// The text on the card's sticker: "1998", "_ _ _ _   _ _ _ _ _", "120 BPM". The album's
+    /// blanks are spread out so the letters can be counted, with wider gaps between words.
     var stickerText: String {
         switch attribute {
         case "year": return isUnknown ? "Year ?" : value
         case "bpm": return isUnknown ? "BPM ?" : "\(value) BPM"
-        default: return isUnknown ? "Album ?" : value
+        default:
+            if isUnknown { return "Album ?" }
+            guard isBlanks else { return value }
+            return value.split(separator: " ")
+                .map { $0.map { _ in "_" }.joined(separator: " ") }
+                .joined(separator: "    ")
         }
+    }
+
+    /// The same fact for VoiceOver: "Album: 2 words, 4, 5 letters".
+    var spokenText: String {
+        guard isBlanks else { return stickerText }
+        let lengths = value.split(separator: " ").map(\.count)
+        let words = lengths.count == 1 ? "1 word" : "\(lengths.count) words"
+        let letters = lengths.map(String.init).joined(separator: ", ")
+        return "Album: \(words), \(letters) letters"
     }
 }
 
