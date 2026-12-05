@@ -581,6 +581,22 @@ private struct OutOfPackCard<Content: View>: View {
     }
 }
 
+/// The tune64 icon for the card backs, loaded once. It is looked up by name and then straight from
+/// the app's files, and scaled down from its 1024pt original so a grid of backs stays cheap.
+private enum Tune64Icon {
+    static let image: UIImage? = {
+        let source = UIImage(named: "app-icon-transparent")
+            ?? Bundle.main.path(forResource: "app-icon-transparent", ofType: "png").flatMap { UIImage(contentsOfFile: $0) }
+            ?? UIImage(named: "app-icon")
+            ?? Bundle.main.path(forResource: "app-icon", ofType: "png").flatMap { UIImage(contentsOfFile: $0) }
+        guard let source else { return nil }
+        let size = CGSize(width: 320, height: 320)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            source.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }()
+}
+
 /// The back of a face-down card: a dark tune64 card with a glowing rim, record grooves around the
 /// tune64 icon, and the wordmark. On top go the card's number in the grid (in two corners, like a
 /// playing card) and a sticker for each fact peeked at.
@@ -685,12 +701,19 @@ private struct CardBackView: View {
                 .fill(Color.black.opacity(0.35))
             Circle()
                 .strokeBorder(rimGradient, lineWidth: max(1, width * 0.012))
-            Image("app-icon-transparent")
-                .resizable()
-                .scaledToFit()
-                .padding(-width * 0.05)
+            if let icon = Tune64Icon.image {
+                Image(uiImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .padding(-width * 0.06)
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: width * 0.3, weight: .bold))
+                    .foregroundColor(.white)
+            }
         }
-        .frame(width: width * 0.66, height: width * 0.66)
+        .frame(width: width * 0.7, height: width * 0.7)
     }
 
     private var wordmark: some View {
