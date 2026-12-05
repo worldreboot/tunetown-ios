@@ -161,8 +161,7 @@ enum CrateTextures {
 
     // MARK: - Front panel
 
-    /// The shape of the modelled crate's recessed front panel (1.26 x 0.78).
-    static let frontSize = CGSize(width: 1024, height: 634)
+    static let frontSize = CGSize(width: 1024, height: 688)
 
     /// The front panel before the artist's label is known: planks, the stencil and a blank label
     /// with a record drawn on it. Shared by every crate until its own label is ready.
@@ -176,6 +175,27 @@ enum CrateTextures {
 
     static func storeFront(_ image: UIImage, key: String) {
         frontCache.setObject(image, forKey: key as NSString)
+    }
+
+    // MARK: - Label sticker
+
+    /// The label on its own, on a transparent background, for the locked crate: it's pasted onto
+    /// the crate's front planks, under the chains. The margin leaves room for the tape and shadow.
+    static let labelSize = CGSize(width: 680, height: 520)
+    static let labelMargin: CGFloat = 40
+
+    /// The label before the artist is known, shared by every crate until its own is drawn.
+    static let blankLabel: UIImage = label(artistName: nil, photo: nil)
+
+    static func label(artistName: String?, photo: UIImage?) -> UIImage {
+        let size = labelSize
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: labelMargin, dy: labelMargin)
+            drawLabel(in: rect, context: context.cgContext, artistName: artistName, photo: photo)
+        }
     }
 
     /// The front of the crate: three planks with a "TUNE64" stencil sprayed across the top one and

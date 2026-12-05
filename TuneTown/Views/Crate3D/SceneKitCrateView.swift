@@ -37,16 +37,16 @@ enum CrateScenePhase: Equatable {
     case rising
 }
 
-/// A wooden vinyl record crate in SceneKit: the modelled crate (`RecordCrateModel`) with the
-/// artist's photo pasted on the front as a label under a "TUNE64" stencil, and record sleeves
-/// standing up out of the open top. It replaces the old foil pack everywhere a crate is shown.
+/// The crate in SceneKit: the chained, padlocked oak crate (`LockedCrateModel`) with the artist's
+/// photo pasted on the front as a label, and record sleeves inside that spring up when it's
+/// unlocked. It replaces the old foil pack everywhere a crate is shown.
 struct SceneKitCrateView: UIViewRepresentable {
     let configuration: Crate3DConfiguration
     var style: CrateSceneStyle = .thumbnail
     var phase: CrateScenePhase = .idle
     /// -1...1 on each axis, from the player dragging the crate.
     var tilt: CGPoint = .zero
-    /// 0...1 while the player is swiping up to open: the lid lifts a little with the finger.
+    /// 0...1 while the player is swiping up to open: the crate tips back a little with the finger.
     var lift: CGFloat = 0
 
     func makeCoordinator() -> Coordinator {
@@ -100,12 +100,12 @@ struct SceneKitCrateView: UIViewRepresentable {
         private let shadowNode = SCNNode()
         private let interiorLight = SCNNode()
         private let discNode = SCNNode()
-        /// The modelled crate's lid, popped off when it opens. Nil for the crate drawn from boxes,
-        /// which is open at the top.
-        private var lidNode: SCNNode?
-        private var lidRest = SCNVector3Zero
-        /// While the lid is on, the sleeves are squashed down so they fit inside the closed crate.
-        private let closedSleeveScale = SCNVector3(1, 0.38, 1)
+        /// The chained, padlocked crate. Nil when the crate is drawn from boxes (open at the top).
+        private var lockedCrate: LockedCrateModel.Instance?
+        /// The records are shrunk a little to fit inside the locked crate, and squashed down
+        /// while it's shut.
+        private var sleeveScale: Float = 1
+        private var closedSleeveScale: SCNVector3 { SCNVector3(sleeveScale, sleeveScale * 0.38, sleeveScale) }
 
         private let frontMaterial = SCNMaterial()
         private var sleeveNodes: [SCNNode] = []
@@ -120,7 +120,7 @@ struct SceneKitCrateView: UIViewRepresentable {
 
         // Crate size in scene units. The crate's origin is the middle of its floor.
         private let width: CGFloat = 1.46
-        private let height: CGFloat = 0.98
+        private var height: CGFloat = 0.98
         private let depth: CGFloat = 1.12
         private let board: CGFloat = 0.055
         private let sleeveSize: CGFloat = 1.24
@@ -229,22 +229,24 @@ struct SceneKitCrateView: UIViewRepresentable {
 
         private func buildCrate() {
             configureWood(frontMaterial)
-            guard let model = RecordCrateModel.makeInstance() else {
+            // Only the opening screen's crate opens; the rest get a cheaper, static copy.
+            guard let model = LockedCrateModel.makeInstance(animated: style == .stage) else {
                 buildBoxCrate()
                 return
             }
+            lockedCrate = model
+            height = model.height
+            sleeveScale = 0.95
             crateNode.addChildNode(model.node)
-            if let lid = model.lid {
-                lidNode = lid
-                lidRest = lid.position
-            }
-            // The artist's label goes where the model's flat front face was.
-            let face = SCNPlane(width: model.frontSize.width, height: model.frontSize.height)
-            frontMaterial.diffuse.contents = CrateTextures.blankFront
-            face.firstMaterial = frontMaterial
-            let faceNode = SCNNode(geometry: face)
-            faceNode.position = model.frontCenter
-            crateNode.addChildNode(faceNode)
+
+            // The artist's label, pasted on the front planks under the chains.
+            let label = SCNPlane(width: model.labelSize.width, height: model.labelSize.height)
+            frontMaterial.diffuse.contents = CrateTextures.blankLabel
+            frontMaterial.transparencyMode = .aOne
+            label.firstMaterial = frontMaterial
+            let labelNode = SCNNode(geometry: label)
+            labelNode.position = model.labelCenter
+            crateNode.addChildNode(labelNode)
         }
 
         /// The crate drawn from plain boxes: only used if the model can't be loaded.
@@ -431,7 +433,7 @@ struct SceneKitCrateView: UIViewRepresentable {
 
         // MARK: Materials
 
-        nonisolated fileprivate static func configureWood(_ material: SCNMaterial) {
+        nonisolated static func configureWood(_ material: SCNMaterial) {
             material.lightingModel = .blinn
             material.specular.contents = UIColor(red: 1, green: 0.9, blue: 0.75, alpha: 0.16)
             material.shininess = 0.18
@@ -484,12 +486,15 @@ struct SceneKitCrateView: UIViewRepresentable {
             }
         }
 
-        private func loadFront(key: String, imageUrl: String?, artistName: String) {
+        private func loadFront(key frontKey: String, imageUrl: String?, artistName: String) {
+            // The locked crate has a label pasted on; the box crate's whole front is one texture.
+            let usesLabel = lockedCrate != nil
+            let key = (usesLabel ? "label|" : "front|") + frontKey
             if let cached = CrateTextures.cachedFront(key: key) {
                 frontMaterial.diffuse.contents = cached
                 return
             }
-            frontMaterial.diffuse.contents = CrateTextures.blankFront
+            frontMaterial.diffuse.contents = usesLabel ? CrateTextures.blankLabel : CrateTextures.blankFront
             Task { [weak self] in
                 var photo: UIImage?
                 if let imageUrl, !imageUrl.isEmpty {
@@ -499,10 +504,12 @@ struct SceneKitCrateView: UIViewRepresentable {
                 // Drawing the label takes a few milliseconds: keep it off the main thread so a
                 // list of crates scrolls smoothly.
                 let image = await Task.detached(priority: .utility) {
-                    CrateTextures.frontPanel(artistName: artistName, photo: loadedPhoto)
+                    usesLabel
+                        ? CrateTextures.label(artistName: artistName, photo: loadedPhoto)
+                        : CrateTextures.frontPanel(artistName: artistName, photo: loadedPhoto)
                 }.value
                 CrateTextures.storeFront(image, key: key)
-                guard let self, self.currentFrontKey == key else { return }
+                guard let self, self.currentFrontKey == frontKey else { return }
                 self.frontMaterial.diffuse.contents = image
             }
         }
@@ -562,11 +569,7 @@ struct SceneKitCrateView: UIViewRepresentable {
                 Float(tilt.x * 0.42),
                 Float(-tilt.x * 0.05)
             )
-            if let lidNode {
-                // The lid creaks up and tips back a little with the finger.
-                lidNode.position = SCNVector3(lidRest.x, lidRest.y + Float(lift * 0.07), lidRest.z - Float(lift * 0.02))
-                lidNode.eulerAngles = SCNVector3(Float(-lift * 0.12), 0, 0)
-            } else {
+            if lockedCrate == nil {
                 sleevesNode.position = SCNVector3(0, Float(lift * 0.16), 0)
             }
             if style == .stage {
@@ -582,15 +585,15 @@ struct SceneKitCrateView: UIViewRepresentable {
             let pitch: Float
             switch (style, open) {
             case (.stage, true):
-                target = 1.32
+                target = Float(height) * 0.6 + 0.73
                 distance = 8.4
                 pitch = 0.2
             case (.stage, false):
-                target = 0.78
+                target = Float(height) * 0.8
                 distance = 5.9
                 pitch = 0.24
             case (.thumbnail, _), (.showcase, _):
-                target = 0.7
+                target = Float(height) * 0.71
                 distance = 5.3
                 pitch = 0.23
             }
@@ -617,22 +620,16 @@ struct SceneKitCrateView: UIViewRepresentable {
                 node.isHidden = true
             }
             glowNode.removeAllActions()
+            interiorLight.removeAllActions()
             sleevesNode.removeAllActions()
-            // With the lid on, the sleeves are squashed down inside and hidden.
-            sleevesNode.scale = lidNode == nil ? SCNVector3(1, 1, 1) : closedSleeveScale
-            sleevesNode.isHidden = lidNode != nil
-            if let lidNode {
-                lidNode.removeAllActions()
-                lidNode.isHidden = false
-                lidNode.opacity = 1
-            }
+            // While the crate is locked, the sleeves are squashed down inside and hidden.
+            sleevesNode.scale = lockedCrate == nil ? SCNVector3(1, 1, 1) : closedSleeveScale
+            sleevesNode.isHidden = lockedCrate != nil
+            lockedCrate?.showLocked()
 
             SCNTransaction.begin()
             SCNTransaction.animationDuration = animated ? 0.35 : 0
-            if let lidNode {
-                lidNode.position = lidRest
-                lidNode.eulerAngles = SCNVector3Zero
-            }
+
             swayNode.position = SCNVector3Zero
             swayNode.eulerAngles = SCNVector3Zero
             crateNode.position = SCNVector3Zero
@@ -697,31 +694,20 @@ struct SceneKitCrateView: UIViewRepresentable {
             squash.duration = 0.5
             crateNode.addAnimation(squash, forKey: "squash")
 
-            // The lid pops off, flips and flies away behind the crate; the records spring up.
-            if let lidNode {
-                let pop = SCNAction.group([
-                    .move(by: SCNVector3(0, 0.45, -0.12), duration: 0.2),
-                    .rotateBy(x: -0.7, y: 0.25, z: 0.12, duration: 0.2)
-                ])
-                pop.timingMode = .easeOut
-                let fly = SCNAction.group([
-                    .move(by: SCNVector3(0.25, 0.55, -1.7), duration: 0.45),
-                    .rotateBy(x: -1.8, y: 0.4, z: 0.35, duration: 0.45),
-                    .fadeOut(duration: 0.4)
-                ])
-                fly.timingMode = .easeIn
-                lidNode.runAction(.sequence([.wait(duration: 0.04), pop, fly, .hide()]), forKey: "pop")
-
-                let closedY = closedSleeveScale.y
+            // Unlocked: the padlock drops, the chains fall away and the lid swings open, and the
+            // records spring up as it does.
+            if let lockedCrate {
+                lockedCrate.playOpen()
+                let closed = closedSleeveScale
+                let full = sleeveScale
                 let growTime = 0.34
                 let grow = SCNAction.customAction(duration: growTime) { node, elapsed in
-                    // Ease out with a little overshoot, like the records springing up.
+                    // Ease out with a little overshoot.
                     let t = Float(min(1, elapsed / CGFloat(growTime))) - 1
                     let eased = 1 + 2.70158 * t * t * t + 1.70158 * t * t
-                    node.scale = SCNVector3(1, closedY + (1 - closedY) * eased, 1)
+                    node.scale = SCNVector3(full, closed.y + (full - closed.y) * eased, full)
                 }
-                sleevesNode.isHidden = false
-                sleevesNode.runAction(.sequence([.wait(duration: 0.1), grow]), forKey: "grow")
+                sleevesNode.runAction(.sequence([.wait(duration: LockedCrateModel.openDuration * 0.62), .unhide(), grow]), forKey: "grow")
             }
 
             // The sleeves jump and part; the record slides back into its sleeve.
@@ -739,11 +725,13 @@ struct SceneKitCrateView: UIViewRepresentable {
             sink.timingMode = .easeIn
             discNode.runAction(sink, forKey: "open")
 
-            SCNTransaction.begin()
-            SCNTransaction.animationDuration = 0.6
-            interiorLight.light?.intensity = 950
-            glowNode.opacity = 0.85
-            SCNTransaction.commit()
+            // Warm light spills out once the top is open.
+            let spillDelay = lockedCrate == nil ? 0 : LockedCrateModel.openDuration * 0.55
+            glowNode.runAction(.sequence([.wait(duration: spillDelay), .fadeOpacity(to: 0.85, duration: 0.6)]), forKey: "spill")
+            interiorLight.runAction(.sequence([
+                .wait(duration: spillDelay),
+                .customAction(duration: 0.6) { node, elapsed in node.light?.intensity = 950 * elapsed / 0.6 }
+            ]), forKey: "spill")
 
             placeCamera(open: true, animated: true)
         }
@@ -787,6 +775,7 @@ struct SceneKitCrateView: UIViewRepresentable {
 
         private func applyRising() {
             stopWaiting()
+            interiorLight.removeAllActions()
 
             // A flare of light as the cards come out.
             glowNode.removeAllActions()
@@ -827,180 +816,17 @@ struct SceneKitCrateView: UIViewRepresentable {
     }
 }
 
-/// The modelled crate, `Resources/Crate/RecordCrate.usdz`, built in Blender by
-/// `assets/crate/build_record_crate.py`:
-/// a chunky supply crate with a nailed-down lid, a raised plank frame and diagonal braces on its
-/// faces, steel caps on every corner and a carry handle on each side. The wood's painted colour,
-/// worn edges and shading are baked into its textures.
-///
-/// It's loaded once and cloned for every crate on screen, so a list of crates shares one copy of
-/// the geometry and textures. The model's recessed front panel is taken off and replaced, per
-/// crate, with a plane carrying that crate's artist label. The lid is gathered under one node so
-/// the scene can pop it off.
-enum RecordCrateModel {
-    struct Instance {
-        let node: SCNNode
-        /// The front face's centre and size in the crate's own space (origin = middle of the floor).
-        let frontCenter: SCNVector3
-        let frontSize: CGSize
-        /// The lid, pivoting about its own centre. Nil if the model has none.
-        let lid: SCNNode?
-    }
-
-    private static let lidName = "CrateLidPivot"
-
-    private struct Prototype {
-        let node: SCNNode
-        let frontCenter: SCNVector3
-        let frontSize: CGSize
-    }
-
-    private static let prototype: Prototype? = load()
-
-    static func makeInstance() -> Instance? {
-        guard let prototype else { return nil }
-        let node = prototype.node.clone()
-        return Instance(
-            node: node,
-            frontCenter: prototype.frontCenter,
-            frontSize: prototype.frontSize,
-            lid: node.childNode(withName: lidName, recursively: false)
-        )
-    }
-
-    private static func load() -> Prototype? {
-        guard let url = Bundle.main.url(forResource: "RecordCrate", withExtension: "usdz") else {
-            print("RecordCrateModel: RecordCrate.usdz is not in the app bundle; drawing the crate from boxes")
-            return nil
-        }
-        let loaded: SCNScene
-        do {
-            loaded = try SCNScene(url: url, options: [.checkConsistency: false])
-        } catch {
-            print("RecordCrateModel: couldn't load RecordCrate.usdz (\(error)); drawing the crate from boxes")
-            return nil
-        }
-
-        let container = SCNNode()
-        for child in Array(loaded.rootNode.childNodes) {
-            child.removeFromParentNode()
-            container.addChildNode(child)
-        }
-
-        var frontFace: SCNNode?
-        var lidParts: [SCNNode] = []
-        container.enumerateHierarchy { node, _ in
-            guard let geometry = node.geometry else { return }
-            let part = partName(of: node)
-            if part.hasPrefix("CrateLid") { lidParts.append(node) }
-            switch part {
-            case "CrateFrontFace":
-                frontFace = node
-            case "CrateSteel", "CrateLidSteel":
-                let steel = SCNMaterial()
-                steel.lightingModel = .blinn
-                steel.diffuse.contents = UIColor(red: 0.24, green: 0.23, blue: 0.24, alpha: 1)
-                steel.specular.contents = UIColor(white: 0.85, alpha: 1)
-                steel.shininess = 0.55
-                geometry.materials = [steel]
-            default:
-                // The wood keeps its baked colour and normal maps, lit the same way as the rest of
-                // the scene.
-                for material in geometry.materials {
-                    SceneKitCrateView.Coordinator.configureWood(material)
-                    material.diffuse.maxAnisotropy = 4
-                    material.metalness.contents = nil
-                    material.roughness.contents = nil
-                }
-            }
-        }
-
-        guard let frontFace else {
-            print("RecordCrateModel: the model has no CrateFrontFace; drawing the crate from boxes")
-            return nil
-        }
-        let face = bounds(of: frontFace, in: container)
-        frontFace.removeFromParentNode()
-
-        // Gather the lid's meshes under one node at the lid's centre, keeping where they are.
-        if !lidParts.isEmpty {
-            var low = SCNVector3(Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude)
-            var high = SCNVector3(-Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude)
-            for part in lidParts {
-                let box = bounds(of: part, in: container)
-                low = SCNVector3(min(low.x, box.min.x), min(low.y, box.min.y), min(low.z, box.min.z))
-                high = SCNVector3(max(high.x, box.max.x), max(high.y, box.max.y), max(high.z, box.max.z))
-            }
-            let lid = SCNNode()
-            lid.name = lidName
-            lid.position = SCNVector3((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
-            container.addChildNode(lid)
-            for part in lidParts {
-                let transform = container.convertTransform(SCNMatrix4Identity, from: part)
-                part.removeFromParentNode()
-                lid.addChildNode(part)
-                part.transform = lid.convertTransform(transform, from: container)
-            }
-        }
-
-        // Make sure the model came in at the size and orientation the scene is laid out for: Y up,
-        // the floor at 0, the front facing +Z. Otherwise the sleeves and cards wouldn't fit.
-        let all = bounds(of: container, in: container)
-        let size = SCNVector3(all.max.x - all.min.x, all.max.y - all.min.y, all.max.z - all.min.z)
-        let frontZ = (face.min.z + face.max.z) / 2
-        guard (1.45...1.8).contains(size.x), (0.95...1.2).contains(size.y), (1.1...1.35).contains(size.z),
-              abs(all.min.y) < 0.03, frontZ > 0.5 else {
-            print("RecordCrateModel: unexpected model size \(size) / front at z \(frontZ); drawing the crate from boxes")
-            return nil
-        }
-
-        return Prototype(
-            node: container,
-            frontCenter: SCNVector3((face.min.x + face.max.x) / 2, (face.min.y + face.max.y) / 2, face.max.z + 0.0005),
-            frontSize: CGSize(width: CGFloat(face.max.x - face.min.x), height: CGFloat(face.max.y - face.min.y))
-        )
-    }
-
-    /// The model part a node belongs to: its own name or its parent's (USD puts each mesh inside
-    /// a transform node of the same name).
-    private static func partName(of node: SCNNode) -> String {
-        var current: SCNNode? = node
-        while let candidate = current {
-            for part in ["CrateFrontFace", "CrateLidSteel", "CrateLidWood", "CrateSteel", "CrateWood"] where candidate.name?.hasPrefix(part) == true {
-                return part
-            }
-            current = candidate.parent
-        }
-        return ""
-    }
-
-    /// The box around every mesh under `node`, in `space`'s coordinates.
-    private static func bounds(of node: SCNNode, in space: SCNNode) -> (min: SCNVector3, max: SCNVector3) {
-        var low = SCNVector3(Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude)
-        var high = SCNVector3(-Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude)
-        node.enumerateHierarchy { child, _ in
-            guard child.geometry != nil else { return }
-            let (a, b) = child.boundingBox
-            for x in [a.x, b.x] {
-                for y in [a.y, b.y] {
-                    for z in [a.z, b.z] {
-                        let p = space.convertPosition(SCNVector3(x, y, z), from: child)
-                        low = SCNVector3(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
-                        high = SCNVector3(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
-                    }
-                }
-            }
-        }
-        return (low, high)
-    }
-}
-
 /// Stops the crate's animations while it isn't on screen (scrolled away, or a covered screen).
 final class CrateSCNView: SCNView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         scene?.isPaused = window == nil
     }
+}
+
+/// How long the crate takes to open before the cards can rise out of it.
+enum CrateOpenTiming {
+    static var duration: Double { max(0.65, LockedCrateModel.openDuration * 0.9) }
 }
 
 /// Timings shared by the scene's rising animation and the haptics that go with it.

@@ -225,7 +225,8 @@ struct CrateRevealView: View {
                 return prepared
             }
 
-            try? await Task.sleep(nanoseconds: 650_000_000)
+            // Let the crate unlock and open before deciding whether to wait for the deal.
+            try? await Task.sleep(nanoseconds: UInt64(CrateOpenTiming.duration * 1_000_000_000))
             if !hasSettledDeal {
                 withAnimation(.easeInOut(duration: 0.25)) {
                     phase = .waiting
