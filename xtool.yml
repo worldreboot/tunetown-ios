@@ -21,6 +21,8 @@ resources:
   - TuneTown/Resources/CoinShop/coin-pile-4000.png
   - TuneTown/Resources/CoinShop/coin-pile-9000.png
   - TuneTown/monument-extended.ttf
+  # The 3D record crate (built by assets/crate/build_record_crate.py)
+  - TuneTown/Resources/Crate/RecordCrate.usdz
   - TuneTown/PrivacyInfo.xcprivacy
   # Rasterized from Assets.xcassets SVGs by scripts/xtool-dev.sh
   - xtool/resources/discord-icon@2x.png

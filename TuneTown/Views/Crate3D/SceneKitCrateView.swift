@@ -37,8 +37,8 @@ enum CrateScenePhase: Equatable {
     case rising
 }
 
-/// A wooden vinyl record crate drawn with SceneKit from boxes and planes: slatted sides, a front
-/// panel with the artist's photo pasted on as a label and a "TUNE64" stencil, and record sleeves
+/// A wooden vinyl record crate in SceneKit: the modelled crate (`RecordCrateModel`) with the
+/// artist's photo pasted on the front as a label under a "TUNE64" stencil, and record sleeves
 /// standing up out of the open top. It replaces the old foil pack everywhere a crate is shown.
 struct SceneKitCrateView: UIViewRepresentable {
     let configuration: Crate3DConfiguration
@@ -222,6 +222,23 @@ struct SceneKitCrateView: UIViewRepresentable {
         }
 
         private func buildCrate() {
+            configureWood(frontMaterial)
+            guard let model = RecordCrateModel.makeInstance() else {
+                buildBoxCrate()
+                return
+            }
+            crateNode.addChildNode(model.node)
+            // The artist's label goes where the model's flat front face was.
+            let face = SCNPlane(width: model.frontSize.width, height: model.frontSize.height)
+            frontMaterial.diffuse.contents = CrateTextures.blankFront
+            face.firstMaterial = frontMaterial
+            let faceNode = SCNNode(geometry: face)
+            faceNode.position = model.frontCenter
+            crateNode.addChildNode(faceNode)
+        }
+
+        /// The crate drawn from plain boxes: only used if the model can't be loaded.
+        private func buildBoxCrate() {
             let boards = CrateTextures.honeyBoards
             let outer = { (index: Int) in self.woodMaterial(boards[index % boards.count]) }
             let inner = { (index: Int) in self.woodMaterial(boards[index % boards.count], shade: 0.62) }
@@ -404,6 +421,13 @@ struct SceneKitCrateView: UIViewRepresentable {
 
         // MARK: Materials
 
+        nonisolated fileprivate static func configureWood(_ material: SCNMaterial) {
+            material.lightingModel = .blinn
+            material.specular.contents = UIColor(red: 1, green: 0.9, blue: 0.75, alpha: 0.16)
+            material.shininess = 0.18
+            material.diffuse.mipFilter = .linear
+        }
+
         private func woodMaterial(_ image: UIImage, shade: CGFloat = 1) -> SCNMaterial {
             let material = SCNMaterial()
             material.diffuse.contents = image
@@ -416,10 +440,7 @@ struct SceneKitCrateView: UIViewRepresentable {
         }
 
         private func configureWood(_ material: SCNMaterial) {
-            material.lightingModel = .blinn
-            material.specular.contents = UIColor(red: 1, green: 0.9, blue: 0.75, alpha: 0.16)
-            material.shininess = 0.18
-            material.diffuse.mipFilter = .linear
+            Self.configureWood(material)
         }
 
         /// A soft round spot: the shadow under the crate, or the glow that spills out of it.
@@ -747,6 +768,138 @@ struct SceneKitCrateView: UIViewRepresentable {
                 ]), forKey: "rise")
             }
         }
+    }
+}
+
+/// The modelled crate, `Resources/Crate/RecordCrate.usdz`, built in Blender by
+/// `assets/crate/build_record_crate.py`: bevelled pine slats with handholds cut through the sides,
+/// walnut corner posts, a planked floor, steel corner brackets with rivets and nail heads. The
+/// wood's grain and shading are baked into its textures.
+///
+/// It's loaded once and cloned for every crate on screen, so a list of crates shares one copy of
+/// the geometry and textures. The model's flat front face is taken off and replaced, per crate,
+/// with a plane carrying that crate's artist label.
+enum RecordCrateModel {
+    struct Instance {
+        let node: SCNNode
+        /// The front face's centre and size in the crate's own space (origin = middle of the floor).
+        let frontCenter: SCNVector3
+        let frontSize: CGSize
+    }
+
+    private struct Prototype {
+        let node: SCNNode
+        let frontCenter: SCNVector3
+        let frontSize: CGSize
+    }
+
+    private static let prototype: Prototype? = load()
+
+    static func makeInstance() -> Instance? {
+        guard let prototype else { return nil }
+        return Instance(node: prototype.node.clone(), frontCenter: prototype.frontCenter, frontSize: prototype.frontSize)
+    }
+
+    private static func load() -> Prototype? {
+        guard let url = Bundle.main.url(forResource: "RecordCrate", withExtension: "usdz") else {
+            print("RecordCrateModel: RecordCrate.usdz is not in the app bundle; drawing the crate from boxes")
+            return nil
+        }
+        let loaded: SCNScene
+        do {
+            loaded = try SCNScene(url: url, options: [.checkConsistency: false])
+        } catch {
+            print("RecordCrateModel: couldn't load RecordCrate.usdz (\(error)); drawing the crate from boxes")
+            return nil
+        }
+
+        let container = SCNNode()
+        for child in Array(loaded.rootNode.childNodes) {
+            child.removeFromParentNode()
+            container.addChildNode(child)
+        }
+
+        var frontFace: SCNNode?
+        container.enumerateHierarchy { node, _ in
+            guard let geometry = node.geometry else { return }
+            switch partName(of: node) {
+            case "CrateFrontFace":
+                frontFace = node
+            case "CrateSteel":
+                let steel = SCNMaterial()
+                steel.lightingModel = .blinn
+                steel.diffuse.contents = UIColor(red: 0.24, green: 0.23, blue: 0.24, alpha: 1)
+                steel.specular.contents = UIColor(white: 0.85, alpha: 1)
+                steel.shininess = 0.55
+                geometry.materials = [steel]
+            default:
+                // The wood keeps its baked colour and normal maps, lit the same way as the rest of
+                // the scene.
+                for material in geometry.materials {
+                    SceneKitCrateView.Coordinator.configureWood(material)
+                    material.diffuse.maxAnisotropy = 4
+                    material.metalness.contents = nil
+                    material.roughness.contents = nil
+                }
+            }
+        }
+
+        guard let frontFace else {
+            print("RecordCrateModel: the model has no CrateFrontFace; drawing the crate from boxes")
+            return nil
+        }
+        let face = bounds(of: frontFace, in: container)
+        frontFace.removeFromParentNode()
+
+        // Make sure the model came in at the size and orientation the scene is laid out for: Y up,
+        // the floor at 0, the front facing +Z. Otherwise the sleeves and cards wouldn't fit.
+        let all = bounds(of: container, in: container)
+        let size = SCNVector3(all.max.x - all.min.x, all.max.y - all.min.y, all.max.z - all.min.z)
+        let frontZ = (face.min.z + face.max.z) / 2
+        guard abs(size.x - 1.48) < 0.1, abs(size.y - 0.98) < 0.06, abs(size.z - 1.14) < 0.1,
+              abs(all.min.y) < 0.03, frontZ > 0.5 else {
+            print("RecordCrateModel: unexpected model size \(size) / front at z \(frontZ); drawing the crate from boxes")
+            return nil
+        }
+
+        return Prototype(
+            node: container,
+            frontCenter: SCNVector3((face.min.x + face.max.x) / 2, (face.min.y + face.max.y) / 2, face.max.z + 0.0005),
+            frontSize: CGSize(width: CGFloat(face.max.x - face.min.x), height: CGFloat(face.max.y - face.min.y))
+        )
+    }
+
+    /// The model part a node belongs to: its own name or its parent's (USD puts each mesh inside
+    /// a transform node of the same name).
+    private static func partName(of node: SCNNode) -> String {
+        var current: SCNNode? = node
+        while let candidate = current {
+            for part in ["CrateFrontFace", "CrateSteel", "CrateWood"] where candidate.name?.hasPrefix(part) == true {
+                return part
+            }
+            current = candidate.parent
+        }
+        return ""
+    }
+
+    /// The box around every mesh under `node`, in `space`'s coordinates.
+    private static func bounds(of node: SCNNode, in space: SCNNode) -> (min: SCNVector3, max: SCNVector3) {
+        var low = SCNVector3(Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude)
+        var high = SCNVector3(-Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude)
+        node.enumerateHierarchy { child, _ in
+            guard child.geometry != nil else { return }
+            let (a, b) = child.boundingBox
+            for x in [a.x, b.x] {
+                for y in [a.y, b.y] {
+                    for z in [a.z, b.z] {
+                        let p = space.convertPosition(SCNVector3(x, y, z), from: child)
+                        low = SCNVector3(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
+                        high = SCNVector3(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
+                    }
+                }
+            }
+        }
+        return (low, high)
     }
 }
 
