@@ -157,7 +157,7 @@ struct ProfileView: View {
                                     .padding(.bottom, 30)
                             }
                             
-                            JukeboxStationStrip(ownerId: targetUserId ?? currentUserId) // shows only when the jukebox flag is on and the station has cards
+                            JukeboxStationStrip(ownerId: targetUserId ?? currentUserId) // nothing while the jukebox flag is off; your own shows a set-up row while empty
                             VinylShelfStrip(userId: targetUserId)
                             // Navigation Tabs
                             ProfileTabs(activeTab: $activeTab)

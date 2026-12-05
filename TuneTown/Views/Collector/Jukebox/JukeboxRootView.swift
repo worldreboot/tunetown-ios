@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Entry screen for the Jukebox feature, opened from Home's Play section: the player's own
+/// The Jukebox editor, opened from the station strip on the player's own profile: their
 /// station editor (3 slots filled from their cards), the royalties it has earned, and the songs
 /// they saved from other players' stations.
 struct JukeboxRootView: View {

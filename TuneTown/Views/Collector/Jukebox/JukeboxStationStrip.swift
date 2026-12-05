@@ -2,10 +2,12 @@ import SwiftUI
 
 /// A player's jukebox at the top of their profile: it plays the station's songs back to back,
 /// and lets a visitor like the station (heart) or save a song they don't own (+). Both pay the
-/// visitor and the owner royalties. On your own profile it only plays.
+/// visitor and the owner royalties. On your own profile it plays and has an Edit button that
+/// opens the station editor; while your station is empty it shows a "set up" row instead. This is
+/// the only way into the editor (the jukebox has no tile on Home).
 ///
-/// Shows nothing while the jukebox flag is off or the station is empty, so ProfileView can always
-/// include it.
+/// Shows nothing while the jukebox flag is off, or on someone else's profile while their station
+/// is empty, so ProfileView can always include it.
 struct JukeboxStationStrip: View {
     let ownerId: String?
 
@@ -15,6 +17,7 @@ struct JukeboxStationStrip: View {
     @State private var isReacting = false
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
+    @State private var isEditing = false
 
     var body: some View {
         // A VStack (not a Group) so the load task runs even while nothing is shown.
@@ -23,9 +26,19 @@ struct JukeboxStationStrip: View {
                 content(station)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 20)
+            } else if flags.isOn(.jukebox), let station, station.isMine {
+                setUpRow
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 20)
             }
         }
         .task(id: ownerId) { await load() }
+        .fullScreenCover(isPresented: $isEditing, onDismiss: {
+            // The editor may have changed the station.
+            Task { await load() }
+        }) {
+            HomeGameCover(game: .jukebox) { isEditing = false }
+        }
         .onDisappear {
             playback.stop()
             toastTask?.cancel()
@@ -33,6 +46,41 @@ struct JukeboxStationStrip: View {
     }
 
     // MARK: - Layout
+
+    /// Your own profile with an empty station: one row that opens the editor.
+    private var setUpRow: some View {
+        Button {
+            isEditing = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "hifispeaker.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(CollectorStyle.pink)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Color.white.opacity(0.08)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Set up your jukebox")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(.white)
+                    Text("Pick cards for visitors to hear on your profile")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.white.opacity(0.65))
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.white.opacity(0.5))
+            }
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(CollectorStyle.panel)
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(CollectorStyle.pink.opacity(0.35), lineWidth: 1))
+            )
+        }
+        .buttonStyle(.plain)
+    }
 
     private func content(_ station: JukeboxStation) -> some View {
         let card = currentCard(in: station)
@@ -50,6 +98,21 @@ struct JukeboxStationStrip: View {
                 Text("\(station.likeCount)")
                     .font(.system(size: 11, weight: .bold))
                     .accessibilityLabel("\(station.likeCount) likes")
+                if station.isMine {
+                    Button {
+                        playback.stop()
+                        isEditing = true
+                    } label: {
+                        Text("Edit")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color.white.opacity(0.14)))
+                    }
+                    .padding(.leading, 6)
+                    .accessibilityLabel("Edit your jukebox")
+                }
             }
             .foregroundColor(.white.opacity(0.6))
 
