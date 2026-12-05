@@ -179,7 +179,8 @@ enum LockedCrateModel {
 
     private static func load() -> Prototype? {
         func fail(_ reason: String) -> Prototype? {
-            print("LockedCrateModel: \(reason); drawing the crate from boxes")
+            // NSLog so it shows in the device log, not only in a debugger.
+            NSLog("LockedCrateModel: %@; drawing the crate from boxes", reason)
             return nil
         }
         guard let modelURL = Bundle.main.url(forResource: "LockedCrate", withExtension: "usdz"),
@@ -202,6 +203,14 @@ enum LockedCrateModel {
             child.removeFromParentNode()
             model.addChildNode(child)
         }
+        var names: [String] = []
+        var materials = Set<String>()
+        model.enumerateHierarchy { child, _ in
+            if names.count < 12 { names.append(child.name ?? "-") }
+            for material in child.geometry?.materials ?? [] { materials.insert(material.name ?? "-") }
+        }
+        NSLog("LockedCrateModel: loaded %ld nodes; first %@; materials %@",
+              names.count, names.joined(separator: ","), materials.sorted().joined(separator: ","))
         styleMaterials(in: model)
 
         let bodyWidth = data.body.max[0] - data.body.min[0]
@@ -222,9 +231,11 @@ enum LockedCrateModel {
         // Check the model came in upright: the body should stand on the floor, as tall as the data
         // says. Blender (x, y, z) is SceneKit (x, z, -y).
         guard let body = findPart("CrateBody", in: node) else { return fail("the model has no CrateBody") }
+        // Measured in the scaling node's own space, which is still the model's units (the node's
+        // scale only applies to how it sits in its parent).
         let (low, high) = bounds(of: body, in: node)
-        let height = (high.y - low.y) / scale
-        guard abs(height - bodyHeight) < 0.05, abs(low.y) / scale < 0.05 else {
+        let height = high.y - low.y
+        guard abs(height - bodyHeight) < 0.05, abs(low.y) < 0.05 else {
             return fail("the crate came in the wrong way up (height \(height), floor \(low.y))")
         }
 
@@ -239,6 +250,8 @@ enum LockedCrateModel {
             (labelTop - labelHeight / 2) * scale,
             (-planks.min[1] + 0.003) * scale
         )
+
+        NSLog("LockedCrateModel: ready, %ld moving parts, crate height %.2f", tracks.count, Double(height))
 
         // The static copy: everything merged into one node, scaled the same way.
         let flattened = SCNNode()
