@@ -322,12 +322,18 @@ struct CardGridPickerView: View {
         let revealed: CratePeek? = state.peek(at: index, attribute: attribute)
         let isLoading: Bool = viewModel.peekingKey == "\(index)-\(attribute)"
         let title: String = attribute == "bpm" ? "BPM" : attribute.capitalized
-        let icon: String = attribute == "year" ? "calendar" : attribute == "bpm" ? "metronome" : "opticaldisc"
+        let icon: String = attribute == "year" ? "calendar"
+            : attribute == "bpm" ? "metronome"
+            : attribute == "cover" ? "photo" : "opticaldisc"
+        let coverGrid = revealed?.coverGrid
         let cost: Double = state.nextPeekCost ?? 0
         let fill: Color = revealed != nil
             ? stickerColor(attribute).opacity(revealed?.isUnknown == true ? 0.55 : 1)
             : Color.white.opacity(0.12)
-        let label: String = revealed.map { $0.isUnknown ? "\(title): unknown" : $0.attribute == "album" ? $0.spokenText : "\(title): \($0.value)" } ?? "Peek at the \(title)"
+        let label: String = revealed.map {
+            $0.attribute == "album" || $0.attribute == "cover" ? $0.spokenText
+                : $0.isUnknown ? "\(title): unknown" : "\(title): \($0.value)"
+        } ?? "Peek at the \(title)"
         let hint: String = revealed != nil ? "" : cost > 0 ? "Costs \(Int(cost)) coins" : "Free"
 
         return Button {
@@ -336,6 +342,10 @@ struct CardGridPickerView: View {
             HStack(spacing: 5) {
                 if isLoading {
                     ProgressView().tint(.white).scaleEffect(0.7)
+                } else if let coverGrid {
+                    PixelCoverView(side: coverGrid.side, colors: coverGrid.colors)
+                        .frame(width: 22, height: 22)
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
                 } else {
                     Image(systemName: icon)
                         .font(.system(size: 11, weight: .bold))
@@ -507,9 +517,44 @@ struct CardGridPickerView: View {
 /// The sticker colour for a peeked fact, as on Crate Digging's sleeves.
 private func stickerColor(_ attribute: String) -> Color {
     switch attribute {
+    case "cover": return .white
     case "year": return CollectorStyle.gold
     case "bpm": return Color(red: 0.45, green: 0.9, blue: 1.0)
     default: return CollectorStyle.pink
+    }
+}
+
+/// A cover peek: a part of the cover as big square pixels. `colors` holds `side` × `side` cells,
+/// row by row from the top left, each 0xRRGGBB.
+private struct PixelCoverView: View {
+    let side: Int
+    let colors: [UInt32]
+
+    var body: some View {
+        Canvas { context, size in
+            guard side > 0, colors.count == side * side else { return }
+            let cellWidth = size.width / CGFloat(side)
+            let cellHeight = size.height / CGFloat(side)
+            for row in 0..<side {
+                for column in 0..<side {
+                    let rgb = colors[row * side + column]
+                    let color = Color(
+                        red: Double((rgb >> 16) & 0xff) / 255,
+                        green: Double((rgb >> 8) & 0xff) / 255,
+                        blue: Double(rgb & 0xff) / 255
+                    )
+                    // Slightly oversized so no hairlines show between cells.
+                    let rect = CGRect(
+                        x: CGFloat(column) * cellWidth,
+                        y: CGFloat(row) * cellHeight,
+                        width: cellWidth + 0.5,
+                        height: cellHeight + 0.5
+                    )
+                    context.fill(Path(rect), with: .color(color))
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -723,6 +768,16 @@ private struct CardBackView: View {
     private var stickerStack: some View {
         VStack(alignment: .leading, spacing: max(2, width * 0.015)) {
             ForEach(stickers, id: \.self) { peek in
+                if let grid = peek.coverGrid {
+                    // The cover peek is a picture, not words: the pixelated part, like a photo
+                    // stuck to the card.
+                    PixelCoverView(side: grid.side, colors: grid.colors)
+                        .frame(width: width * 0.36, height: width * 0.36)
+                        .clipShape(RoundedRectangle(cornerRadius: width * 0.02))
+                        .padding(width * 0.018)
+                        .background(RoundedRectangle(cornerRadius: width * 0.03).fill(Color.white))
+                        .rotationEffect(.degrees(-3))
+                } else {
                 Text(peek.stickerText)
                     .font(.system(size: max(8, width * 0.075), weight: .heavy, design: .rounded))
                     .foregroundColor(.black.opacity(0.85))
@@ -737,6 +792,7 @@ private struct CardBackView: View {
                             .fill(stickerColor(peek.attribute).opacity(peek.isUnknown ? 0.7 : 1))
                     )
                     .rotationEffect(.degrees(-3))
+                }
             }
         }
         .padding(.leading, inset + width * 0.02)

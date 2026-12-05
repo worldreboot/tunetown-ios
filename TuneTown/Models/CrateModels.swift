@@ -382,6 +382,7 @@ struct CratePeek: Codable, Hashable {
         switch attribute {
         case "year": return isUnknown ? "Year ?" : value
         case "bpm": return isUnknown ? "BPM ?" : "\(value) BPM"
+        case "cover": return coverGrid == nil ? "Cover ?" : "Cover"
         default:
             if isUnknown { return "Album ?" }
             guard isBlanks else { return value }
@@ -391,8 +392,29 @@ struct CratePeek: Codable, Hashable {
         }
     }
 
+    /// A cover peek: a part of the cover as a square grid of colours, row by row from the top
+    /// left, each 0xRRGGBB. The server sends "8:" and then a six-digit hex colour for each cell.
+    var coverGrid: (side: Int, colors: [UInt32])? {
+        guard attribute == "cover" else { return nil }
+        let parts = value.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2, let side = Int(parts[0]), (2...32).contains(side) else { return nil }
+        let hex = Array(parts[1].utf8)
+        guard hex.count == side * side * 6 else { return nil }
+        var colors: [UInt32] = []
+        colors.reserveCapacity(side * side)
+        for cell in 0..<(side * side) {
+            guard let text = String(bytes: hex[(cell * 6)..<(cell * 6 + 6)], encoding: .utf8),
+                  let color = UInt32(text, radix: 16) else { return nil }
+            colors.append(color)
+        }
+        return (side, colors)
+    }
+
     /// The same fact for VoiceOver: "Album: 2 words, 4, 5 letters".
     var spokenText: String {
+        if attribute == "cover" {
+            return coverGrid == nil ? "Cover: unknown" : "Cover: a pixelated part of it is showing"
+        }
         guard isBlanks else { return stickerText }
         let lengths = value.split(separator: " ").map(\.count)
         let words = lengths.count == 1 ? "1 word" : "\(lengths.count) words"
