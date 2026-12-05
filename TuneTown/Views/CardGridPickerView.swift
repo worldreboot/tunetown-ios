@@ -694,13 +694,9 @@ private struct CardBackView: View {
         )
     }
 
-    /// The tune64 icon, ringed like a record's label.
+    /// The tune64 icon, at the centre of the record grooves.
     private var medallion: some View {
         ZStack {
-            Circle()
-                .fill(Color.black.opacity(0.35))
-            Circle()
-                .strokeBorder(rimGradient, lineWidth: max(1, width * 0.012))
             if let icon = Tune64Icon.image {
                 Image(uiImage: icon)
                     .resizable()
