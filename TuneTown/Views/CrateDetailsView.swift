@@ -1831,10 +1831,17 @@ struct Pack3DRevealView: View {
             Color.black.ignoresSafeArea()
 
             // Once the pack is open, a glow in the pulled card's rarity color hints at what's inside.
-            RarityRevealGlow(
-                rarityTier: viewModel.winnerDrop?.rarityTier,
-                isActive: phase == .opening && viewModel.winnerDrop != nil
-            )
+            // It is drawn as an overlay because it is wider than the screen: placed straight into
+            // this stack it widened the stack, and everything else here (the card grid) was then
+            // laid out to that width and ran off both sides of the screen.
+            Color.clear
+                .overlay(
+                    RarityRevealGlow(
+                        rarityTier: viewModel.winnerDrop?.rarityTier,
+                        isActive: phase == .opening && viewModel.winnerDrop != nil
+                    )
+                )
+                .allowsHitTesting(false)
 
             let configuration = Pack3DConfiguration(
                 imageUrl: packImageUrl,

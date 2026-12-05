@@ -364,7 +364,10 @@ struct CardGridPickerView: View {
         ZStack {
             Color.black.opacity(0.6).ignoresSafeArea()
 
-            RarityRevealGlow(rarityTier: winner.rarityTier, isActive: pickedFaceUp)
+            // An overlay, so the glow (wider than the screen) doesn't widen this stack.
+            Color.clear
+                .overlay(RarityRevealGlow(rarityTier: winner.rarityTier, isActive: pickedFaceUp))
+                .allowsHitTesting(false)
 
             VStack(spacing: 14) {
                 Text(RarityColors.displayName(for: winner.rarityTier).uppercased())
