@@ -46,7 +46,7 @@ struct SceneKitCrateView: UIViewRepresentable {
     var phase: CrateScenePhase = .idle
     /// -1...1 on each axis, from the player dragging the crate.
     var tilt: CGPoint = .zero
-    /// 0...1 while the player is swiping up to open: the sleeves lift a little with the finger.
+    /// 0...1 while the player is swiping up to open: the lid lifts a little with the finger.
     var lift: CGFloat = 0
 
     func makeCoordinator() -> Coordinator {
@@ -100,6 +100,12 @@ struct SceneKitCrateView: UIViewRepresentable {
         private let shadowNode = SCNNode()
         private let interiorLight = SCNNode()
         private let discNode = SCNNode()
+        /// The modelled crate's lid, popped off when it opens. Nil for the crate drawn from boxes,
+        /// which is open at the top.
+        private var lidNode: SCNNode?
+        private var lidRest = SCNVector3Zero
+        /// While the lid is on, the sleeves are squashed down so they fit inside the closed crate.
+        private let closedSleeveScale = SCNVector3(1, 0.38, 1)
 
         private let frontMaterial = SCNMaterial()
         private var sleeveNodes: [SCNNode] = []
@@ -228,6 +234,10 @@ struct SceneKitCrateView: UIViewRepresentable {
                 return
             }
             crateNode.addChildNode(model.node)
+            if let lid = model.lid {
+                lidNode = lid
+                lidRest = lid.position
+            }
             // The artist's label goes where the model's flat front face was.
             let face = SCNPlane(width: model.frontSize.width, height: model.frontSize.height)
             frontMaterial.diffuse.contents = CrateTextures.blankFront
@@ -552,7 +562,13 @@ struct SceneKitCrateView: UIViewRepresentable {
                 Float(tilt.x * 0.42),
                 Float(-tilt.x * 0.05)
             )
-            sleevesNode.position = SCNVector3(0, Float(lift * 0.16), 0)
+            if let lidNode {
+                // The lid creaks up and tips back a little with the finger.
+                lidNode.position = SCNVector3(lidRest.x, lidRest.y + Float(lift * 0.07), lidRest.z - Float(lift * 0.02))
+                lidNode.eulerAngles = SCNVector3(Float(-lift * 0.12), 0, 0)
+            } else {
+                sleevesNode.position = SCNVector3(0, Float(lift * 0.16), 0)
+            }
             if style == .stage {
                 glowNode.opacity = lift * 0.45
                 interiorLight.light?.intensity = lift * 420
@@ -601,9 +617,22 @@ struct SceneKitCrateView: UIViewRepresentable {
                 node.isHidden = true
             }
             glowNode.removeAllActions()
+            sleevesNode.removeAllActions()
+            // With the lid on, the sleeves are squashed down inside and hidden.
+            sleevesNode.scale = lidNode == nil ? SCNVector3(1, 1, 1) : closedSleeveScale
+            sleevesNode.isHidden = lidNode != nil
+            if let lidNode {
+                lidNode.removeAllActions()
+                lidNode.isHidden = false
+                lidNode.opacity = 1
+            }
 
             SCNTransaction.begin()
             SCNTransaction.animationDuration = animated ? 0.35 : 0
+            if let lidNode {
+                lidNode.position = lidRest
+                lidNode.eulerAngles = SCNVector3Zero
+            }
             swayNode.position = SCNVector3Zero
             swayNode.eulerAngles = SCNVector3Zero
             crateNode.position = SCNVector3Zero
@@ -667,6 +696,33 @@ struct SceneKitCrateView: UIViewRepresentable {
             squash.keyTimes = [0, 0.15, 0.45, 0.75, 1]
             squash.duration = 0.5
             crateNode.addAnimation(squash, forKey: "squash")
+
+            // The lid pops off, flips and flies away behind the crate; the records spring up.
+            if let lidNode {
+                let pop = SCNAction.group([
+                    .move(by: SCNVector3(0, 0.45, -0.12), duration: 0.2),
+                    .rotateBy(x: -0.7, y: 0.25, z: 0.12, duration: 0.2)
+                ])
+                pop.timingMode = .easeOut
+                let fly = SCNAction.group([
+                    .move(by: SCNVector3(0.25, 0.55, -1.7), duration: 0.45),
+                    .rotateBy(x: -1.8, y: 0.4, z: 0.35, duration: 0.45),
+                    .fadeOut(duration: 0.4)
+                ])
+                fly.timingMode = .easeIn
+                lidNode.runAction(.sequence([.wait(duration: 0.04), pop, fly, .hide()]), forKey: "pop")
+
+                let closedY = closedSleeveScale.y
+                let growTime = 0.34
+                let grow = SCNAction.customAction(duration: growTime) { node, elapsed in
+                    // Ease out with a little overshoot, like the records springing up.
+                    let t = Float(min(1, elapsed / CGFloat(growTime))) - 1
+                    let eased = 1 + 2.70158 * t * t * t + 1.70158 * t * t
+                    node.scale = SCNVector3(1, closedY + (1 - closedY) * eased, 1)
+                }
+                sleevesNode.isHidden = false
+                sleevesNode.runAction(.sequence([.wait(duration: 0.1), grow]), forKey: "grow")
+            }
 
             // The sleeves jump and part; the record slides back into its sleeve.
             for (index, node) in sleeveNodes.enumerated() {
@@ -772,20 +828,26 @@ struct SceneKitCrateView: UIViewRepresentable {
 }
 
 /// The modelled crate, `Resources/Crate/RecordCrate.usdz`, built in Blender by
-/// `assets/crate/build_record_crate.py`: bevelled pine slats with handholds cut through the sides,
-/// walnut corner posts, a planked floor, steel corner brackets with rivets and nail heads. The
-/// wood's grain and shading are baked into its textures.
+/// `assets/crate/build_record_crate.py`:
+/// a chunky supply crate with a nailed-down lid, a raised plank frame and diagonal braces on its
+/// faces, steel caps on every corner and a carry handle on each side. The wood's painted colour,
+/// worn edges and shading are baked into its textures.
 ///
 /// It's loaded once and cloned for every crate on screen, so a list of crates shares one copy of
-/// the geometry and textures. The model's flat front face is taken off and replaced, per crate,
-/// with a plane carrying that crate's artist label.
+/// the geometry and textures. The model's recessed front panel is taken off and replaced, per
+/// crate, with a plane carrying that crate's artist label. The lid is gathered under one node so
+/// the scene can pop it off.
 enum RecordCrateModel {
     struct Instance {
         let node: SCNNode
         /// The front face's centre and size in the crate's own space (origin = middle of the floor).
         let frontCenter: SCNVector3
         let frontSize: CGSize
+        /// The lid, pivoting about its own centre. Nil if the model has none.
+        let lid: SCNNode?
     }
+
+    private static let lidName = "CrateLidPivot"
 
     private struct Prototype {
         let node: SCNNode
@@ -797,7 +859,13 @@ enum RecordCrateModel {
 
     static func makeInstance() -> Instance? {
         guard let prototype else { return nil }
-        return Instance(node: prototype.node.clone(), frontCenter: prototype.frontCenter, frontSize: prototype.frontSize)
+        let node = prototype.node.clone()
+        return Instance(
+            node: node,
+            frontCenter: prototype.frontCenter,
+            frontSize: prototype.frontSize,
+            lid: node.childNode(withName: lidName, recursively: false)
+        )
     }
 
     private static func load() -> Prototype? {
@@ -820,12 +888,15 @@ enum RecordCrateModel {
         }
 
         var frontFace: SCNNode?
+        var lidParts: [SCNNode] = []
         container.enumerateHierarchy { node, _ in
             guard let geometry = node.geometry else { return }
-            switch partName(of: node) {
+            let part = partName(of: node)
+            if part.hasPrefix("CrateLid") { lidParts.append(node) }
+            switch part {
             case "CrateFrontFace":
                 frontFace = node
-            case "CrateSteel":
+            case "CrateSteel", "CrateLidSteel":
                 let steel = SCNMaterial()
                 steel.lightingModel = .blinn
                 steel.diffuse.contents = UIColor(red: 0.24, green: 0.23, blue: 0.24, alpha: 1)
@@ -851,12 +922,33 @@ enum RecordCrateModel {
         let face = bounds(of: frontFace, in: container)
         frontFace.removeFromParentNode()
 
+        // Gather the lid's meshes under one node at the lid's centre, keeping where they are.
+        if !lidParts.isEmpty {
+            var low = SCNVector3(Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude)
+            var high = SCNVector3(-Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude)
+            for part in lidParts {
+                let box = bounds(of: part, in: container)
+                low = SCNVector3(min(low.x, box.min.x), min(low.y, box.min.y), min(low.z, box.min.z))
+                high = SCNVector3(max(high.x, box.max.x), max(high.y, box.max.y), max(high.z, box.max.z))
+            }
+            let lid = SCNNode()
+            lid.name = lidName
+            lid.position = SCNVector3((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
+            container.addChildNode(lid)
+            for part in lidParts {
+                let transform = container.convertTransform(SCNMatrix4Identity, from: part)
+                part.removeFromParentNode()
+                lid.addChildNode(part)
+                part.transform = lid.convertTransform(transform, from: container)
+            }
+        }
+
         // Make sure the model came in at the size and orientation the scene is laid out for: Y up,
         // the floor at 0, the front facing +Z. Otherwise the sleeves and cards wouldn't fit.
         let all = bounds(of: container, in: container)
         let size = SCNVector3(all.max.x - all.min.x, all.max.y - all.min.y, all.max.z - all.min.z)
         let frontZ = (face.min.z + face.max.z) / 2
-        guard abs(size.x - 1.48) < 0.1, abs(size.y - 0.98) < 0.06, abs(size.z - 1.14) < 0.1,
+        guard (1.45...1.8).contains(size.x), (0.95...1.2).contains(size.y), (1.1...1.35).contains(size.z),
               abs(all.min.y) < 0.03, frontZ > 0.5 else {
             print("RecordCrateModel: unexpected model size \(size) / front at z \(frontZ); drawing the crate from boxes")
             return nil
@@ -874,7 +966,7 @@ enum RecordCrateModel {
     private static func partName(of node: SCNNode) -> String {
         var current: SCNNode? = node
         while let candidate = current {
-            for part in ["CrateFrontFace", "CrateSteel", "CrateWood"] where candidate.name?.hasPrefix(part) == true {
+            for part in ["CrateFrontFace", "CrateLidSteel", "CrateLidWood", "CrateSteel", "CrateWood"] where candidate.name?.hasPrefix(part) == true {
                 return part
             }
             current = candidate.parent

@@ -161,7 +161,8 @@ enum CrateTextures {
 
     // MARK: - Front panel
 
-    static let frontSize = CGSize(width: 1024, height: 688)
+    /// The shape of the modelled crate's recessed front panel (1.26 x 0.78).
+    static let frontSize = CGSize(width: 1024, height: 634)
 
     /// The front panel before the artist's label is known: planks, the stencil and a blank label
     /// with a record drawn on it. Shared by every crate until its own label is ready.

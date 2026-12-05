@@ -7,16 +7,20 @@ Runs with Blender's Python module, no Blender install needed:
     bpyenv/Scripts/python assets/crate/build_record_crate.py --out TuneTown/Resources/Crate \
         [--preview preview.png] [--size 2048]
 
-What it makes, in the app's units (1 unit = 1 m, origin = middle of the crate's floor, +Z = front):
-  - CrateWood: every board as one mesh. Bevelled slats, real handholds cut through the top side
-    boards, walnut corner posts and a planked floor. The wood is procedural, baked with Cycles into
-    one colour map (with ambient occlusion multiplied in) and one normal map for the grain.
-  - CrateSteel: corner brackets with rivets, and nail heads where the slats meet the posts.
-  - CrateFrontFace: the flat outside of the front panel. The app replaces it with the artist's
-    label texture, so it is a separate mesh with nothing baked on it.
+A chunky, cartoon-style supply crate: a closed box of thick planks, a raised plank frame round
+every face with a diagonal brace across the back, sides and lid, heavy steel caps on all eight
+corners and a steel carry handle on each side. The lid is a separate part, so the app can pop it
+off when the crate is opened. The wood is painted rather than realistic: warm flat colours, soft
+grain, lighter worn edges and darker crevices, all baked into one colour map and one normal map.
 
-The crate's size matches what SceneKitCrateView expects (1.46 x 0.98 x 1.12), so the record
-sleeves and cards the app adds still fit inside.
+The parts, in the app's units (1 unit = 1 m, origin = middle of the crate's floor, +Y up, +Z front):
+  - CrateWood / CrateSteel: the box and its metalwork.
+  - CrateLidWood / CrateLidSteel: the lid and its corner caps.
+  - CrateFrontFace: the recessed front panel inside the frame. The app replaces it with the
+    artist's label texture, so nothing is baked on it.
+
+The inside of the box is the size SceneKitCrateView expects (1.46 x 0.98 x 1.12), so the record
+sleeves and cards the app adds still fit.
 """
 
 import argparse
@@ -33,13 +37,17 @@ from mathutils import Matrix, Vector
 
 # Blender is Z-up with the front of the crate facing -Y. The exporter turns that into Y-up with
 # the front facing +Z, which is what the app uses.
-W, H, D = 1.46, 0.98, 1.12
-B = 0.055  # board thickness
-GAP = 0.05  # gap between slats
-SLAT_H = (H - GAP * 2 - 0.02) / 3
+W, H, D = 1.46, 0.98, 1.12  # the box's panels (the frame, caps and lid sit outside this)
+P = 0.05  # panel thickness
+T = 0.04  # how far the frame boards stand proud of the panels
+F = 0.1  # frame board width
+GROOVE = 0.007  # gap between planks
 POST = 0.075
-BRACKET = 0.15
-PLATE = 0.008
+LID_GAP = 0.002
+LID_BOTTOM = H + LID_GAP
+LID_TOP = LID_BOTTOM + P + T
+CAP = 0.17  # corner cap size
+CAP_T = 0.012  # corner cap thickness
 
 
 def srgb(r, g, b):
@@ -48,9 +56,9 @@ def srgb(r, g, b):
     return (lin(r), lin(g), lin(b), 1.0)
 
 
-HONEY = dict(light=srgb(0.80, 0.56, 0.32), dark=srgb(0.66, 0.43, 0.23), grain=srgb(0.36, 0.20, 0.09))
-AMBER = dict(light=srgb(0.70, 0.45, 0.25), dark=srgb(0.55, 0.34, 0.18), grain=srgb(0.30, 0.16, 0.07))
-WALNUT = dict(light=srgb(0.45, 0.28, 0.16), dark=srgb(0.32, 0.19, 0.10), grain=srgb(0.16, 0.09, 0.04))
+# Warm, saturated, painted-looking wood.
+HONEY = dict(light=srgb(0.88, 0.62, 0.34), dark=srgb(0.74, 0.48, 0.23), grain=srgb(0.52, 0.30, 0.13))
+AMBER = dict(light=srgb(0.76, 0.46, 0.23), dark=srgb(0.62, 0.35, 0.16), grain=srgb(0.42, 0.21, 0.09))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -114,30 +122,6 @@ def board(name, size, loc, material, bevel_width=0.006):
     return obj
 
 
-def stadium_cutter(length_axis, length, height, thickness, loc):
-    """A rounded slot ("stadium") used to cut the handholds, long along `length_axis` (0=X, 1=Y)."""
-    size = [0, 0, height]
-    size[length_axis] = length
-    size[1 - length_axis] = thickness
-    bm = box_bm(size, loc)
-    # Round the four edges that run through the board, so the slot has half-circle ends.
-    through = Vector((0, 0, 0))
-    through[1 - length_axis] = 1
-    edges = [e for e in bm.edges if abs((e.verts[0].co - e.verts[1].co).normalized().dot(through)) > 0.99]
-    bmesh.ops.bevel(bm, geom=edges, offset=height / 2 - 0.0005, segments=12, profile=0.5, affect='EDGES')
-    obj = new_object("Cutter", bm)
-    obj.hide_render = True
-    return obj
-
-
-def cut(obj, cutter):
-    mod = obj.modifiers.new("Cut", 'BOOLEAN')
-    mod.operation = 'DIFFERENCE'
-    mod.solver = 'EXACT'
-    mod.object = cutter
-    apply_modifiers(obj)
-
-
 # ---------------------------------------------------------------------------------------------
 # Materials
 
@@ -197,20 +181,20 @@ def wood_material(name, grain_axis, tone, alt_tone=None):
     links.new(combine.outputs[0], offset.inputs[2])
 
     mapping = nodes.new("ShaderNodeMapping")
-    stretch = [7.0, 7.0, 7.0]
-    stretch[grain_axis] = 0.3
+    stretch = [4.0, 4.0, 4.0]
+    stretch[grain_axis] = 0.25
     mapping.inputs["Scale"].default_value = stretch
     links.new(offset.outputs[0], mapping.inputs["Vector"])
 
     streak = nodes.new("ShaderNodeTexNoise")
-    streak.inputs["Scale"].default_value = 1.4
-    streak.inputs["Detail"].default_value = 3.0
-    streak.inputs["Distortion"].default_value = 0.2
+    streak.inputs["Scale"].default_value = 1.0
+    streak.inputs["Detail"].default_value = 1.5
+    streak.inputs["Distortion"].default_value = 0.15
     links.new(mapping.outputs[0], streak.inputs["Vector"])
 
     rings_scale = nodes.new("ShaderNodeMath")
     rings_scale.operation = 'MULTIPLY'
-    rings_scale.inputs[1].default_value = 7.0
+    rings_scale.inputs[1].default_value = 4.5
     links.new(streak.outputs["Fac"], rings_scale.inputs[0])
     rings = nodes.new("ShaderNodeMath")
     rings.operation = 'FRACT'
@@ -241,7 +225,7 @@ def wood_material(name, grain_axis, tone, alt_tone=None):
     fibre.inputs["Scale"].default_value = 3.0
     fibre.inputs["Detail"].default_value = 2.0
     links.new(fibre_map.outputs[0], fibre.inputs["Vector"])
-    fibre_tone = ramp(nodes, links, fibre.outputs["Fac"], [(0.3, (0.9, 0.9, 0.9, 1)), (0.7, (1.0, 1.0, 1.0, 1))])
+    fibre_tone = ramp(nodes, links, fibre.outputs["Fac"], [(0.3, (0.94, 0.94, 0.94, 1)), (0.7, (1.0, 1.0, 1.0, 1))])
     color = mix_rgb(nodes, links, 1.0, color, fibre_tone, blend='MULTIPLY')
 
     # Each board a touch lighter or darker than its neighbours.
@@ -253,10 +237,27 @@ def wood_material(name, grain_axis, tone, alt_tone=None):
     links.new(info.outputs["Random"], value.inputs[0])
     links.new(value.outputs[0], shade.inputs["Value"])
     links.new(color, shade.inputs["Color"])
-    links.new(shade.outputs["Color"], bsdf.inputs["Base Color"])
+    color = shade.outputs["Color"]
+
+    # Painted wear: convex edges picked out lighter, found with an inward ambient-occlusion ray.
+    edges = nodes.new("ShaderNodeAmbientOcclusion")
+    edges.inside = True
+    edges.only_local = True
+    edges.samples = 16
+    edges.inputs["Distance"].default_value = 0.025
+    edge_mask = ramp(nodes, links, edges.outputs["AO"], [(0.55, (0.75, 0.75, 0.75, 1)), (0.95, (0.0, 0.0, 0.0, 1))])
+    worn = mix_rgb(nodes, links, 1.0, color, (1.45, 1.38, 1.25, 1), blend='MULTIPLY')
+    color = mix_rgb(nodes, links, edge_mask, color, worn)
+
+    # A soft gradient, lighter at the top, as if lit from above.
+    height_z = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(coords.outputs["Object"], height_z.inputs[0])
+    top_light = ramp(nodes, links, height_z.outputs["Z"], [(0.0, (0.8, 0.78, 0.8, 1)), (1.0, (1.06, 1.05, 1.02, 1))])
+    color = mix_rgb(nodes, links, 1.0, color, top_light, blend='MULTIPLY')
+    links.new(color, bsdf.inputs["Base Color"])
 
     bump = nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.35
+    bump.inputs["Strength"].default_value = 0.2
     bump.inputs["Distance"].default_value = 0.004
     height = ramp(nodes, links, rings.outputs[0], [(0.0, (1, 1, 1, 1)), (0.8, (0.9, 0.9, 0.9, 1)), (0.88, (0.0, 0.0, 0.0, 1)), (0.95, (1, 1, 1, 1))])
     height_mix = mix_rgb(nodes, links, 0.25, height, fibre.outputs["Color"])
@@ -280,70 +281,110 @@ def plain_material(name, color, metallic=0.0, roughness=0.5):
 
 
 def build_wood():
-    wood_x = wood_material("WoodX", 0, HONEY, AMBER)
-    wood_y = wood_material("WoodY", 1, HONEY, AMBER)
-    walnut_z = wood_material("WalnutZ", 2, WALNUT)
-    walnut_x = wood_material("WalnutX", 0, WALNUT)
-    parts = []
+    panel = wood_material("Panel", 0, HONEY)
+    panel_y = wood_material("PanelY", 1, HONEY)
+    frame_x = wood_material("FrameX", 0, AMBER)
+    frame_y = wood_material("FrameY", 1, AMBER)
+    frame_z = wood_material("FrameZ", 2, AMBER)
+    inner = wood_material("Inner", 2, AMBER)
+    body, lid = [], []
 
-    # Front panel: one solid board for the label. Its outside face is split off below.
-    front = board("Front", (W, B, H), (0, -(D / 2 - B / 2), H / 2), wood_x, bevel_width=0.008)
-    parts.append(front)
+    def planks(prefix, count, along, size, center, material, out):
+        """`count` planks side by side across a panel, with a small groove between them.
+        `along` is the axis the planks run along; they're stacked on the next axis that isn't
+        the panel's thin one."""
+        thin = min(range(3), key=lambda i: size[i])
+        stack = next(i for i in (2, 1, 0) if i not in (along, thin))
+        width = (size[stack] - GROOVE * (count - 1)) / count
+        for i in range(count):
+            plank_size = list(size)
+            plank_size[stack] = width
+            loc = list(center)
+            loc[stack] = center[stack] - size[stack] / 2 + width / 2 + i * (width + GROOVE)
+            out.append(board(f"{prefix}{i}", plank_size, loc, material, bevel_width=0.007))
 
-    for row in range(3):
-        z = SLAT_H / 2 + row * (SLAT_H + GAP) + (0.02 if row == 2 else 0)
-        parts.append(board(f"Back{row}", (W, B, SLAT_H), (0, D / 2 - B / 2, z), wood_x))
-        for side in (-1, 1):
-            slat = new_object(f"Side{row}{side}", box_bm((B, D - 2 * B, SLAT_H), (side * (W / 2 - B / 2), 0, z)), wood_y)
-            if row == 2:
-                # The handhold: a rounded slot through the top board on each side.
-                cutter = stadium_cutter(1, 0.36, 0.085, B * 3, (side * (W / 2 - B / 2), 0, z + 0.015))
-                cut(slat, cutter)
-                bpy.data.objects.remove(cutter)
-            bevel(slat, 0.006)
-            parts.append(slat)
+    def frame(prefix, axis, plane, out, materials, diagonal=True):
+        """A frame of boards round a face, standing proud of it. `axis` is the face's normal axis,
+        `plane` = (u_axis, u_size, v_axis, v_size, centre, offset along the normal)."""
+        u, u_size, v, v_size, center, normal = plane
+        mat_u, mat_v = materials
 
+        def loc(du, dv):
+            point = list(center)
+            point[u] += du
+            point[v] += dv
+            point[axis] = normal
+            return point
+
+        def size(su, sv, depth=T):
+            out_size = [0, 0, 0]
+            out_size[u], out_size[v], out_size[axis] = su, sv, depth
+            return out_size
+
+        out.append(board(f"{prefix}A", size(u_size, F), loc(0, -v_size / 2 + F / 2), mat_u, 0.008))
+        out.append(board(f"{prefix}B", size(u_size, F), loc(0, v_size / 2 - F / 2), mat_u, 0.008))
+        out.append(board(f"{prefix}C", size(F, v_size - 2 * F), loc(-u_size / 2 + F / 2, 0), mat_v, 0.008))
+        out.append(board(f"{prefix}D", size(F, v_size - 2 * F), loc(u_size / 2 - F / 2, 0), mat_v, 0.008))
+        if not diagonal:
+            return
+        # The brace runs corner to corner inside the frame, a little thinner so it sits under it.
+        inner_u, inner_v = u_size - 2 * F, v_size - 2 * F
+        length = math.hypot(inner_u, inner_v) + F * 2
+        angle = math.atan2(inner_v, inner_u)
+        brace_size = size(length, F * 0.9, T * 0.8)
+        brace = new_object(f"{prefix}Brace", box_bm(brace_size, (0, 0, 0)), mat_u)
+        # Rotate within the face's plane, then move into place.
+        rotation_axis = 'XYZ'[axis]
+        sign = 1 if (u, v) in ((0, 2), (1, 2), (0, 1)) else -1
+        brace.data.transform(Matrix.Rotation(sign * angle * (-1 if axis == 1 else 1), 4, rotation_axis))
+        # Flush against the panel behind it, so it reads as sitting under the frame.
+        brace.data.transform(Matrix.Translation(loc(0, 0)) @ Matrix.Translation([(T * 0.1 if i == axis else 0) * (-1 if normal > 0 else 1) for i in range(3)]))
+        clip = new_object("Clip", box_bm(size(inner_u, inner_v, T * 4), loc(0, 0)))
+        clip.hide_render = True
+        mod = brace.modifiers.new("Clip", 'BOOLEAN')
+        mod.operation = 'INTERSECT'
+        mod.solver = 'EXACT'
+        mod.object = clip
+        apply_modifiers(brace)
+        bpy.data.objects.remove(clip)
+        bevel(brace, 0.007)
+        out.append(brace)
+
+    # The box: front board (hidden behind the label), planked back and sides, posts and floor.
+    body.append(board("Front", (W, P, H), (0, -(D / 2 - P / 2), H / 2), panel))
+    planks("Back", 3, 0, (W, P, H), (0, D / 2 - P / 2, H / 2), panel, body)
+    for side in (-1, 1):
+        planks(f"Side{side}", 3, 1, (P, D - 2 * P, H), (side * (W / 2 - P / 2), 0, H / 2), panel_y, body)
     for x in (-1, 1):
         for y in (-1, 1):
-            parts.append(board(
-                f"Post{x}{y}",
-                (POST, POST, H - 0.012),
-                (x * (W / 2 - B - POST / 2), y * (D / 2 - B - POST / 2), (H - 0.012) / 2),
-                walnut_z,
-                bevel_width=0.005,
-            ))
+            body.append(board(f"Post{x}{y}", (POST, POST, H - 0.012),
+                              (x * (W / 2 - P - POST / 2), y * (D / 2 - P - POST / 2), (H - 0.012) / 2), inner, 0.005))
+    planks("Floor", 3, 0, (W - 2 * P, D - 2 * P, P), (0, 0, P / 2), panel, body)
 
-    # Floor: three planks with small gaps.
-    inner_w, inner_d = W - 2 * B, D - 2 * B
-    plank_gap = 0.008
-    plank_d = (inner_d - plank_gap * 2) / 3
-    for i in range(3):
-        y = -inner_d / 2 + plank_d / 2 + i * (plank_d + plank_gap)
-        parts.append(board(f"Floor{i}", (inner_w, plank_d, B), (0, y, B / 2), walnut_x, bevel_width=0.004))
+    # Frames: front (no brace, the label sits inside), back and both sides. The side frames run
+    # the full depth so they cover the ends of the front and back frames.
+    frame("FrontFrame", 1, (0, W, 2, H, (0, 0, H / 2), -(D / 2 + T / 2)), body, (frame_x, frame_z), diagonal=False)
+    frame("BackFrame", 1, (0, W, 2, H, (0, 0, H / 2), D / 2 + T / 2), body, (frame_x, frame_z))
+    for side in (-1, 1):
+        frame(f"SideFrame{side}", 0, (1, D + 2 * T, 2, H, (0, 0, H / 2), side * (W / 2 + T / 2)), body, (frame_y, frame_z))
 
-    return front, parts
+    # The lid: planks across the whole top, overhanging the frames, with its own frame and brace.
+    lid_w, lid_d = W + 2 * T, D + 2 * T
+    planks("Lid", 3, 0, (lid_w, lid_d, P), (0, 0, LID_BOTTOM + P / 2), panel, lid)
+    frame("LidFrame", 2, (0, lid_w, 1, lid_d, (0, 0, 0), LID_BOTTOM + P + T / 2), lid, (frame_x, frame_y))
+    return body, lid
 
 
-def split_front_face(front):
-    """Takes the flat outside of the front panel off as its own mesh, for the app's label."""
+def front_face():
+    """The recessed front panel inside the front frame, for the app's label."""
     bm = bmesh.new()
-    bm.from_mesh(front.data)
-    bm.faces.ensure_lookup_table()
-    candidates = [f for f in bm.faces if f.normal.y < -0.999]
-    face = max(candidates, key=lambda f: f.calc_area())
-    coords = [v.co.copy() for v in face.verts]
-    bmesh.ops.delete(bm, geom=[face], context='FACES_ONLY')
-    bm.to_mesh(front.data)
-    bm.free()
-
-    face_bm = bmesh.new()
-    verts = [face_bm.verts.new(c) for c in coords]
-    face_bm.faces.new(verts)
-    obj = new_object("CrateFrontFace", face_bm, plain_material("CrateFront", srgb(0.86, 0.66, 0.42)))
-    xs = [c.x for c in coords]
-    zs = [c.z for c in coords]
-    print(f"front face: {max(xs) - min(xs):.4f} x {max(zs) - min(zs):.4f}")
-    return obj
+    x0, x1 = -(W / 2 - F), W / 2 - F
+    z0, z1 = F, H - F
+    y = -D / 2 - 0.0005
+    verts = [bm.verts.new(c) for c in ((x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1))]
+    bm.faces.new(verts)
+    print(f"front face: {x1 - x0:.4f} x {z1 - z0:.4f} (aspect {(x1 - x0) / (z1 - z0):.4f})")
+    return new_object("CrateFrontFace", bm, plain_material("CrateFront", srgb(0.86, 0.66, 0.42)))
 
 
 def add_plate(bm, size, loc):
@@ -351,67 +392,108 @@ def add_plate(bm, size, loc):
     bmesh.ops.create_cube(bm, size=1.0, matrix=matrix)
 
 
-def add_dome(bm, loc, normal_axis, sign, radius=0.0105, squash=0.42):
+def add_dome(bm, loc, normal_axis, radius=0.014, squash=0.45):
     scale = [radius, radius, radius]
     scale[normal_axis] = radius * squash
     matrix = Matrix.Translation(loc) @ Matrix.Diagonal((*scale, 1))
     bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=1.0, matrix=matrix)
 
 
-def add_nail(bm, loc, normal_axis, radius=0.0078, depth=0.004):
-    # A short cylinder along the face normal.
-    rotate = {0: Matrix.Rotation(math.pi / 2, 4, 'Y'), 1: Matrix.Rotation(math.pi / 2, 4, 'X'), 2: Matrix.Identity(4)}[normal_axis]
-    matrix = Matrix.Translation(loc) @ rotate
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=radius, radius2=radius * 0.8, depth=depth, matrix=matrix)
+def add_rod(bm, start, end, radius):
+    start, end = Vector(start), Vector(end)
+    direction = end - start
+    rotation = direction.to_track_quat('Z', 'Y').to_matrix().to_4x4()
+    matrix = Matrix.Translation((start + end) / 2) @ rotation
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=14, radius1=radius, radius2=radius, depth=direction.length, matrix=matrix)
+
+
+def corner_caps(bm, z0, z1, top):
+    """Steel caps wrapping the four vertical corners between heights z0 and z1, with rivets.
+    With `top`, a plate over the corner as well (the lid's caps)."""
+    ox, oy = W / 2 + T, D / 2 + T  # outside of the frames
+    h = z1 - z0
+    zc = (z0 + z1) / 2
+    for x in (-1, 1):
+        for y in (-1, 1):
+            add_plate(bm, (CAP, CAP_T, h), (x * (ox - CAP / 2), y * (oy + CAP_T / 2), zc))
+            add_plate(bm, (CAP_T, CAP + CAP_T, h), (x * (ox + CAP_T / 2), y * (oy + CAP_T / 2 - (CAP + CAP_T) / 2 + CAP_T / 2), zc))
+            if top:
+                add_plate(bm, (CAP + CAP_T, CAP + CAP_T, CAP_T), (x * (ox + CAP_T - (CAP + CAP_T) / 2), y * (oy + CAP_T - (CAP + CAP_T) / 2), z1 + CAP_T / 2))
+                add_dome(bm, (x * (ox - CAP * 0.45), y * (oy - CAP * 0.45), z1 + CAP_T), 2)
+            rivet_z = [zc] if h < CAP * 0.8 else [z0 + h * 0.3, z0 + h * 0.7]
+            for i, rz in enumerate(rivet_z):
+                inset = CAP * (0.62 if i == 0 else 0.32) if len(rivet_z) > 1 else CAP * 0.5
+                add_dome(bm, (x * (ox - inset), y * (oy + CAP_T), rz), 1)
+                add_dome(bm, (x * (ox + CAP_T), y * (oy - inset), rz), 0)
 
 
 def build_steel():
-    steel = plain_material("Steel", srgb(0.24, 0.23, 0.24), metallic=0.9, roughness=0.38)
-    bm = bmesh.new()
-    s, t = BRACKET, PLATE
-    covered = []  # (axis value checks) regions the brackets cover, so nails aren't hidden under them
+    steel = plain_material("Steel", srgb(0.28, 0.27, 0.27), metallic=0.9, roughness=0.4)
 
+    body = bmesh.new()
+    corner_caps(body, 0.0, CAP, top=False)
+    corner_caps(body, H - CAP, H, top=False)
+
+    # A carry handle on each side: two mounting plates on the top frame board and a rail between.
+    handle_z = H - F / 2
+    out = W / 2 + T
+    for side in (-1, 1):
+        for y in (-0.2, 0.2):
+            add_plate(body, (0.012, 0.075, 0.075), (side * (out + 0.006), y, handle_z))
+            add_dome(body, (side * (out + 0.012), y, handle_z), 0, radius=0.012)
+        r = 0.013
+        reach = out + 0.075
+        add_rod(body, (side * (out + 0.01), -0.2, handle_z), (side * reach, -0.2, handle_z), r)
+        add_rod(body, (side * (out + 0.01), 0.2, handle_z), (side * reach, 0.2, handle_z), r)
+        add_rod(body, (side * reach, -0.2, handle_z), (side * reach, 0.2, handle_z), r)
+        for y in (-0.2, 0.2):
+            bmesh.ops.create_uvsphere(body, u_segments=12, v_segments=8, radius=r,
+                                      matrix=Matrix.Translation((side * reach, y, handle_z)))
+
+    # Nail heads along the frame boards.
+    for y in (-1, 1):
+        face = y * (D / 2 + T)
+        for x in (-0.35, 0.0, 0.35):
+            for z in (F / 2, H - F / 2):
+                add_dome(body, (x, face, z), 1, radius=0.009)
+        for x in (-1, 1):
+            add_dome(body, (x * (W / 2 - F / 2), face, H / 2), 1, radius=0.009)
     for x in (-1, 1):
-        for y in (-1, 1):  # -1 = front, 1 = back
-            for bottom in (True, False):
-                z0, z1 = (0.0, s) if bottom else (H - s, H)
-                zc = (z0 + z1) / 2
-                face_y = y * (D / 2 + t / 2)
-                # Plate on the front/back face, at the corner.
-                add_plate(bm, (s, t, s), (x * (W / 2 - s / 2 + 0.002), face_y, zc))
-                # Plate on the side face, wrapping round the corner.
-                add_plate(bm, (t, s + t, s), (x * (W / 2 + t / 2), y * (D / 2 - s / 2 + t / 2), zc))
-                covered.append((x, y, z0, z1))
-                # Two rivets on each plate, on the diagonal away from the corner.
-                for a, b in ((0.045, 0.045), (0.105, 0.105)):
-                    rz = z0 + a if bottom else z1 - a
-                    add_dome(bm, (x * (W / 2 - b), y * (D / 2 + t), rz), 1, y)
-                    add_dome(bm, (x * (W / 2 + t), y * (D / 2 - b), rz), 0, x)
+        face = x * (W / 2 + T)
+        for y in (-1, 1):
+            add_dome(body, (face, y * (D / 2 + T - F / 2), H / 2), 0, radius=0.009)
+        for z in (F / 2,):
+            for y in (-0.3, 0.3):
+                add_dome(body, (face, y, z), 0, radius=0.009)
 
-    def under_bracket(x_side, y_end, z):
-        for (cx, cy, z0, z1) in covered:
-            if cx == x_side and cy == y_end and z0 - 0.02 <= z <= z1 + 0.02:
-                return True
-        return False
+    lid = bmesh.new()
+    corner_caps(lid, LID_BOTTOM, LID_TOP, top=True)
+    for x in (-0.35, 0.0, 0.35):
+        for y in (-1, 1):
+            add_dome(lid, (x, y * (D / 2 + T - F / 2), LID_TOP), 2, radius=0.009)
 
-    # Nails where the slats are fixed to the corner posts.
-    post_inset = D / 2 - B - POST / 2
-    post_x = W / 2 - B - POST / 2
-    for row in range(3):
-        zc = SLAT_H / 2 + row * (SLAT_H + GAP) + (0.02 if row == 2 else 0)
-        for dz in (-SLAT_H * 0.27, SLAT_H * 0.27):
-            z = zc + dz
-            for x in (-1, 1):
-                for y in (-1, 1):
-                    yy = y * post_inset
-                    if not under_bracket(x, y, z):
-                        add_nail(bm, (x * (W / 2 + 0.0015), yy, z), 0)
-            for x in (-1, 1):
-                add_nail(bm, (x * post_x, D / 2 + 0.0015, z), 1)
+    body_obj = new_object("CrateSteel", body, steel)
+    lid_obj = new_object("CrateLidSteel", lid, steel)
+    for obj in (body_obj, lid_obj):
+        bevel(obj, 0.0025, segments=1)
+    return body_obj, lid_obj
 
-    obj = new_object("CrateSteel", bm, steel)
-    bevel(obj, 0.0022, segments=1)
-    return obj
+
+def split_lid(wood):
+    """After baking (the box and lid share one texture), moves the lid's faces into their own mesh."""
+    lid = wood.copy()
+    lid.data = wood.data.copy()
+    lid.name = "CrateLidWood"
+    lid.data.name = "CrateLidWoodMesh"
+    bpy.context.scene.collection.objects.link(lid)
+    for obj, keep_lid in ((wood, False), (lid, True)):
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        doomed = [f for f in bm.faces if (f.calc_center_median().z > H + LID_GAP / 2) != keep_lid]
+        bmesh.ops.delete(bm, geom=doomed, context='FACES')
+        bm.to_mesh(obj.data)
+        bm.free()
+    return lid
 
 
 def finish_mesh(obj, angle=35):
@@ -595,21 +677,22 @@ def main():
     os.makedirs(texture_dir, exist_ok=True)
 
     reset_scene()
-    front, parts = build_wood()
-    face = split_front_face(front)
-    steel = build_steel()
-    wood = join(parts, "CrateWood")
-    for obj in (wood, steel, face):
-        finish_mesh(obj)
+    body, lid_parts = build_wood()
+    face = front_face()
+    steel, lid_steel = build_steel()
+    wood = join(body + lid_parts, "CrateWood")
+    finish_mesh(wood)
     unwrap(wood)
     bake_wood(wood, args.size, texture_dir)
-
-    for obj in (wood, steel, face):
+    lid = split_lid(wood)
+    parts = (wood, lid, steel, lid_steel, face)
+    for obj in parts:
+        finish_mesh(obj)
         print(f"{obj.name}: {len(obj.data.polygons)} faces, {len(obj.data.vertices)} verts")
 
     usdz = os.path.join(out_dir, "RecordCrate.usdz")
     bpy.ops.object.select_all(action='DESELECT')
-    for obj in (wood, steel, face):
+    for obj in parts:
         obj.select_set(True)
     bpy.ops.wm.usd_export(
         filepath=usdz,
