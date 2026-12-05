@@ -15,6 +15,7 @@ resources:
   - TuneTown/app-icon-transparent.png
   - TuneTown/crate-icon.png
   - TuneTown/currency-icon.png
+  - TuneTown/Resources/coin-spin.png
   - TuneTown/Resources/CoinShop/coin-pile-300.png
   - TuneTown/Resources/CoinShop/coin-pile-1000.png
   - TuneTown/Resources/CoinShop/coin-pile-1100.png

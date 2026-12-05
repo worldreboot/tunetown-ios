@@ -25,6 +25,8 @@ struct ContentView: View {
     @State private var hasCompletedPreUsernameOnboarding = true
     @State private var isResolvingPostAuthRoute = false
     @State private var hasStartedInitialSessionCheck = false
+    @State private var showingLaunchIntro = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     
     init() {
         // Customize TabBar appearance (fallback for default TabView if needed)
@@ -47,24 +49,20 @@ struct ContentView: View {
     }
     
     var body: some View {
-        Group {
-            if isLoading {
-                loadingView
-            } else if isAuthenticated && isResolvingPostAuthRoute {
-                postAuthResolvingView
-            } else if isAuthenticated && needsUsername && !hasCompletedPreUsernameOnboarding {
-                preUsernameOnboardingView
-            } else if isAuthenticated && needsUsername {
-                usernameSetupView
-            } else if isAuthenticated {
-                authenticatedContentView
-            } else {
-                splashScreenView
+        ZStack {
+            routedContent
+                .accessibilityHidden(showsCoinSplash)
+                .allowsHitTesting(!showsCoinSplash)
+            if showsCoinSplash {
+                FallingCoinSplashView()
             }
         }
-        .onAppear {
-            // Note: ATT permission is now requested after user signs in, not on app launch
-            // This prevents the dialog from appearing on the sign-in page
+        .task {
+            // Give a fast local session check one short beat while routing runs underneath.
+            if !reduceMotion {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+            }
+            showingLaunchIntro = false
         }
         .onChange(of: isLoading) { newValue in
             debugRoute("isLoading changed to \(newValue)")
@@ -82,11 +80,31 @@ struct ContentView: View {
             debugRoute("hasCompletedPreUsernameOnboarding changed to \(newValue)")
         }
     }
+
+    private var showsCoinSplash: Bool {
+        (showingLaunchIntro && !reduceMotion) || isLoading || (isAuthenticated && isResolvingPostAuthRoute)
+    }
+
+    @ViewBuilder private var routedContent: some View {
+        if isLoading {
+            loadingView
+        } else if isAuthenticated && isResolvingPostAuthRoute {
+            postAuthResolvingView
+        } else if isAuthenticated && needsUsername && !hasCompletedPreUsernameOnboarding {
+            preUsernameOnboardingView
+        } else if isAuthenticated && needsUsername {
+            usernameSetupView
+        } else if isAuthenticated {
+            authenticatedContentView
+        } else {
+            splashScreenView
+        }
+    }
     
     // MARK: - Subviews
     
     private var loadingView: some View {
-        loadingIndicatorView
+        Color.clear
             .onAppear {
                 debugRoute("loadingView appeared")
                 guard !hasStartedInitialSessionCheck else { return }
@@ -103,16 +121,8 @@ struct ContentView: View {
             }
     }
 
-    private var loadingIndicatorView: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            ProgressView()
-                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-        }
-    }
-
     private var postAuthResolvingView: some View {
-        loadingIndicatorView
+        Color.clear
             .onAppear {
                 debugRoute("postAuthResolvingView appeared; starting watchdog")
                 Task {
