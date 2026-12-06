@@ -69,9 +69,9 @@ struct FullArtCardView: View {
                     LinearGradient(colors: look.rim, startPoint: .topLeading, endPoint: .bottomTrailing),
                     lineWidth: 4.5 * unit
                 )
-            RoundedRectangle(cornerRadius: 9 * unit, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.6 * unit)
-                .padding(5.5 * unit)
+            RoundedRectangle(cornerRadius: 8.5 * unit, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.8), lineWidth: 1.1 * unit)
+                .padding(5.2 * unit)
         }
         .frame(width: cardWidth, height: cardHeight)
         .clipShape(RoundedRectangle(cornerRadius: 13 * unit, style: .continuous))
@@ -112,8 +112,7 @@ struct FullArtCardView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5 * unit) {
             Text(RarityColors.displayName(for: card.rarityTier).uppercased())
-                .font(.system(size: 6.5 * unit, weight: .heavy))
-                .italic()
+                .font(.cardText(6.5 * unit, .heavy, italic: true))
                 .foregroundColor(.black)
                 .padding(.horizontal, 4 * unit)
                 .padding(.vertical, 1.5 * unit)
@@ -122,7 +121,7 @@ struct FullArtCardView: View {
                 )
 
             Text(card.trackName)
-                .font(.system(size: 15 * unit, weight: .heavy))
+                .font(.cardText(15 * unit, .heavy))
                 .foregroundColor(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
@@ -133,9 +132,9 @@ struct FullArtCardView: View {
             if let serial = card.craftNumber {
                 HStack(alignment: .firstTextBaseline, spacing: 1.5 * unit) {
                     Text("No.")
-                        .font(.system(size: 7 * unit, weight: .heavy))
+                        .font(.cardText(7 * unit, .heavy))
                     Text(String(serial))
-                        .font(.system(size: 17 * unit, weight: .heavy))
+                        .font(.cardText(17 * unit, .heavy))
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                 }
@@ -153,7 +152,7 @@ struct FullArtCardView: View {
             HStack(spacing: 6 * unit) {
                 tag("Artist")
                 Text(TextUtilities.getFirstArtistName(card.artistName))
-                    .font(.system(size: 13 * unit, weight: .bold))
+                    .font(.cardText(13 * unit, .bold))
                     .foregroundColor(look.artist)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -164,14 +163,14 @@ struct FullArtCardView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6 * unit) {
                     tag("Album")
                     Text(album)
-                        .font(.system(size: 11 * unit, weight: .semibold))
+                        .font(.cardText(11 * unit, .semibold))
                         .foregroundColor(.white)
                         .lineLimit(2)
                         .cardInk(unit)
                     Spacer(minLength: 0)
                     if let popularity = card.spotifyPopularity {
                         Text(String(popularity))
-                            .font(.system(size: 20 * unit, weight: .heavy))
+                            .font(.cardText(20 * unit, .heavy))
                             .foregroundColor(.white)
                             .cardInk(unit)
                     }
@@ -181,10 +180,9 @@ struct FullArtCardView: View {
             // The banner: the card's edition, in the rarity's colour.
             HStack(spacing: 6 * unit) {
                 Image(systemName: "music.note")
-                    .font(.system(size: 10 * unit, weight: .heavy))
+                    .font(.cardText(10 * unit, .heavy))
                 Text(RarityColors.displayName(for: card.rarityTier) + " Edition")
-                    .font(.system(size: 13 * unit, weight: .heavy))
-                    .italic()
+                    .font(.cardText(13 * unit, .heavy, italic: true))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
@@ -215,7 +213,7 @@ struct FullArtCardView: View {
                 cell("plays as", value: "rhythm")
             }
             Text("tune64 collectible song card")
-                .font(.system(size: 5.5 * unit, weight: .semibold))
+                .font(.cardText(5.5 * unit, .semibold))
                 .foregroundColor(.white.opacity(0.75))
         }
         .padding(.horizontal, 6 * unit)
@@ -224,8 +222,7 @@ struct FullArtCardView: View {
 
     private func tag(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 8 * unit, weight: .heavy))
-            .italic()
+            .font(.cardText(8 * unit, .heavy, italic: true))
             .foregroundColor(.white)
             .padding(.horizontal, 6 * unit)
             .padding(.vertical, 2 * unit)
@@ -239,10 +236,10 @@ struct FullArtCardView: View {
     private func cell(_ label: String, value: String) -> some View {
         HStack(spacing: 3 * unit) {
             Text(label)
-                .font(.system(size: 6 * unit, weight: .bold))
+                .font(.cardText(6 * unit, .bold))
                 .foregroundColor(.black.opacity(0.6))
             Text(value)
-                .font(.system(size: 7.5 * unit, weight: .heavy))
+                .font(.cardText(7.5 * unit, .heavy))
                 .foregroundColor(.black)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -330,6 +327,23 @@ private struct BannerShape: Shape {
     }
 }
 
+private extension Font {
+    /// The card's typeface: Gill Sans, a humanist sans that ships with iOS and is the classic look
+    /// of printed trading cards. Falls back to the system font if a face is missing.
+    static func cardText(_ size: CGFloat, _ weight: Font.Weight, italic: Bool = false) -> Font {
+        let name: String
+        switch weight {
+        case .heavy, .black, .bold:
+            name = italic ? "GillSans-BoldItalic" : "GillSans-Bold"
+        case .semibold, .medium:
+            name = italic ? "GillSans-SemiBoldItalic" : "GillSans-SemiBold"
+        default:
+            name = italic ? "GillSans-Italic" : "GillSans"
+        }
+        return .custom(name, fixedSize: size)
+    }
+}
+
 private extension View {
     /// A dark edge around light text so it reads over any cover, like print outlined in ink.
     func cardInk(_ unit: CGFloat) -> some View {
@@ -350,15 +364,6 @@ struct SparkleHoloOverlay: View {
     @ObservedObject private var tuning = CardFoilTuning.shared
     @State private var isWatching = false
 
-    private let rainbow: [Color] = [
-        Color(red: 1.0, green: 0.45, blue: 0.80),
-        Color(red: 0.60, green: 0.55, blue: 1.0),
-        Color(red: 0.35, green: 0.90, blue: 1.0),
-        Color(red: 0.55, green: 1.0, blue: 0.65),
-        Color(red: 1.0, green: 0.92, blue: 0.45),
-        Color(red: 1.0, green: 0.45, blue: 0.80)
-    ]
-
     var body: some View {
         let lightX = 0.5 + tilt.x * 0.65
         let lightY = 0.4 - tilt.y * 0.65
@@ -369,7 +374,7 @@ struct SparkleHoloOverlay: View {
             // Always a little sparkle, even with the phone still.
             Image(uiImage: SparkleTexture.tileA)
                 .resizable(resizingMode: .tile)
-                .opacity(0.22 * foil)
+                .opacity(0.3 * foil)
 
             starLayer(SparkleTexture.tileA, x: lightX, y: lightY)
                 .opacity(foil)
@@ -394,25 +399,24 @@ struct SparkleHoloOverlay: View {
         .onDisappear { setWatching(false) }
     }
 
+    /// One layer of stars, lit around a point. Each star has its own colour, and the colours
+    /// shift as the phone tilts, the way a holo sticker changes with the angle.
     private func starLayer(_ tile: UIImage, x: Double, y: Double) -> some View {
-        LinearGradient(
-            colors: rainbow,
-            startPoint: UnitPoint(x: -0.3 + tilt.x * 0.6, y: 0),
-            endPoint: UnitPoint(x: 1.3 + tilt.x * 0.6, y: 1)
-        )
-        .mask(Image(uiImage: tile).resizable(resizingMode: .tile))
-        .mask(
-            RadialGradient(
-                gradient: Gradient(stops: [
-                    .init(color: .white, location: 0),
-                    .init(color: .white.opacity(0.6), location: 0.4),
-                    .init(color: .clear, location: 1)
-                ]),
-                center: UnitPoint(x: x, y: y),
-                startRadius: 0,
-                endRadius: size.height * 0.55
+        Image(uiImage: tile)
+            .resizable(resizingMode: .tile)
+            .hueRotation(.degrees(tilt.x * 110 + tilt.y * 60))
+            .mask(
+                RadialGradient(
+                    gradient: Gradient(stops: [
+                        .init(color: .white, location: 0),
+                        .init(color: .white.opacity(0.7), location: 0.45),
+                        .init(color: .clear, location: 1)
+                    ]),
+                    center: UnitPoint(x: x, y: y),
+                    startRadius: 0,
+                    endRadius: size.height * 0.6
+                )
             )
-        )
     }
 
     private func setWatching(_ watching: Bool) {
@@ -446,15 +450,20 @@ enum SparkleTexture {
                 return CGFloat(seed >> 8) / CGFloat(1 << 24)
             }
 
-            // Four-pointed stars of mixed sizes, kept inside the tile so none is cut at its edge.
-            for _ in 0..<15 {
-                let radius = 2.5 + next() * next() * 8
+            // Stars of mixed sizes, each its own bright colour, kept inside the tile so none is
+            // cut at its edge. Most have four points; some are eight-pointed bursts.
+            for _ in 0..<20 {
+                let radius = 2.5 + next() * next() * 9
                 let x = radius + next() * (side - radius * 2)
                 let y = radius + next() * (side - radius * 2)
+                let isBurst = next() < 0.3
+                let points = isBurst ? 16 : 8
+                let inner: CGFloat = isBurst ? 0.42 : 0.2
+                let turn = next() < 0.25 ? CGFloat.pi / 4 : 0
                 let path = CGMutablePath()
-                for point in 0..<8 {
-                    let angle = CGFloat(point) * .pi / 4
-                    let reach = point % 2 == 0 ? radius : radius * 0.2
+                for point in 0..<points {
+                    let angle = turn + CGFloat(point) * 2 * .pi / CGFloat(points)
+                    let reach = point % 2 == 0 ? radius : radius * inner
                     let position = CGPoint(x: x + cos(angle) * reach, y: y + sin(angle) * reach)
                     if point == 0 {
                         path.move(to: position)
@@ -464,8 +473,12 @@ enum SparkleTexture {
                 }
                 path.closeSubpath()
                 cg.addPath(path)
-                cg.setFillColor(UIColor.white.withAlphaComponent(0.6 + next() * 0.4).cgColor)
+                let color = UIColor(hue: next(), saturation: 0.55 + next() * 0.4, brightness: 1, alpha: 0.75 + next() * 0.25)
+                cg.setFillColor(color.cgColor)
                 cg.fillPath()
+                // A white heart makes the star read as light, not paint.
+                cg.setFillColor(UIColor.white.withAlphaComponent(0.85).cgColor)
+                cg.fillEllipse(in: CGRect(x: x - radius * 0.14, y: y - radius * 0.14, width: radius * 0.28, height: radius * 0.28))
             }
 
             // Small round glints between them.
@@ -473,7 +486,8 @@ enum SparkleTexture {
                 let radius = 0.4 + next() * 1.1
                 let x = radius + next() * (side - radius * 2)
                 let y = radius + next() * (side - radius * 2)
-                cg.setFillColor(UIColor.white.withAlphaComponent(0.4 + next() * 0.6).cgColor)
+                let color = UIColor(hue: next(), saturation: 0.35 + next() * 0.4, brightness: 1, alpha: 0.5 + next() * 0.5)
+                cg.setFillColor(color.cgColor)
                 cg.fillEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
             }
         }
