@@ -224,7 +224,7 @@ struct FullArtCardView: View {
     private var songRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5 * unit) {
             HStack(spacing: 2 * unit) {
-                ForEach(1...4, id: \.self) { step in
+                ForEach(1...max(1, look.level), id: \.self) { step in
                     Circle()
                         .fill(
                             step <= look.level
