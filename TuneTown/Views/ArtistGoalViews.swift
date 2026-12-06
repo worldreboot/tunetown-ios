@@ -145,21 +145,33 @@ struct ArtistGoalCard: View {
 /// doesn't keep dozens of them running.
 private struct ArtistGoalOptionPack: View {
     let option: ArtistGoalOption
-    private let height: CGFloat = 92
 
     @State private var isOnScreen = false
 
     var body: some View {
         ZStack {
             if isOnScreen {
-                ArtistGoalPack(
-                    imageUrl: option.artistImageUrl,
-                    artistName: option.artistName,
-                    height: height
+                // Framed the same way as a pack in the Artist Shop.
+                SceneKitPackView(
+                    configuration: Pack3DConfiguration(
+                        imageUrl: option.artistImageUrl,
+                        prizeImageUrl: option.artistImageUrl,
+                        title: "tune64",
+                        artistName: option.artistName,
+                        showsPackLabels: true,
+                        cardPreviews: []
+                    ),
+                    phase: .idle,
+                    tilt: CGPoint(x: -0.12, y: 0.08),
+                    isThumbnail: true
                 )
+                .frame(width: 92, height: 126)
+                .scaleEffect(1.08)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
-        .frame(width: height * 0.76, height: height)
+        .frame(width: 102, height: 134)
         .onAppear { isOnScreen = true }
         .onDisappear { isOnScreen = false }
     }
@@ -177,52 +189,76 @@ struct ArtistGoalPickerSheet: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        NavigationView {
-            ZStack {
-                Color.black.ignoresSafeArea()
+        // Laid out like the Artist Shop: handle, close button, title, then a list of packs.
+        VStack(spacing: 0) {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(Color.gray)
+                .frame(width: 40, height: 5)
+                .padding(.top, 8)
+                .padding(.bottom, 20)
 
-                if isLoading {
-                    ProgressView()
-                        .tint(.white)
-                } else if options.isEmpty {
-                    Text("Open a crate first. Artists you collect show up here.")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(.white.opacity(0.7))
-                        .multilineTextAlignment(.center)
-                        .padding(32)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 10) {
-                            Text("Your progress carries over to the artist you pick.")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(.white.opacity(0.6))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.bottom, 4)
-
-                            ForEach(options) { option in
-                                optionRow(option)
-                            }
-
-                            if let errorMessage {
-                                Text(errorMessage)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(.red.opacity(0.9))
-                                    .padding(.top, 6)
-                            }
-                        }
-                        .padding(16)
-                    }
-                }
-            }
-            .navigationTitle("Work toward")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+            HStack {
+                Spacer()
+                Button(action: { dismiss() }) {
+                    Image(systemName: "xmark")
+                        .font(.title2)
                         .foregroundColor(.white)
+                        .padding(4)
+                }
+                .accessibilityLabel("Close")
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+
+            VStack(spacing: 12) {
+                Text("Work toward")
+                    .font(.monumentExtended(size: 24))
+                    .foregroundColor(.white)
+                Text("Your progress carries over to the artist you pick.")
+                    .font(.monumentExtended(size: 12))
+                    .foregroundColor(.gray)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+
+            if isLoading {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: goalAccent))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if options.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 48))
+                        .foregroundColor(.gray)
+                    Text("Open a crate first. Artists you collect show up here.")
+                        .font(.monumentExtended(size: 16))
+                        .foregroundColor(.gray)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding()
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        ForEach(options) { option in
+                            optionRow(option)
+                        }
+
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(.red.opacity(0.9))
+                                .padding(.top, 6)
+                        }
+                    }
+                    .padding()
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .task { await loadOptions() }
     }
@@ -232,26 +268,41 @@ struct ArtistGoalPickerSheet: View {
         return Button {
             Task { await choose(option) }
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 ArtistGoalOptionPack(option: option)
-                Text(option.artistName)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(option.artistName)
+                        .font(.monumentExtended(size: 18))
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                    if isCurrent {
+                        Text("Current goal")
+                            .font(.monumentExtended(size: 11))
+                            .foregroundColor(goalAccent)
+                    }
+                }
+
                 Spacer()
+
                 if savingArtistId == option.artistSpotifyId {
                     ProgressView().tint(.white)
                 } else if isCurrent {
                     Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 20))
                         .foregroundColor(goalAccent)
                 }
             }
-            .padding(12)
-            .contentShape(Rectangle())
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(Color.white.opacity(isCurrent ? 0.1 : 0.05))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(red: 42 / 255, green: 42 / 255, blue: 42 / 255))
+            .cornerRadius(12)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(goalAccent.opacity(isCurrent ? 0.9 : 0), lineWidth: 1.5)
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(savingArtistId != nil || isCurrent)
