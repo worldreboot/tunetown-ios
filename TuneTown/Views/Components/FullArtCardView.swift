@@ -12,7 +12,7 @@ struct FullArtCardView: View {
     /// Sizes are written for a 270-point-wide card and scale from there.
     private var unit: CGFloat { cardWidth / 270 }
     private var rarity: String { normalizeRarity(card.rarityTier) }
-    private var accent: Color { RarityColors.swiftUIColor(for: card.rarityTier) }
+    private var look: FullArtLook { FullArtLook.forRarity(rarity) }
     /// Large cards get the moving holo; small ones a still, fainter sparkle.
     private var hasMotion: Bool { cardWidth >= 230 }
 
@@ -34,8 +34,10 @@ struct FullArtCardView: View {
                 gradient: Gradient(stops: [
                     .init(color: .black.opacity(0.35), location: 0),
                     .init(color: .clear, location: 0.22),
-                    .init(color: .clear, location: 0.42),
-                    .init(color: .black.opacity(0.62), location: 1)
+                    .init(color: .clear, location: 0.40),
+                    .init(color: .black.opacity(0.55), location: 0.62),
+                    .init(color: .black.opacity(0.82), location: 0.78),
+                    .init(color: .black.opacity(0.9), location: 1)
                 ]),
                 startPoint: .top,
                 endPoint: .bottom
@@ -54,18 +56,17 @@ struct FullArtCardView: View {
                 header
                 Spacer(minLength: 0)
                 detailPanels
-                footer
+                // The fine print is unreadable at grid size, so small cards leave it off.
+                if hasMotion {
+                    footer
+                }
             }
             .padding(7 * unit)
 
-            // The frame: a rarity-coloured rim with a hairline inside it.
+            // The frame: a rim in the rarity's material with a hairline inside it.
             RoundedRectangle(cornerRadius: 13 * unit, style: .continuous)
                 .strokeBorder(
-                    LinearGradient(
-                        colors: [accent, .white.opacity(0.95), accent, accent.opacity(0.7)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
+                    LinearGradient(colors: look.rim, startPoint: .topLeading, endPoint: .bottomTrailing),
                     lineWidth: 4.5 * unit
                 )
             RoundedRectangle(cornerRadius: 9 * unit, style: .continuous)
@@ -81,17 +82,29 @@ struct FullArtCardView: View {
 
     // MARK: - Pieces
 
+    /// The whole square cover across the top, uncropped, and the same cover mirrored below it to
+    /// fill the rest of the card (the shade over it turns that into a dark base for the panels).
     private var art: some View {
+        VStack(spacing: 0) {
+            cover
+            cover
+                .scaleEffect(x: 1, y: -1)
+        }
+        .frame(width: cardWidth, height: cardHeight, alignment: .top)
+        .clipped()
+    }
+
+    private var cover: some View {
         CachedAsyncImage(url: URL(string: card.imageUrl)) { image in
             image.resizable().aspectRatio(contentMode: .fill)
         } placeholder: {
             LinearGradient(
-                colors: [accent.opacity(0.55), Color(red: 0.06, green: 0.06, blue: 0.12)],
+                colors: [look.artist.opacity(0.5), Color(red: 0.06, green: 0.06, blue: 0.12)],
                 startPoint: .top,
                 endPoint: .bottom
             )
         }
-        .frame(width: cardWidth, height: cardHeight)
+        .frame(width: cardWidth, height: cardWidth)
         .clipped()
     }
 
@@ -104,7 +117,9 @@ struct FullArtCardView: View {
                 .foregroundColor(.black)
                 .padding(.horizontal, 4 * unit)
                 .padding(.vertical, 1.5 * unit)
-                .background(Capsule().fill(accent))
+                .background(
+                    Capsule().fill(LinearGradient(colors: look.tag, startPoint: .leading, endPoint: .trailing))
+                )
 
             Text(card.trackName)
                 .font(.system(size: 15 * unit, weight: .heavy))
@@ -139,7 +154,7 @@ struct FullArtCardView: View {
                 tag("Artist")
                 Text(TextUtilities.getFirstArtistName(card.artistName))
                     .font(.system(size: 13 * unit, weight: .bold))
-                    .foregroundColor(accent)
+                    .foregroundColor(look.artist)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .cardInk(unit)
@@ -183,18 +198,12 @@ struct FullArtCardView: View {
             .frame(height: 24 * unit)
             .background(
                 BannerShape(slant: 9 * unit)
-                    .fill(
-                        LinearGradient(
-                            colors: [accent.opacity(0.95), accent.opacity(0.55)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .overlay(BannerShape(slant: 9 * unit).stroke(Color.white.opacity(0.7), lineWidth: 0.8 * unit))
+                    .fill(LinearGradient(colors: look.banner, startPoint: .leading, endPoint: .trailing))
+                    .overlay(BannerShape(slant: 9 * unit).stroke(look.bannerEdge, lineWidth: 0.8 * unit))
             )
         }
         .padding(.horizontal, 6 * unit)
-        .padding(.bottom, 7 * unit)
+        .padding(.bottom, (hasMotion ? 7 : 9) * unit)
     }
 
     /// Bottom strip: small pale cells, like the fine print on a printed card.
@@ -206,7 +215,7 @@ struct FullArtCardView: View {
                 cell("plays as", value: "rhythm")
             }
             Text("tune64 collectible song card")
-                .font(.system(size: 5 * unit, weight: .semibold))
+                .font(.system(size: 5.5 * unit, weight: .semibold))
                 .foregroundColor(.white.opacity(0.75))
         }
         .padding(.horizontal, 6 * unit)
@@ -230,10 +239,10 @@ struct FullArtCardView: View {
     private func cell(_ label: String, value: String) -> some View {
         HStack(spacing: 3 * unit) {
             Text(label)
-                .font(.system(size: 5.5 * unit, weight: .bold))
+                .font(.system(size: 6 * unit, weight: .bold))
                 .foregroundColor(.black.opacity(0.6))
             Text(value)
-                .font(.system(size: 6.5 * unit, weight: .heavy))
+                .font(.system(size: 7.5 * unit, weight: .heavy))
                 .foregroundColor(.black)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -241,6 +250,68 @@ struct FullArtCardView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 2.5 * unit)
         .background(RoundedRectangle(cornerRadius: 3 * unit).fill(Color.white.opacity(0.82)))
+    }
+}
+
+/// How each rarity is dressed on a full-art card. The tiers step up in material: dull bronze,
+/// satin silver, bright gold, then prismatic. (The app's plain rarity colours don't work here:
+/// Epic's is white, which made the top tier the plainest card.)
+private struct FullArtLook {
+    let rim: [Color]
+    let banner: [Color]
+    let bannerEdge: Color
+    let tag: [Color]
+    let artist: Color
+
+    private static func rgb(_ hex: UInt32, _ opacity: Double = 1) -> Color {
+        Color(
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255,
+            opacity: opacity
+        )
+    }
+
+    private static let prism: [Color] = [
+        rgb(0xFF73CC), rgb(0x998CFF), rgb(0x59E6FF), rgb(0x8CFFA6), rgb(0xFFEB73), rgb(0xFF73CC)
+    ]
+
+    static func forRarity(_ rarity: String) -> FullArtLook {
+        switch rarity {
+        case "epic":
+            return FullArtLook(
+                rim: prism,
+                banner: [rgb(0xFF73CC), rgb(0x998CFF), rgb(0x59E6FF), rgb(0x8CFFA6, 0.85)],
+                bannerEdge: .white.opacity(0.9),
+                tag: prism,
+                artist: .white
+            )
+        case "rare":
+            return FullArtLook(
+                rim: [rgb(0xB8860B), rgb(0xFFF3B0), rgb(0xE9C46A), rgb(0xA8770A)],
+                banner: [rgb(0xF8DC84), rgb(0xD9A52E), rgb(0xB07E0C, 0.8)],
+                bannerEdge: rgb(0xFFF6C8, 0.9),
+                tag: [rgb(0xFFF3B0), rgb(0xE9C46A)],
+                artist: rgb(0xF2D98C)
+            )
+        case "uncommon":
+            return FullArtLook(
+                rim: [rgb(0x8D939D), rgb(0xF4F6FA), rgb(0xA9AFB9), rgb(0x767C86)],
+                banner: [rgb(0xCED3DC, 0.92), rgb(0x8C93A0, 0.6)],
+                bannerEdge: .white.opacity(0.75),
+                tag: [rgb(0xC9CED6), rgb(0xC9CED6)],
+                artist: rgb(0xE6E9EF)
+            )
+        default:
+            // Common is deliberately the quietest: a dark banner with only a bronze outline.
+            return FullArtLook(
+                rim: [rgb(0x7A4F26), rgb(0xC98F55), rgb(0x8A5A2B), rgb(0x5E3C1C)],
+                banner: [.black.opacity(0.62), .black.opacity(0.62)],
+                bannerEdge: rgb(0xB9783A),
+                tag: [rgb(0xB9783A), rgb(0xB9783A)],
+                artist: rgb(0xE6A066)
+            )
+        }
     }
 }
 
