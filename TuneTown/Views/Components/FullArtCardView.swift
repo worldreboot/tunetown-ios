@@ -10,6 +10,8 @@ struct FullArtCardView: View {
     let cardWidth: CGFloat
     let cardHeight: CGFloat
 
+    @ObservedObject private var lengths = TrackLengthStore.shared
+
     /// Sizes are written for a 270-point-wide card and scale from there.
     private var unit: CGFloat { cardWidth / 270 }
     private var rarity: String { normalizeRarity(card.rarityTier) }
@@ -83,7 +85,7 @@ struct FullArtCardView: View {
                         .padding(.top, 2 * unit)
                 }
                 Spacer(minLength: 0)
-                artistRow
+                songRow
                 if isLarge {
                     if let serial = card.craftNumber {
                         bodyText(Self.ordinal(serial) + " copy of this song ever pulled. Play it in a rhythm run to earn coins.")
@@ -102,6 +104,7 @@ struct FullArtCardView: View {
         .frame(width: cardWidth, height: cardHeight)
         .clipShape(RoundedRectangle(cornerRadius: 13 * unit, style: .continuous))
         .shadow(color: .black.opacity(0.45), radius: 8 * unit, y: 4 * unit)
+        .task(id: card.spotifyTrackId) { await lengths.load(card.spotifyTrackId) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(card.trackName + " by " + card.artistName + ", " + RarityColors.displayName(for: card.rarityTier))
     }
@@ -126,7 +129,7 @@ struct FullArtCardView: View {
 
     // MARK: - Top
 
-    /// "SONG", the title on a dark slanted bar, and the serial number on a plate in the accent.
+    /// "SONG", the artist on a dark slanted bar, and the serial number on a plate in the accent.
     private var header: some View {
         HStack(spacing: 0) {
             HStack(spacing: 4 * unit) {
@@ -134,7 +137,7 @@ struct FullArtCardView: View {
                     .font(.cardText(7.5 * unit, .heavy, italic: true))
                     .foregroundColor(.white)
                     .cardInk(unit)
-                Text(card.trackName)
+                Text(TextUtilities.getFirstArtistName(card.artistName))
                     .font(.cardText(15.5 * unit, .heavy))
                     .foregroundColor(.white)
                     .lineLimit(1)
@@ -208,8 +211,8 @@ struct FullArtCardView: View {
 
     // MARK: - Rows
 
-    /// Rarity pips, the artist in bold, and the song's popularity as the big number.
-    private var artistRow: some View {
+    /// Rarity pips, the song's title in bold, and its length as the big number.
+    private var songRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5 * unit) {
             HStack(spacing: 2 * unit) {
                 ForEach(1...4, id: \.self) { step in
@@ -226,15 +229,16 @@ struct FullArtCardView: View {
             }
             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 * unit }
 
-            Text(TextUtilities.getFirstArtistName(card.artistName))
+            Text(card.trackName)
                 .font(.cardText(15 * unit, .heavy))
                 .foregroundColor(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .cardInk(unit)
             Spacer(minLength: 0)
-            if let popularity = card.spotifyPopularity {
-                Text(String(popularity))
+            // The length is looked up from the catalogue, so it appears a moment after the card.
+            if let length = lengths.text(for: card.spotifyTrackId) {
+                Text(length)
                     .font(.cardText(17 * unit, .heavy))
                     .foregroundColor(.white)
                     .cardInk(unit)

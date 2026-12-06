@@ -40,6 +40,7 @@ struct CardEffectsTestView: View {
             rarityTier: rarity,
             craftNumber: source?.craftNumber ?? 7,
             spotifyPopularity: source?.spotifyPopularity,
+            spotifyTrackId: source?.spotifyTrackId,
             paletteAlbumSpotifyId: nil,
             // The classic card gets no album colours, so each rarity shows its own background and
             // border; the full-art card uses the cover's colour to tint itself.
