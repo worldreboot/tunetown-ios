@@ -990,7 +990,7 @@ struct RhythmGameView: View {
 }
 
 /// Native account score stays separate from the original canvas judgment VFX.
-private struct PortraitRhythmGameplayHUD: View {
+struct PortraitRhythmGameplayHUD: View {
     @ObservedObject var session: MetalRhythmSession
 
     var body: some View {
