@@ -99,7 +99,7 @@ struct ArtistGoalCard: View {
 
                     ArtistGoalProgressBar(fraction: goal.fraction, height: 8)
 
-                    Text("\(goal.coinsToGo) coins to go. Play songs to fill it.")
+                    Text("Play songs to fill it.")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.white.opacity(0.65))
                         .lineLimit(1)
@@ -358,11 +358,13 @@ struct ArtistGoalRunSummary: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
-                    Text(showUnlocked ? unlockedText : "\(goal.coinsToGo) coins to go")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(showUnlocked ? goalAccentLight : .white.opacity(0.65))
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if showUnlocked {
+                        Text(unlockedText)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(goalAccentLight)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     ArtistGoalProgressBar(fraction: displayedFraction, height: 10)
                         .padding(.top, 6)
