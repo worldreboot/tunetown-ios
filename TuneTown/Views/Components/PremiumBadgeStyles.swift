@@ -115,7 +115,7 @@ struct RarityTextColors {
         let normalized = normalizeRarity(rarity)
         switch normalized {
         case "epic": return "#FFFFFF"  // White for artist
-        case "rare": return "#FFED4E"  // Lighter gold
+        case "rare": return "#EBD08A"  // Muted pale gold, between the title gradient's two stops
         case "uncommon": return "#E0E0E0"  // Lighter silver
         case "common": return "#E6A066"  // Lighter bronze
         default: return "#E6A066"
