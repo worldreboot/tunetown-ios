@@ -23,6 +23,8 @@ struct CardEffectsTestView: View {
     @State private var cards: [UserCard] = []
     @State private var cardIndex = 0
     @State private var rarity = "epic"
+    /// Which card design is on show: the app's current one, or the full-art trial.
+    @State private var style = "fullart"
 
     private let rarities = ["common", "uncommon", "rare", "epic"]
 
@@ -37,6 +39,7 @@ struct CardEffectsTestView: View {
             albumName: source?.albumName,
             rarityTier: rarity,
             craftNumber: source?.craftNumber ?? 7,
+            spotifyPopularity: source?.spotifyPopularity,
             paletteAlbumSpotifyId: nil,
             // No album colours, so each rarity shows its own background and border.
             albumArtPalettes: nil,
@@ -57,14 +60,26 @@ struct CardEffectsTestView: View {
                         }
                         .pickerStyle(.segmented)
 
-                        CardView(
-                            card: card,
-                            cardWidth: 270,
-                            cardHeight: 432,
-                            onPress: {},
-                            isInteractive: false
-                        )
-                        .id("large-" + rarity + "-" + String(cardIndex))
+                        Picker("Style", selection: $style) {
+                            Text("Full art").tag("fullart")
+                            Text("Classic").tag("classic")
+                        }
+                        .pickerStyle(.segmented)
+
+                        Group {
+                            if style == "fullart" {
+                                FullArtCardView(card: card, cardWidth: 270, cardHeight: 378)
+                            } else {
+                                CardView(
+                                    card: card,
+                                    cardWidth: 270,
+                                    cardHeight: 432,
+                                    onPress: {},
+                                    isInteractive: false
+                                )
+                            }
+                        }
+                        .id("large-" + style + rarity + "-" + String(cardIndex))
                         .padding(.vertical, 8)
 
                         Text("Tilt the phone to move the light")
@@ -100,15 +115,21 @@ struct CardEffectsTestView: View {
                             Text("At grid size (no moving light)")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundColor(.white.opacity(0.6))
-                            CardView(
-                                card: card,
-                                cardWidth: 150,
-                                cardHeight: 240,
-                                onPress: {},
-                                enableScrollAnimation: false,
-                                isInteractive: false
-                            )
-                            .id("small-" + rarity + "-" + String(cardIndex))
+                            Group {
+                                if style == "fullart" {
+                                    FullArtCardView(card: card, cardWidth: 150, cardHeight: 210)
+                                } else {
+                                    CardView(
+                                        card: card,
+                                        cardWidth: 150,
+                                        cardHeight: 240,
+                                        onPress: {},
+                                        enableScrollAnimation: false,
+                                        isInteractive: false
+                                    )
+                                }
+                            }
+                            .id("small-" + style + rarity + "-" + String(cardIndex))
                         }
                         .padding(.top, 10)
                     }
