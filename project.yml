@@ -20,7 +20,11 @@ targets:
           - "Views/RhythmGameNativeView.swift"
           - "Resources/RhythmReference/**"
           - "Resources/RhythmNative/**"
+          - "Resources/GenreBadges/**"
       - path: TuneTown/Resources/RhythmNative
+        type: folder
+        buildPhase: resources
+      - path: TuneTown/Resources/GenreBadges
         type: folder
         buildPhase: resources
     settings:

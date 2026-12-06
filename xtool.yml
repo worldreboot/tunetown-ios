@@ -11,6 +11,7 @@ iconPath: TuneTown/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
 # Copied to the .app root, where Bundle.main / UIImage(named:) look for them.
 resources:
   - TuneTown/Resources/RhythmNative
+  - TuneTown/Resources/GenreBadges
   - TuneTown/app-icon.png
   - TuneTown/app-icon-transparent.png
   - TuneTown/crate-icon.png

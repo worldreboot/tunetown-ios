@@ -54,6 +54,7 @@ let package = Package(
                 "currency-icon.png",
                 "Resources/CoinShop",
                 "Resources/coin-spin.png",
+                "Resources/GenreBadges",
                 "monument-extended.ttf",
                 "Native/OpenGLESView.swift",
                 "Native/RhythmGameEngine.cpp",

@@ -154,6 +154,24 @@ struct FullArtCardView: View {
         )
     }
 
+    /// The genre's glass badge from the bundled pack, picked from the artist's genre tags. When
+    /// no tag names a genre in the pack (or the artist has no tags), the plain drawn badge in the
+    /// card's colour stands in.
+    @ViewBuilder
+    private func genreBadge(size: CGFloat) -> some View {
+        let tags = trackFacts.genres(for: card.spotifyTrackId)
+        if let slug = GenreBadgeCatalog.slug(forTags: tags), let image = GenreBadgeCatalog.image(for: slug) {
+            Image(uiImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .shadow(color: .black.opacity(0.6), radius: size * 0.06, x: 0, y: size * 0.06)
+        } else {
+            GenreBadge(genre: CardGenre(tags: tags), color: accent, size: size * 0.92)
+        }
+    }
+
     // MARK: - Art
 
     /// The cover zoomed to fill the whole card (its sides are cropped), so the art runs behind
@@ -271,7 +289,7 @@ struct FullArtCardView: View {
             // The genre's badge, once per rarity step: one for Common up to four for Epic.
             HStack(spacing: 2.5 * unit) {
                 ForEach(1...max(1, look.level), id: \.self) { _ in
-                    GenreBadge(genre: CardGenre(tags: trackFacts.genres(for: card.spotifyTrackId)), color: accent, size: 12 * unit)
+                    genreBadge(size: 13 * unit)
                 }
             }
             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 * unit }
