@@ -234,15 +234,10 @@ struct ArtistGoalPickerSheet: View {
         } label: {
             HStack(spacing: 12) {
                 ArtistGoalOptionPack(option: option)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(option.artistName)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(option.cardCount == 1 ? "1 card collected" : "\(option.cardCount) cards collected")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.white.opacity(0.55))
-                }
+                Text(option.artistName)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
                 Spacer()
                 if savingArtistId == option.artistSpotifyId {
                     ProgressView().tint(.white)
