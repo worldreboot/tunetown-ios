@@ -37,7 +37,17 @@ struct FullArtCardView: View {
 
     var body: some View {
         ZStack {
+            // The cover with a print grade: a little more contrast and colour, blacks pulled down.
             art
+                .contrast(1.1)
+                .saturation(1.14)
+                .brightness(-0.03)
+
+            // Film grain, fixed in place like the grain of card stock.
+            Image(uiImage: GrainTexture.tile)
+                .resizable(resizingMode: .tile)
+                .blendMode(.overlay)
+                .opacity(0.28)
 
             // Wash the art toward the cover's colour, then shade the top and the lower half with
             // a deep tone of it. The shade is light enough for the art to show behind the text,
@@ -59,6 +69,17 @@ struct FullArtCardView: View {
                 endPoint: .bottom
             )
 
+            // Vignette: the edges fall darker so the middle of the art stands out.
+            RadialGradient(
+                gradient: Gradient(stops: [
+                    .init(color: .clear, location: 0.45),
+                    .init(color: .black.opacity(0.42), location: 1)
+                ]),
+                center: UnitPoint(x: 0.5, y: 0.42),
+                startRadius: 0,
+                endRadius: cardHeight * 0.62
+            )
+
             if isLarge {
                 SparkleHoloOverlay(size: CGSize(width: cardWidth, height: cardHeight), strength: holoStrength)
             } else {
@@ -68,38 +89,40 @@ struct FullArtCardView: View {
                     .blendMode(.plusLighter)
             }
 
-            // The frame: a thick black border, a fine line of the cover's colour running through
-            // it, and a bright line of that colour along its inner edge.
-            RoundedRectangle(cornerRadius: 13 * unit, style: .continuous)
-                .strokeBorder(Color(red: 0.04, green: 0.04, blue: 0.04), lineWidth: 14 * unit)
-            RoundedRectangle(cornerRadius: 8 * unit, style: .continuous)
-                .strokeBorder(accent.opacity(0.6), lineWidth: 1 * unit)
-                .padding(6.5 * unit)
-            RoundedRectangle(cornerRadius: 4 * unit, style: .continuous)
-                .strokeBorder(accent, lineWidth: 2 * unit)
-                .padding(14 * unit)
-            RoundedRectangle(cornerRadius: 3 * unit, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.85), lineWidth: 1 * unit)
-                .padding(16 * unit)
+            // The frame: the cover itself carried out to the card's edge, blurred and a little
+            // darker so it reads as a border. No outline is drawn between it and the art.
+            art
+                .saturation(1.25)
+                .blur(radius: 2 * unit)
+                .overlay(Color.black.opacity(0.22))
+                .frame(width: cardWidth, height: cardHeight)
+                .clipped()
+                .mask(
+                    // Full strength at the very edge, fading to nothing a little way in.
+                    ZStack {
+                        Self.edgeFade(solid: 5 * unit, clear: 30 * unit, length: cardWidth, horizontal: true)
+                        Self.edgeFade(solid: 5 * unit, clear: 30 * unit, length: cardHeight, horizontal: false)
+                    }
+                )
 
             VStack(alignment: .leading, spacing: 0) {
                 header
                 if isLarge {
                     albumLine
-                        .padding(.top, 2 * unit)
+                        .padding(.top, 5 * unit)
                 }
                 Spacer(minLength: 0)
+                // The edition band (editionSlash) is hidden for now.
                 songRow
                 if isLarge {
                     if let serial = card.craftNumber {
                         bodyText(Self.ordinal(serial) + " copy of this song ever pulled. Play it in a rhythm run to earn coins.")
                     }
-                    editionSlash
-                    pressingRow
-                    bodyText(look.blurb)
+                    // The pressing row and its line (pressingRow, look.blurb) are hidden for now.
                     factsBar
-                        .padding(.top, 5 * unit)
+                        .padding(.top, 9 * unit)
                     baseLine
+                        .padding(.top, 6 * unit)
                 }
             }
             .padding(19 * unit)
@@ -111,6 +134,24 @@ struct FullArtCardView: View {
         .task(id: card.spotifyTrackId) { await trackFacts.load(card.spotifyTrackId) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(card.trackName + " by " + card.artistName + ", " + RarityColors.displayName(for: card.rarityTier))
+    }
+
+    /// A gradient that is solid for `solid` points at both ends of one axis and clear from `clear`
+    /// points in, for fading the border into the art.
+    private static func edgeFade(solid: CGFloat, clear: CGFloat, length: CGFloat, horizontal: Bool) -> LinearGradient {
+        let a = solid / length, b = clear / length
+        return LinearGradient(
+            gradient: Gradient(stops: [
+                .init(color: .black, location: 0),
+                .init(color: .black, location: a),
+                .init(color: .clear, location: b),
+                .init(color: .clear, location: 1 - b),
+                .init(color: .black, location: 1 - a),
+                .init(color: .black, location: 1)
+            ]),
+            startPoint: horizontal ? .leading : .top,
+            endPoint: horizontal ? .trailing : .bottom
+        )
     }
 
     // MARK: - Art
@@ -133,21 +174,21 @@ struct FullArtCardView: View {
 
     // MARK: - Top
 
-    /// "SONG", the artist on a dark slanted bar, and the song's release date on a plate in the
-    /// accent: the year large, with the month and day in small type above it.
+    /// "SONG", the artist, and the song's release date (the year large, with the month and day in
+    /// small type above it), in black with a white outline.
     private var header: some View {
         HStack(spacing: 0) {
             HStack(spacing: 4 * unit) {
                 Text("SONG")
-                    .font(.cardText(7.5 * unit, .heavy, italic: true))
-                    .foregroundColor(.white)
-                    .cardInk(unit)
+                    .font(.cardText(9 * unit, .heavy, italic: true))
+                    .foregroundColor(.black)
+                    .cardInk(unit * 0.6, color: .white)
                 Text(TextUtilities.getFirstArtistName(card.artistName))
-                    .font(.cardText(15.5 * unit, .heavy))
-                    .foregroundColor(.white)
+                    .font(.cardText(19.5 * unit, .heavy))
+                    .foregroundColor(.black)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
-                    .cardInk(unit)
+                    .cardInk(unit * 0.6, color: .white)
                 Spacer(minLength: 0)
             }
             .padding(.leading, 3 * unit)
@@ -157,46 +198,50 @@ struct FullArtCardView: View {
             // The date is looked up from the catalogue, so the plate fills in a moment after the
             // card appears. It keeps its size meanwhile so the header doesn't jump.
             let release = trackFacts.release(for: card.spotifyTrackId)
-            VStack(alignment: .trailing, spacing: 0) {
+            VStack(alignment: .trailing, spacing: 1 * unit) {
                 Text(release?.day ?? " ")
-                    .font(.cardText(5.5 * unit, .heavy))
-                    .foregroundColor(.black.opacity(0.8))
+                    .font(.cardText(6.5 * unit, .heavy))
+                    .foregroundColor(.black)
+                    .cardInk(unit * 0.5, color: .white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(release?.year ?? " ")
-                    .font(.cardText(17 * unit, .heavy))
-                    .foregroundColor(.white)
+                    .font(.cardText(16 * unit, .heavy))
+                    .foregroundColor(.black)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .cardInk(unit)
+                    .cardInk(unit * 0.6, color: .white)
             }
             .padding(.leading, 12 * unit)
             .padding(.trailing, 5 * unit)
+            .padding(.vertical, 2 * unit)
             .frame(minWidth: 60 * unit, maxHeight: .infinity, alignment: .trailing)
-            .background(
-                Slanted(left: 10 * unit, right: 0)
-                    .fill(LinearGradient(colors: [accent, tint.accentDeep], startPoint: .leading, endPoint: .trailing))
-            )
         }
-        .frame(height: 24 * unit)
-        // One dark bar runs the whole width behind both halves, so the name flows straight into
-        // the date plate's slanted edge with no gap between them.
-        .background(
-            Rectangle()
-                .fill(LinearGradient(colors: [.black.opacity(0.92), .black.opacity(0.6)], startPoint: .leading, endPoint: .trailing))
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(accent).frame(height: 1.2 * unit)
-                }
-                .padding(.trailing, 20 * unit)
-        )
+        .frame(height: 29 * unit)
+        // No bar or plate behind the header: the text sits straight on the cover.
     }
 
-    /// A small copy of the cover and the album's name on a slanted bar of the accent colour.
+    /// The artist's profile picture. It is looked up from the catalogue, so the cover stands in
+    /// until it arrives, and stays when the artist has no picture.
+    @ViewBuilder
+    private var artistPicture: some View {
+        if let url = trackFacts.artistImage(for: card.spotifyTrackId) {
+            CachedAsyncImage(url: url) { image in
+                image.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: {
+                cover
+            }
+        } else {
+            cover
+        }
+    }
+
+    /// The artist's picture and the album's name on a slanted bar of the accent colour.
     @ViewBuilder
     private var albumLine: some View {
         if let album = card.albumName, !album.isEmpty {
             HStack(alignment: .top, spacing: 4 * unit) {
-                cover
+                artistPicture
                     .frame(width: 24 * unit, height: 24 * unit)
                     .clipShape(RoundedRectangle(cornerRadius: 4 * unit))
                     .overlay(RoundedRectangle(cornerRadius: 4 * unit).strokeBorder(accent, lineWidth: 1.2 * unit))
@@ -220,37 +265,30 @@ struct FullArtCardView: View {
 
     // MARK: - Rows
 
-    /// Rarity pips, the song's title in bold, and its length as the big number.
+    /// Genre badges (as many as the rarity step), the song's title in bold, and its length as the big number.
     private var songRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5 * unit) {
-            HStack(spacing: 2 * unit) {
-                ForEach(1...max(1, look.level), id: \.self) { step in
-                    Circle()
-                        .fill(
-                            step <= look.level
-                                ? AnyShapeStyle(LinearGradient(colors: look.metal, startPoint: .topLeading, endPoint: .bottomTrailing))
-                                : AnyShapeStyle(Color.white.opacity(0.22))
-                        )
-                        .overlay(Circle().strokeBorder(Color.white.opacity(step <= look.level ? 0.7 : 0.35), lineWidth: 1 * unit).padding(1 * unit))
-                        .overlay(Circle().strokeBorder(Color.black, lineWidth: 1 * unit))
-                        .frame(width: 10 * unit, height: 10 * unit)
+            // The genre's badge, once per rarity step: one for Common up to four for Epic.
+            HStack(spacing: 2.5 * unit) {
+                ForEach(1...max(1, look.level), id: \.self) { _ in
+                    GenreBadge(genre: CardGenre(tags: trackFacts.genres(for: card.spotifyTrackId)), color: accent, size: 12 * unit)
                 }
             }
             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 * unit }
 
             Text(card.trackName)
-                .font(.cardText(15 * unit, .heavy))
+                .font(.cardText(20 * unit, .heavy))
                 .foregroundColor(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .cardInk(unit)
+                .minimumScaleFactor(0.5)
+                .cardInkHeavy(unit)
             Spacer(minLength: 0)
             // The length is looked up from the catalogue, so it appears a moment after the card.
             if let length = trackFacts.length(for: card.spotifyTrackId) {
                 Text(length)
                     .font(.cardText(17 * unit, .heavy))
                     .foregroundColor(.white)
-                    .cardInk(unit)
+                    .cardInkHeavy(unit)
             }
         }
         .padding(.horizontal, 4 * unit)
@@ -275,8 +313,7 @@ struct FullArtCardView: View {
                 .overlay(alignment: .top) { Rectangle().fill(accent).frame(height: 1.2 * unit) }
                 .overlay(alignment: .bottom) { Rectangle().fill(accent).frame(height: 1.2 * unit) }
                 .frame(height: 10 * unit)
-                .padding(.horizontal, -12 * unit)
-                .rotationEffect(.degrees(-2.2))
+                .padding(.horizontal, -3 * unit)
 
             Text(RarityColors.displayName(for: card.rarityTier) + " Edition")
                 .font(.cardText(11.5 * unit, .heavy, italic: true))
@@ -326,28 +363,28 @@ struct FullArtCardView: View {
 
     private func bodyText(_ text: String) -> some View {
         Text(text)
-            .font(.cardText(8.4 * unit, .semibold))
+            .font(.cardText(8.4 * unit, .semibold, italic: true))
             .foregroundColor(.white)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4 * unit)
-            .padding(.top, 1 * unit)
+            .padding(.top, 5 * unit)
             .cardInk(unit)
     }
 
     // MARK: - Bottom
 
-    /// The card's facts on a dark bar, split by brackets in the accent colour.
+    /// The album (or EP, or single) the song came on, on a dark bar: how many tracks, how long it
+    /// runs, and the artist's genres, split by brackets in the accent colour. The facts are
+    /// looked up from the catalogue, so the bar is empty for a moment after the card appears.
     private var factsBar: some View {
-        HStack(spacing: 5 * unit) {
-            if let serial = card.craftNumber {
-                Text("Serial #" + Self.grouped(serial))
-                Text("(").foregroundColor(accent)
-            }
-            Text(RarityColors.displayName(for: card.rarityTier))
-            if let popularity = card.spotifyPopularity {
-                Text("(").foregroundColor(accent)
-                Text("Popularity " + String(popularity))
+        let pieces = trackFacts.albumFacts(for: card.spotifyTrackId)
+        return HStack(spacing: 5 * unit) {
+            ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
+                if index > 0 {
+                    Text("(").foregroundColor(accent)
+                }
+                Text(piece)
             }
             Spacer(minLength: 0)
         }
@@ -364,12 +401,27 @@ struct FullArtCardView: View {
     }
 
     /// The wordmark and a strip of sound-wave bars (a pattern made from the song's title).
+    /// The app's icon, loaded once (it is a loose file in the bundle, not in the asset catalogue).
+    private static let appIcon: UIImage? = UIImage(named: "app-icon-transparent")
+        ?? Bundle.main.path(forResource: "app-icon-transparent", ofType: "png").flatMap { UIImage(contentsOfFile: $0) }
+
     private var baseLine: some View {
         HStack(spacing: 8 * unit) {
-            Text("tune64")
-                .font(.monumentExtended(size: 9 * unit))
-                .foregroundColor(.white)
-                .cardInk(unit)
+            HStack(spacing: 3 * unit) {
+                if let icon = Self.appIcon {
+                    Image(uiImage: icon)
+                        .resizable()
+                        .scaledToFit()
+                        // The file has a clear margin round the artwork; scale past it.
+                        .scaleEffect(1.4)
+                        .frame(width: 13 * unit, height: 13 * unit)
+                        .shadow(color: .black.opacity(0.9), radius: 1 * unit)
+                }
+                Text("tune64")
+                    .font(.monumentExtended(size: 9 * unit))
+                    .foregroundColor(.white)
+                    .cardInk(unit)
+            }
             Spacer(minLength: 0)
             HStack(alignment: .center, spacing: 1.6 * unit) {
                 ForEach(Array(Self.waveHeights(for: card.trackName).enumerated()), id: \.offset) { _, height in
@@ -525,6 +577,108 @@ private struct CardTint {
 }
 
 /// A bar whose left and right ends lean the same way (a parallelogram when both are set).
+/// The handful of genres a card can carry a badge for. A song takes its artist's genre: the first
+/// of the artist's tags that fits one of these, else the plain music badge.
+enum CardGenre: CaseIterable {
+    case hipHop, metal, altIndie, rnb, electronic, latin, country, rock, pop, other
+
+    init(tags: [String]) {
+        for tag in tags {
+            let text = tag.lowercased()
+            if let match = CardGenre.allCases.first(where: { genre in genre.patterns.contains { text.contains($0) } }) {
+                self = match
+                return
+            }
+        }
+        self = .other
+    }
+
+    /// Lowercase pieces of a genre tag that mark it as this genre (the crate-dig lists, with
+    /// metal split out of rock).
+    var patterns: [String] {
+        switch self {
+        case .hipHop: return ["hip hop", "rap", "trap", "drill", "grime"]
+        case .metal: return ["metal"]
+        case .altIndie: return ["alternative", "indie", "shoegaze", "emo", "lo-fi"]
+        case .rnb: return ["r&b", "rnb", "soul", "funk"]
+        case .electronic: return ["edm", "house", "techno", "electro", "dubstep", "trance", "drum and bass", "dance"]
+        case .latin: return ["latin", "reggaeton", "urbano", "bachata", "salsa", "corrido", "cumbia"]
+        case .country: return ["country", "americana", "bluegrass"]
+        case .rock: return ["rock", "punk", "grunge"]
+        case .pop: return ["pop"]
+        case .other: return []
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .hipHop: return "music.mic"
+        case .metal: return "bolt.fill"
+        case .altIndie: return "moon.fill"
+        case .rnb: return "heart.fill"
+        case .electronic: return "waveform"
+        case .latin: return "flame.fill"
+        case .country: return "sun.max.fill"
+        case .rock: return "guitars.fill"
+        case .pop: return "star.fill"
+        case .other: return "music.note"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .hipHop: return Color(red: 0.96, green: 0.65, blue: 0.14)
+        case .metal: return Color(red: 0.42, green: 0.45, blue: 0.50)
+        case .altIndie: return Color(red: 0.49, green: 0.42, blue: 0.94)
+        case .rnb: return Color(red: 0.75, green: 0.22, blue: 0.48)
+        case .electronic: return Color(red: 0.10, green: 0.76, blue: 0.84)
+        case .latin: return Color(red: 1.00, green: 0.48, blue: 0.10)
+        case .country: return Color(red: 0.79, green: 0.59, blue: 0.17)
+        case .rock: return Color(red: 0.85, green: 0.29, blue: 0.24)
+        case .pop: return Color(red: 1.00, green: 0.37, blue: 0.64)
+        case .other: return Color(red: 0.54, green: 0.58, blue: 0.65)
+        }
+    }
+}
+
+/// A round, glossy disc with the genre's symbol in white. The card passes its own accent
+/// colour (taken from the cover) so the badges match the rest of the card.
+private struct GenreBadge: View {
+    let genre: CardGenre
+    let color: Color
+    let size: CGFloat
+
+    var body: some View {
+        // Matte and dished: brightest in the middle, darkening evenly to a dark rim, with the
+        // symbol in a pale tint of the same colour so it looks embossed.
+        Circle()
+            .fill(
+                RadialGradient(
+                    gradient: Gradient(stops: [
+                        .init(color: Color.white.opacity(0.18), location: 0),
+                        .init(color: .clear, location: 0.45),
+                        .init(color: Color.black.opacity(0.7), location: 1)
+                    ]),
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: size * 0.5
+                )
+            )
+            .background(Circle().fill(color))
+            .overlay(
+                Image(systemName: genre.symbol)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundColor(.white.opacity(0.65))
+                    .shadow(color: .black.opacity(0.4), radius: 0, x: 0, y: size * 0.03)
+                    .frame(width: size * 0.58, height: size * 0.58)
+            )
+            .overlay(Circle().stroke(Color(red: 0.04, green: 0.04, blue: 0.04), lineWidth: size * 0.06))
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(0.6), radius: size * 0.06, x: 0, y: size * 0.06)
+    }
+}
+
 private struct Slanted: Shape {
     let left: CGFloat
     let right: CGFloat
@@ -542,7 +696,7 @@ private struct Slanted: Shape {
 
 private extension Font {
     /// The card's typeface: Gill Sans, a humanist sans that ships with iOS and is the classic look
-    /// of printed trading cards. Falls back to the system font if a face is missing.
+    /// of printed trading cards.
     static func cardText(_ size: CGFloat, _ weight: Font.Weight, italic: Bool = false) -> Font {
         let name: String
         switch weight {
@@ -558,16 +712,32 @@ private extension Font {
 }
 
 private extension View {
+    /// A heavy black outline, 2 units out, for the song title. Eight directions at two distances,
+    /// so the outline stays solid at this thickness.
+    func cardInkHeavy(_ unit: CGFloat) -> some View {
+        let far = 2 * unit, near = 1 * unit, diagonal = 1.42 * unit
+        return self
+            .shadow(color: .black, radius: 0, x: near, y: near)
+            .shadow(color: .black, radius: 0, x: -near, y: -near)
+            .shadow(color: .black, radius: 0, x: far, y: 0)
+            .shadow(color: .black, radius: 0, x: -far, y: 0)
+            .shadow(color: .black, radius: 0, x: 0, y: far)
+            .shadow(color: .black, radius: 0, x: 0, y: -far)
+            .shadow(color: .black, radius: 0, x: diagonal, y: -diagonal)
+            .shadow(color: .black, radius: 0, x: -diagonal, y: diagonal)
+            .shadow(color: .black.opacity(0.6), radius: 1.5 * unit, y: 1.5 * unit)
+    }
+
     /// A hard black outline around light text, like print outlined in ink, so it reads over any
     /// cover. (SwiftUI has no text stroke; four offset copies of the shadow draw the outline.)
-    func cardInk(_ unit: CGFloat) -> some View {
+    func cardInk(_ unit: CGFloat, color: Color = .black) -> some View {
         let edge = 0.75 * unit
         return self
-            .shadow(color: .black, radius: 0, x: edge, y: edge)
-            .shadow(color: .black, radius: 0, x: -edge, y: -edge)
-            .shadow(color: .black, radius: 0, x: edge, y: -edge)
-            .shadow(color: .black, radius: 0, x: -edge, y: edge)
-            .shadow(color: .black.opacity(0.6), radius: 1.2 * unit, y: 1.2 * unit)
+            .shadow(color: color, radius: 0, x: edge, y: edge)
+            .shadow(color: color, radius: 0, x: -edge, y: -edge)
+            .shadow(color: color, radius: 0, x: edge, y: -edge)
+            .shadow(color: color, radius: 0, x: -edge, y: edge)
+            .shadow(color: color.opacity(0.6), radius: 1.2 * unit, y: color == .black ? 1.2 * unit : 0)
     }
 }
 
@@ -650,6 +820,30 @@ struct SparkleHoloOverlay: View {
 
 /// Star-and-glint tiles for the sparkle holo, drawn once. Two different scatters, so the two
 /// layers of the holo don't line up.
+/// One tile of fine grey noise for the cover's film grain, made once.
+enum GrainTexture {
+    static let tile: UIImage = {
+        let side = 90
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+        return renderer.image { context in
+            let cg = context.cgContext
+            var seed: UInt32 = 7
+            let step: CGFloat = 0.5
+            for row in 0..<(side * 2) {
+                for column in 0..<(side * 2) {
+                    seed = seed &* 1_664_525 &+ 1_013_904_223
+                    let noise = CGFloat(seed >> 8 & 0xFFFF) / 65_535
+                    cg.setFillColor(gray: 0.5 + (noise - 0.5) * 0.59, alpha: 1)
+                    cg.fill(CGRect(x: CGFloat(column) * step, y: CGFloat(row) * step, width: step, height: step))
+                }
+            }
+        }
+    }()
+}
+
 enum SparkleTexture {
     static let tileA = make(seed: 0x1234_ABCD)
     static let tileB = make(seed: 0x0BAD_5EED)
