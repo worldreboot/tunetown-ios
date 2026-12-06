@@ -72,17 +72,27 @@ struct FullArtCardView: View {
                     footer
                 }
             }
-            .padding(7 * unit)
+            .padding(9.5 * unit)
 
-            // The frame: a rim in the rarity's material with a hairline inside it.
+            // The frame: a border in the cover's own colour, so it belongs to the art, with a
+            // dark keyline inside it. (Rarity shows in the tag, the banner and the holo instead.)
             RoundedRectangle(cornerRadius: 13 * unit, style: .continuous)
                 .strokeBorder(
-                    LinearGradient(colors: look.rim, startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 4.5 * unit
+                    LinearGradient(
+                        gradient: Gradient(stops: [
+                            .init(color: tint.edge(lightenedBy: 0.28), location: 0),
+                            .init(color: tint.edge(), location: 0.35),
+                            .init(color: tint.edge(darkenedBy: 0.22), location: 0.70),
+                            .init(color: tint.edge(), location: 1)
+                        ]),
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 7 * unit
                 )
-            RoundedRectangle(cornerRadius: 8.5 * unit, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.8), lineWidth: 1.1 * unit)
-                .padding(5.2 * unit)
+            RoundedRectangle(cornerRadius: 7.5 * unit, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.85), lineWidth: 1.2 * unit)
+                .padding(6.4 * unit)
         }
         .frame(width: cardWidth, height: cardHeight)
         .clipShape(RoundedRectangle(cornerRadius: 13 * unit, style: .continuous))
@@ -299,7 +309,6 @@ struct FullArtCardView: View {
 /// satin silver, bright gold, then prismatic. (The app's plain rarity colours don't work here:
 /// Epic's is white, which made the top tier the plainest card.)
 private struct FullArtLook {
-    let rim: [Color]
     let banner: [Color]
     let bannerEdge: Color
     let tag: [Color]
@@ -324,7 +333,6 @@ private struct FullArtLook {
         switch rarity {
         case "epic":
             return FullArtLook(
-                rim: prism,
                 banner: [rgb(0xFF73CC), rgb(0x998CFF), rgb(0x59E6FF), rgb(0x8CFFA6, 0.85)],
                 bannerEdge: .white.opacity(0.9),
                 tag: prism,
@@ -333,7 +341,6 @@ private struct FullArtLook {
             )
         case "rare":
             return FullArtLook(
-                rim: [rgb(0xB8860B), rgb(0xFFF3B0), rgb(0xE9C46A), rgb(0xA8770A)],
                 banner: [rgb(0xF8DC84), rgb(0xD9A52E), rgb(0xB07E0C, 0.8)],
                 bannerEdge: rgb(0xFFF6C8, 0.9),
                 tag: [rgb(0xFFF3B0), rgb(0xE9C46A)],
@@ -342,7 +349,6 @@ private struct FullArtLook {
             )
         case "uncommon":
             return FullArtLook(
-                rim: [rgb(0x8D939D), rgb(0xF4F6FA), rgb(0xA9AFB9), rgb(0x767C86)],
                 banner: [rgb(0xCED3DC, 0.92), rgb(0x8C93A0, 0.6)],
                 bannerEdge: .white.opacity(0.75),
                 tag: [rgb(0xC9CED6), rgb(0xC9CED6)],
@@ -352,7 +358,6 @@ private struct FullArtLook {
         default:
             // Common is deliberately the quietest: a dark banner with only a bronze outline.
             return FullArtLook(
-                rim: [rgb(0x7A4F26), rgb(0xC98F55), rgb(0x8A5A2B), rgb(0x5E3C1C)],
                 banner: [.black.opacity(0.62), .black.opacity(0.62)],
                 bannerEdge: rgb(0xB9783A),
                 tag: [rgb(0xB9783A), rgb(0xB9783A)],
@@ -390,6 +395,20 @@ private struct CardTint {
     var color: Color { Color(red: red, green: green, blue: blue) }
     /// 42% of the colour over black.
     var deep: Color { Color(red: red * 0.42, green: green * 0.42, blue: blue * 0.42) }
+
+    /// The border's colour: the cover's colour, lifted when it is near black so the border still
+    /// shows a hue, then optionally mixed toward white or black for the border's sheen.
+    func edge(lightenedBy light: Double = 0, darkenedBy dark: Double = 0) -> Color {
+        var parts = [red, green, blue]
+        let top = parts.max() ?? 0
+        if top < 0.02 {
+            parts = [0.30, 0.30, 0.36]
+        } else if top < 0.45 {
+            parts = parts.map { $0 * 0.45 / top }
+        }
+        parts = parts.map { ($0 + (1 - $0) * light) * (1 - dark) }
+        return Color(red: parts[0], green: parts[1], blue: parts[2])
+    }
 }
 
 /// A bar with slanted ends, for the edition banner.
