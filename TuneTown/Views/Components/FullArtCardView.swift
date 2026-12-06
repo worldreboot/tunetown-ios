@@ -34,8 +34,9 @@ struct FullArtCardView: View {
         ZStack {
             art
 
-            // Wash the art toward the cover's colour, then fade into a deep shade of it lower
-            // down, so the text reads on any cover and the card feels like one piece.
+            // Wash the art toward the cover's colour, then shade the lower half with a deep tone of
+            // it. The shade is light enough for the art to show behind the text, which has its
+            // own black outline to stay readable.
             Rectangle()
                 .fill(tint.color)
                 .blendMode(.color)
@@ -44,10 +45,10 @@ struct FullArtCardView: View {
                 gradient: Gradient(stops: [
                     .init(color: tint.deep.opacity(0.45), location: 0),
                     .init(color: .clear, location: 0.20),
-                    .init(color: .clear, location: 0.36),
-                    .init(color: tint.deep.opacity(0.62), location: 0.54),
-                    .init(color: tint.deep.opacity(0.88), location: 0.72),
-                    .init(color: tint.deep.opacity(0.94), location: 1)
+                    .init(color: .clear, location: 0.40),
+                    .init(color: tint.deep.opacity(0.38), location: 0.58),
+                    .init(color: tint.deep.opacity(0.58), location: 0.78),
+                    .init(color: tint.deep.opacity(0.70), location: 1)
                 ]),
                 startPoint: .top,
                 endPoint: .bottom
@@ -92,29 +93,19 @@ struct FullArtCardView: View {
 
     // MARK: - Pieces
 
-    /// The whole square cover across the top, uncropped, and the same cover mirrored below it to
-    /// fill the rest of the card (the shade over it turns that into a dark base for the panels).
+    /// The cover zoomed to fill the whole card (its sides are cropped), so the art runs behind
+    /// everything, text included.
     private var art: some View {
-        VStack(spacing: 0) {
-            cover
-            cover
-                .scaleEffect(x: 1, y: -1)
-        }
-        .frame(width: cardWidth, height: cardHeight, alignment: .top)
-        .clipped()
-    }
-
-    private var cover: some View {
         CachedAsyncImage(url: URL(string: card.imageUrl)) { image in
             image.resizable().aspectRatio(contentMode: .fill)
         } placeholder: {
             LinearGradient(
-                colors: [look.artist.opacity(0.5), Color(red: 0.06, green: 0.06, blue: 0.12)],
+                colors: [tint.color, tint.deep],
                 startPoint: .top,
                 endPoint: .bottom
             )
         }
-        .frame(width: cardWidth, height: cardWidth)
+        .frame(width: cardWidth, height: cardHeight)
         .clipped()
     }
 
