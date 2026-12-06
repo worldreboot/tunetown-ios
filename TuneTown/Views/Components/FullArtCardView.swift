@@ -151,18 +151,8 @@ struct FullArtCardView: View {
                 Spacer(minLength: 0)
             }
             .padding(.leading, 3 * unit)
-            .padding(.trailing, 12 * unit)
+            .padding(.trailing, 2 * unit)
             .frame(maxHeight: .infinity)
-            .background(
-                Slanted(left: 0, right: 10 * unit)
-                    .fill(LinearGradient(colors: [.black.opacity(0.9), .black.opacity(0.55)], startPoint: .leading, endPoint: .trailing))
-                    .overlay(alignment: .bottom) {
-                        Rectangle().fill(accent).frame(height: 1.2 * unit)
-                    }
-                    .clipShape(Slanted(left: 0, right: 10 * unit))
-                    .padding(.top, 3 * unit)
-                    .padding(.bottom, 1 * unit)
-            )
 
             // The date is looked up from the catalogue, so the plate fills in a moment after the
             // card appears. It keeps its size meanwhile so the header doesn't jump.
@@ -187,9 +177,18 @@ struct FullArtCardView: View {
                 Slanted(left: 10 * unit, right: 0)
                     .fill(LinearGradient(colors: [accent, tint.accentDeep], startPoint: .leading, endPoint: .trailing))
             )
-            .padding(.leading, -10 * unit)
         }
         .frame(height: 24 * unit)
+        // One dark bar runs the whole width behind both halves, so the name flows straight into
+        // the date plate's slanted edge with no gap between them.
+        .background(
+            Rectangle()
+                .fill(LinearGradient(colors: [.black.opacity(0.92), .black.opacity(0.6)], startPoint: .leading, endPoint: .trailing))
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(accent).frame(height: 1.2 * unit)
+                }
+                .padding(.trailing, 20 * unit)
+        )
     }
 
     /// A small copy of the cover and the album's name on a slanted bar of the accent colour.
