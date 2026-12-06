@@ -68,15 +68,19 @@ struct FullArtCardView: View {
                     .blendMode(.plusLighter)
             }
 
-            // The frame: a black border with a bright line of the cover's colour inside it.
+            // The frame: a thick black border, a fine line of the cover's colour running through
+            // it, and a bright line of that colour along its inner edge.
             RoundedRectangle(cornerRadius: 13 * unit, style: .continuous)
-                .strokeBorder(Color(red: 0.04, green: 0.04, blue: 0.04), lineWidth: 4 * unit)
-            RoundedRectangle(cornerRadius: 9.5 * unit, style: .continuous)
-                .strokeBorder(accent, lineWidth: 1.4 * unit)
-                .padding(4 * unit)
-            RoundedRectangle(cornerRadius: 8.3 * unit, style: .continuous)
+                .strokeBorder(Color(red: 0.04, green: 0.04, blue: 0.04), lineWidth: 14 * unit)
+            RoundedRectangle(cornerRadius: 8 * unit, style: .continuous)
+                .strokeBorder(accent.opacity(0.6), lineWidth: 1 * unit)
+                .padding(6.5 * unit)
+            RoundedRectangle(cornerRadius: 4 * unit, style: .continuous)
+                .strokeBorder(accent, lineWidth: 2 * unit)
+                .padding(14 * unit)
+            RoundedRectangle(cornerRadius: 3 * unit, style: .continuous)
                 .strokeBorder(Color.black.opacity(0.85), lineWidth: 1 * unit)
-                .padding(5.4 * unit)
+                .padding(16 * unit)
 
             VStack(alignment: .leading, spacing: 0) {
                 header
@@ -98,7 +102,7 @@ struct FullArtCardView: View {
                     baseLine
                 }
             }
-            .padding(8 * unit)
+            .padding(19 * unit)
             .padding(.bottom, isLarge ? 0 : 3 * unit)
         }
         .frame(width: cardWidth, height: cardHeight)
