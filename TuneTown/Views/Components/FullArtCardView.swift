@@ -10,7 +10,7 @@ struct FullArtCardView: View {
     let cardWidth: CGFloat
     let cardHeight: CGFloat
 
-    @ObservedObject private var lengths = TrackLengthStore.shared
+    @ObservedObject private var trackFacts = TrackFactsStore.shared
 
     /// Sizes are written for a 270-point-wide card and scale from there.
     private var unit: CGFloat { cardWidth / 270 }
@@ -104,7 +104,7 @@ struct FullArtCardView: View {
         .frame(width: cardWidth, height: cardHeight)
         .clipShape(RoundedRectangle(cornerRadius: 13 * unit, style: .continuous))
         .shadow(color: .black.opacity(0.45), radius: 8 * unit, y: 4 * unit)
-        .task(id: card.spotifyTrackId) { await lengths.load(card.spotifyTrackId) }
+        .task(id: card.spotifyTrackId) { await trackFacts.load(card.spotifyTrackId) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(card.trackName + " by " + card.artistName + ", " + RarityColors.displayName(for: card.rarityTier))
     }
@@ -129,7 +129,8 @@ struct FullArtCardView: View {
 
     // MARK: - Top
 
-    /// "SONG", the artist on a dark slanted bar, and the serial number on a plate in the accent.
+    /// "SONG", the artist on a dark slanted bar, and the song's release date on a plate in the
+    /// accent: the year large, with the month and day in small type above it.
     private var header: some View {
         HStack(spacing: 0) {
             HStack(spacing: 4 * unit) {
@@ -159,12 +160,17 @@ struct FullArtCardView: View {
                     .padding(.bottom, 1 * unit)
             )
 
+            // The date is looked up from the catalogue, so the plate fills in a moment after the
+            // card appears. It keeps its size meanwhile so the header doesn't jump.
+            let release = trackFacts.release(for: card.spotifyTrackId)
             VStack(alignment: .trailing, spacing: 0) {
-                Text("SERIAL")
+                Text(release?.day ?? " ")
                     .font(.cardText(5.5 * unit, .heavy))
-                    .foregroundColor(.black.opacity(0.75))
-                Text(card.craftNumber.map { Self.grouped($0) } ?? "—")
-                    .font(.cardText(16 * unit, .heavy))
+                    .foregroundColor(.black.opacity(0.8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(release?.year ?? " ")
+                    .font(.cardText(17 * unit, .heavy))
                     .foregroundColor(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
@@ -237,7 +243,7 @@ struct FullArtCardView: View {
                 .cardInk(unit)
             Spacer(minLength: 0)
             // The length is looked up from the catalogue, so it appears a moment after the card.
-            if let length = lengths.text(for: card.spotifyTrackId) {
+            if let length = trackFacts.length(for: card.spotifyTrackId) {
                 Text(length)
                     .font(.cardText(17 * unit, .heavy))
                     .foregroundColor(.white)
