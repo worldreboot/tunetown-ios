@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// A trial card style: the cover fills the whole card, with the song's details in panels over it
-/// and a sparkle holo that lights up as the phone tilts. Shown in the Card Effects test screen
+/// A trial card style: the cover fills the whole card, with the song's details printed over it
+/// in rows, and a sparkle holo that lights up as the phone tilts. One bright colour, taken from
+/// the cover, runs through the frame, bars and labels. Shown in the Card Effects test screen
 /// next to the classic card; nothing else uses it yet.
 struct FullArtCardView: View {
     let card: UserCard
@@ -13,13 +14,15 @@ struct FullArtCardView: View {
     private var unit: CGFloat { cardWidth / 270 }
     private var rarity: String { normalizeRarity(card.rarityTier) }
     private var look: FullArtLook { FullArtLook.forRarity(rarity) }
+    /// Large cards get the moving holo and every row; small ones only the header and artist.
+    private var isLarge: Bool { cardWidth >= 230 }
 
-    /// The cover's own colour (the palette stored with the song), so the whole card leans one hue.
+    /// The cover's own colour (the palette stored with the song).
     private var tint: CardTint {
         CardTint(hex: card.albumArtPalettes?.backgroundColor) ?? CardTint(red: 0.14, green: 0.14, blue: 0.23)
     }
-    /// Large cards get the moving holo; small ones a still, fainter sparkle.
-    private var hasMotion: Bool { cardWidth >= 230 }
+    /// The card's one bright colour: the cover's hue at a vivid, light tone.
+    private var accent: Color { tint.accent }
 
     private var holoStrength: Double {
         switch rarity {
@@ -34,9 +37,9 @@ struct FullArtCardView: View {
         ZStack {
             art
 
-            // Wash the art toward the cover's colour, then shade the lower half with a deep tone of
-            // it. The shade is light enough for the art to show behind the text, which has its
-            // own black outline to stay readable.
+            // Wash the art toward the cover's colour, then shade the top and the lower half with
+            // a deep tone of it. The shade is light enough for the art to show behind the text,
+            // which has its own black outline to stay readable.
             Rectangle()
                 .fill(tint.color)
                 .blendMode(.color)
@@ -54,7 +57,7 @@ struct FullArtCardView: View {
                 endPoint: .bottom
             )
 
-            if hasMotion {
+            if isLarge {
                 SparkleHoloOverlay(size: CGSize(width: cardWidth, height: cardHeight), strength: holoStrength)
             } else {
                 Image(uiImage: SparkleTexture.tileA)
@@ -63,36 +66,38 @@ struct FullArtCardView: View {
                     .blendMode(.plusLighter)
             }
 
-            VStack(spacing: 0) {
+            // The frame: a black border with a bright line of the cover's colour inside it.
+            RoundedRectangle(cornerRadius: 13 * unit, style: .continuous)
+                .strokeBorder(Color(red: 0.04, green: 0.04, blue: 0.04), lineWidth: 4 * unit)
+            RoundedRectangle(cornerRadius: 9.5 * unit, style: .continuous)
+                .strokeBorder(accent, lineWidth: 1.4 * unit)
+                .padding(4 * unit)
+            RoundedRectangle(cornerRadius: 8.3 * unit, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.85), lineWidth: 1 * unit)
+                .padding(5.4 * unit)
+
+            VStack(alignment: .leading, spacing: 0) {
                 header
+                if isLarge {
+                    albumLine
+                        .padding(.top, 2 * unit)
+                }
                 Spacer(minLength: 0)
-                detailPanels
-                // The fine print is unreadable at grid size, so small cards leave it off.
-                if hasMotion {
-                    footer
+                artistRow
+                if isLarge {
+                    if let serial = card.craftNumber {
+                        bodyText(Self.ordinal(serial) + " copy of this song ever pulled. Play it in a rhythm run to earn coins.")
+                    }
+                    editionSlash
+                    pressingRow
+                    bodyText(look.blurb)
+                    factsBar
+                        .padding(.top, 5 * unit)
+                    baseLine
                 }
             }
-            .padding(9.5 * unit)
-
-            // The frame: a border in the cover's own colour, so it belongs to the art, with a
-            // dark keyline inside it. (Rarity shows in the tag, the banner and the holo instead.)
-            RoundedRectangle(cornerRadius: 13 * unit, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        gradient: Gradient(stops: [
-                            .init(color: tint.edge(lightenedBy: 0.28), location: 0),
-                            .init(color: tint.edge(), location: 0.35),
-                            .init(color: tint.edge(darkenedBy: 0.22), location: 0.70),
-                            .init(color: tint.edge(), location: 1)
-                        ]),
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 7 * unit
-                )
-            RoundedRectangle(cornerRadius: 7.5 * unit, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.85), lineWidth: 1.2 * unit)
-                .padding(6.4 * unit)
+            .padding(8 * unit)
+            .padding(.bottom, isLarge ? 0 : 3 * unit)
         }
         .frame(width: cardWidth, height: cardHeight)
         .clipShape(RoundedRectangle(cornerRadius: 13 * unit, style: .continuous))
@@ -101,171 +106,273 @@ struct FullArtCardView: View {
         .accessibilityLabel(card.trackName + " by " + card.artistName + ", " + RarityColors.displayName(for: card.rarityTier))
     }
 
-    // MARK: - Pieces
+    // MARK: - Art
 
     /// The cover zoomed to fill the whole card (its sides are cropped), so the art runs behind
     /// everything, text included.
     private var art: some View {
+        cover
+            .frame(width: cardWidth, height: cardHeight)
+            .clipped()
+    }
+
+    private var cover: some View {
         CachedAsyncImage(url: URL(string: card.imageUrl)) { image in
             image.resizable().aspectRatio(contentMode: .fill)
         } placeholder: {
-            LinearGradient(
-                colors: [tint.color, tint.deep],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            LinearGradient(colors: [tint.color, tint.deep], startPoint: .top, endPoint: .bottom)
         }
-        .frame(width: cardWidth, height: cardHeight)
-        .clipped()
     }
 
-    /// Top line: rarity tag, the song's title, and the card's serial number on the right.
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5 * unit) {
-            Text(RarityColors.displayName(for: card.rarityTier).uppercased())
-                .font(.cardText(6.5 * unit, .heavy, italic: true))
-                .foregroundColor(.black)
-                .padding(.horizontal, 4 * unit)
-                .padding(.vertical, 1.5 * unit)
-                .background(
-                    Capsule().fill(LinearGradient(colors: look.tag, startPoint: .leading, endPoint: .trailing))
-                )
+    // MARK: - Top
 
-            Text(card.trackName)
+    /// "SONG", the title on a dark slanted bar, and the serial number on a plate in the accent.
+    private var header: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 4 * unit) {
+                Text("SONG")
+                    .font(.cardText(7.5 * unit, .heavy, italic: true))
+                    .foregroundColor(.white)
+                    .cardInk(unit)
+                Text(card.trackName)
+                    .font(.cardText(15.5 * unit, .heavy))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                    .cardInk(unit)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 3 * unit)
+            .padding(.trailing, 12 * unit)
+            .frame(maxHeight: .infinity)
+            .background(
+                Slanted(left: 0, right: 10 * unit)
+                    .fill(LinearGradient(colors: [.black.opacity(0.9), .black.opacity(0.55)], startPoint: .leading, endPoint: .trailing))
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(accent).frame(height: 1.2 * unit)
+                    }
+                    .clipShape(Slanted(left: 0, right: 10 * unit))
+                    .padding(.top, 3 * unit)
+                    .padding(.bottom, 1 * unit)
+            )
+
+            VStack(alignment: .trailing, spacing: 0) {
+                Text("SERIAL")
+                    .font(.cardText(5.5 * unit, .heavy))
+                    .foregroundColor(.black.opacity(0.75))
+                Text(card.craftNumber.map { Self.grouped($0) } ?? "—")
+                    .font(.cardText(16 * unit, .heavy))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .cardInk(unit)
+            }
+            .padding(.leading, 12 * unit)
+            .padding(.trailing, 5 * unit)
+            .frame(minWidth: 60 * unit, maxHeight: .infinity, alignment: .trailing)
+            .background(
+                Slanted(left: 10 * unit, right: 0)
+                    .fill(LinearGradient(colors: [accent, tint.accentDeep], startPoint: .leading, endPoint: .trailing))
+            )
+            .padding(.leading, -10 * unit)
+        }
+        .frame(height: 24 * unit)
+    }
+
+    /// A small copy of the cover and the album's name on a slanted bar of the accent colour.
+    @ViewBuilder
+    private var albumLine: some View {
+        if let album = card.albumName, !album.isEmpty {
+            HStack(alignment: .top, spacing: 4 * unit) {
+                cover
+                    .frame(width: 24 * unit, height: 24 * unit)
+                    .clipShape(RoundedRectangle(cornerRadius: 4 * unit))
+                    .overlay(RoundedRectangle(cornerRadius: 4 * unit).strokeBorder(accent, lineWidth: 1.2 * unit))
+                    .padding(1 * unit)
+                    .background(RoundedRectangle(cornerRadius: 5 * unit).fill(Color.black))
+
+                Text(album.uppercased())
+                    .font(.cardText(8.5 * unit, .heavy, italic: true))
+                    .foregroundColor(.black)
+                    .lineLimit(1)
+                    .padding(.leading, 6 * unit)
+                    .padding(.trailing, 14 * unit)
+                    .frame(height: 13 * unit)
+                    .background(Slanted(left: 0, right: 9 * unit).fill(accent))
+                    .frame(maxWidth: cardWidth * 0.66, alignment: .leading)
+
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    // MARK: - Rows
+
+    /// Rarity pips, the artist in bold, and the song's popularity as the big number.
+    private var artistRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5 * unit) {
+            HStack(spacing: 2 * unit) {
+                ForEach(1...4, id: \.self) { step in
+                    Circle()
+                        .fill(
+                            step <= look.level
+                                ? AnyShapeStyle(LinearGradient(colors: look.metal, startPoint: .topLeading, endPoint: .bottomTrailing))
+                                : AnyShapeStyle(Color.white.opacity(0.22))
+                        )
+                        .overlay(Circle().strokeBorder(Color.white.opacity(step <= look.level ? 0.7 : 0.35), lineWidth: 1 * unit).padding(1 * unit))
+                        .overlay(Circle().strokeBorder(Color.black, lineWidth: 1 * unit))
+                        .frame(width: 10 * unit, height: 10 * unit)
+                }
+            }
+            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1.5 * unit }
+
+            Text(TextUtilities.getFirstArtistName(card.artistName))
                 .font(.cardText(15 * unit, .heavy))
                 .foregroundColor(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.55)
+                .minimumScaleFactor(0.6)
                 .cardInk(unit)
-
-            Spacer(minLength: 2 * unit)
-
-            if let serial = card.craftNumber {
-                HStack(alignment: .firstTextBaseline, spacing: 1.5 * unit) {
-                    Text("No.")
-                        .font(.cardText(7 * unit, .heavy))
-                    Text(String(serial))
-                        .font(.cardText(17 * unit, .heavy))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                }
-                .foregroundColor(.white)
-                .cardInk(unit)
-            }
-        }
-        .padding(.horizontal, 6 * unit)
-        .padding(.top, 5 * unit)
-    }
-
-    /// The lower half: who it's by, what it's from, and the rarity banner.
-    private var detailPanels: some View {
-        VStack(alignment: .leading, spacing: 5 * unit) {
-            HStack(spacing: 6 * unit) {
-                tag("Artist")
-                Text(TextUtilities.getFirstArtistName(card.artistName))
-                    .font(.cardText(13 * unit, .bold))
-                    .foregroundColor(look.artist)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .cardInk(unit)
-            }
-
-            if let album = card.albumName, !album.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 6 * unit) {
-                    tag("Album")
-                    Text(album)
-                        .font(.cardText(11 * unit, .semibold))
-                        .foregroundColor(.white)
-                        .lineLimit(2)
-                        .cardInk(unit)
-                    Spacer(minLength: 0)
-                }
-            }
-
-            // Large cards carry the card's story and a stat row, like the text on a printed card.
-            if hasMotion {
-                if let serial = card.craftNumber {
-                    bodyText(Self.ordinal(serial) + " copy of this song ever pulled. Play it in a rhythm run to earn coins.")
-                }
-                if let popularity = card.spotifyPopularity {
-                    HStack(alignment: .firstTextBaseline, spacing: 3 * unit) {
-                        Text("POP")
-                            .font(.cardText(6 * unit, .heavy))
-                        Text("Popularity")
-                            .font(.cardText(12 * unit, .heavy))
-                        Spacer(minLength: 0)
-                        Text(String(popularity))
-                            .font(.cardText(17 * unit, .heavy))
-                    }
+            Spacer(minLength: 0)
+            if let popularity = card.spotifyPopularity {
+                Text(String(popularity))
+                    .font(.cardText(17 * unit, .heavy))
                     .foregroundColor(.white)
                     .cardInk(unit)
-                }
-            } else if let popularity = card.spotifyPopularity {
-                HStack {
-                    Spacer(minLength: 0)
-                    Text(String(popularity))
-                        .font(.cardText(20 * unit, .heavy))
-                        .foregroundColor(.white)
-                        .cardInk(unit)
-                }
-            }
-
-            // The banner: the card's edition, in the rarity's colour.
-            HStack(spacing: 6 * unit) {
-                Image(systemName: "music.note")
-                    .font(.cardText(10 * unit, .heavy))
-                Text(RarityColors.displayName(for: card.rarityTier) + " Edition")
-                    .font(.cardText(13 * unit, .heavy, italic: true))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer(minLength: 0)
-                Text("tune64")
-                    .font(.monumentExtended(size: 9 * unit))
-                    .lineLimit(1)
-            }
-            .foregroundColor(.white)
-            .cardInk(unit)
-            .padding(.horizontal, 12 * unit)
-            .frame(height: 24 * unit)
-            .background(
-                BannerShape(slant: 9 * unit)
-                    .fill(LinearGradient(colors: look.banner, startPoint: .leading, endPoint: .trailing))
-                    .overlay(BannerShape(slant: 9 * unit).stroke(look.bannerEdge, lineWidth: 0.8 * unit))
-            )
-
-            if hasMotion {
-                bodyText(look.blurb)
             }
         }
-        .padding(.horizontal, 6 * unit)
-        .padding(.bottom, (hasMotion ? 7 : 9) * unit)
+        .padding(.horizontal, 4 * unit)
     }
 
-    /// Bottom strip: small pale cells, like the fine print on a printed card.
-    private var footer: some View {
-        VStack(spacing: 3 * unit) {
-            HStack(spacing: 4 * unit) {
-                cell("serial", value: card.craftNumber.map { "#" + String($0) } ?? "—")
-                cell("rarity", value: RarityColors.displayName(for: card.rarityTier))
-                cell("plays as", value: "rhythm")
-            }
-            Text("tune64 collectible song card")
-                .font(.cardText(5.5 * unit, .semibold))
-                .foregroundColor(.white.opacity(0.75))
+    /// The slash between the two rows, with the edition written on it in the accent colour.
+    private var editionSlash: some View {
+        ZStack {
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        gradient: Gradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black.opacity(0.8), location: 0.18),
+                            .init(color: .black.opacity(0.8), location: 0.82),
+                            .init(color: .clear, location: 1)
+                        ]),
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .overlay(alignment: .top) { Rectangle().fill(accent).frame(height: 1.2 * unit) }
+                .overlay(alignment: .bottom) { Rectangle().fill(accent).frame(height: 1.2 * unit) }
+                .frame(height: 10 * unit)
+                .padding(.horizontal, -12 * unit)
+                .rotationEffect(.degrees(-2.2))
+
+            Text(RarityColors.displayName(for: card.rarityTier) + " Edition")
+                .font(.cardText(11.5 * unit, .heavy, italic: true))
+                .foregroundColor(accent)
+                .lineLimit(1)
+                .cardInk(unit)
         }
-        .padding(.horizontal, 6 * unit)
-        .padding(.bottom, 4 * unit)
+        .frame(height: 17 * unit)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4 * unit)
+        .padding(.bottom, 1 * unit)
+    }
+
+    /// A pale "Pressing" pill, the pressing's name in bold, and its step out of four.
+    private var pressingRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5 * unit) {
+            Text("Pressing")
+                .font(.cardText(7.5 * unit, .heavy, italic: true))
+                .foregroundColor(Color(red: 0.1, green: 0.1, blue: 0.1))
+                .padding(.horizontal, 8 * unit)
+                .padding(.vertical, 1.5 * unit)
+                .background(
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(red: 1, green: 0.96, blue: 0.79), Color(red: 0.95, green: 0.84, blue: 0.48)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .overlay(Capsule().strokeBorder(Color.black.opacity(0.7), lineWidth: 0.8 * unit))
+                )
+            Text(look.pressing)
+                .font(.cardText(15 * unit, .heavy))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .cardInk(unit)
+            Spacer(minLength: 0)
+            Text(String(look.level) + "/4")
+                .font(.cardText(17 * unit, .heavy))
+                .foregroundColor(.white)
+                .cardInk(unit)
+        }
+        .padding(.horizontal, 4 * unit)
     }
 
     private func bodyText(_ text: String) -> some View {
         Text(text)
-            .font(.cardText(8.6 * unit, .semibold))
+            .font(.cardText(8.4 * unit, .semibold))
             .foregroundColor(.white)
-            .lineSpacing(0.6 * unit)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4 * unit)
+            .padding(.top, 1 * unit)
             .cardInk(unit)
     }
+
+    // MARK: - Bottom
+
+    /// The card's facts on a dark bar, split by brackets in the accent colour.
+    private var factsBar: some View {
+        HStack(spacing: 5 * unit) {
+            if let serial = card.craftNumber {
+                Text("Serial #" + Self.grouped(serial))
+                Text("(").foregroundColor(accent)
+            }
+            Text(RarityColors.displayName(for: card.rarityTier))
+            if let popularity = card.spotifyPopularity {
+                Text("(").foregroundColor(accent)
+                Text("Popularity " + String(popularity))
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.cardText(7.6 * unit, .heavy))
+        .foregroundColor(.white)
+        .lineLimit(1)
+        .padding(.horizontal, 8 * unit)
+        .frame(height: 13 * unit)
+        .background(
+            Capsule()
+                .fill(Color.black.opacity(0.82))
+                .overlay(Capsule().strokeBorder(accent, lineWidth: 1 * unit))
+        )
+    }
+
+    /// The wordmark and a strip of sound-wave bars (a pattern made from the song's title).
+    private var baseLine: some View {
+        HStack(spacing: 8 * unit) {
+            Text("tune64")
+                .font(.monumentExtended(size: 9 * unit))
+                .foregroundColor(.white)
+                .cardInk(unit)
+            Spacer(minLength: 0)
+            HStack(alignment: .center, spacing: 1.6 * unit) {
+                ForEach(Array(Self.waveHeights(for: card.trackName).enumerated()), id: \.offset) { _, height in
+                    Capsule()
+                        .fill(Color.white)
+                        .frame(width: 1.8 * unit, height: 13 * unit * height)
+                        .shadow(color: .black, radius: 0.5 * unit)
+                }
+            }
+        }
+        .frame(height: 15 * unit)
+        .padding(.horizontal, 6 * unit)
+        .padding(.top, 2 * unit)
+    }
+
+    // MARK: - Helpers
 
     /// "The 7th", "The 112th", "The 2,048th".
     private static func ordinal(_ number: Int) -> String {
@@ -275,100 +382,79 @@ struct FullArtCardView: View {
         return "The " + (formatter.string(from: NSNumber(value: number)) ?? String(number))
     }
 
-    private func tag(_ text: String) -> some View {
-        Text(text)
-            .font(.cardText(8 * unit, .heavy, italic: true))
-            .foregroundColor(.white)
-            .padding(.horizontal, 6 * unit)
-            .padding(.vertical, 2 * unit)
-            .background(
-                Capsule()
-                    .fill(tint.deep.opacity(0.92))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.85), lineWidth: 0.7 * unit))
-            )
+    /// "2,048".
+    private static func grouped(_ number: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = Locale(identifier: "en_US")
+        return formatter.string(from: NSNumber(value: number)) ?? String(number)
     }
 
-    private func cell(_ label: String, value: String) -> some View {
-        HStack(spacing: 3 * unit) {
-            Text(label)
-                .font(.cardText(6 * unit, .bold))
-                .foregroundColor(.black.opacity(0.6))
-            Text(value)
-                .font(.cardText(7.5 * unit, .heavy))
-                .foregroundColor(.black)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+    /// 22 bar heights between 0.22 and 1, the same every time for the same text.
+    private static func waveHeights(for text: String) -> [CGFloat] {
+        var seed: UInt32 = 0
+        for scalar in text.unicodeScalars {
+            seed = seed &* 31 &+ scalar.value
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 2.5 * unit)
-        .background(RoundedRectangle(cornerRadius: 3 * unit).fill(Color.white.opacity(0.82)))
+        return (0..<22).map { _ in
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            return 0.22 + CGFloat((seed >> 8) % 78) / 100
+        }
     }
 }
 
-/// How each rarity is dressed on a full-art card. The tiers step up in material: dull bronze,
-/// satin silver, bright gold, then prismatic. (The app's plain rarity colours don't work here:
-/// Epic's is white, which made the top tier the plainest card.)
+/// How each rarity shows on a full-art card: the metal of its pips, its pressing's name and a
+/// line about it. The frame and bars take the cover's colour instead, so rarity lives here.
 private struct FullArtLook {
-    let banner: [Color]
-    let bannerEdge: Color
-    let tag: [Color]
-    let artist: Color
-    /// One line about the edition, printed under the banner.
+    /// 1 (common) to 4 (epic): how many pips are lit.
+    let level: Int
+    let metal: [Color]
+    let pressing: String
     let blurb: String
 
-    private static func rgb(_ hex: UInt32, _ opacity: Double = 1) -> Color {
+    private static func rgb(_ hex: UInt32) -> Color {
         Color(
             red: Double((hex >> 16) & 0xFF) / 255,
             green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255,
-            opacity: opacity
+            blue: Double(hex & 0xFF) / 255
         )
     }
-
-    private static let prism: [Color] = [
-        rgb(0xFF73CC), rgb(0x998CFF), rgb(0x59E6FF), rgb(0x8CFFA6), rgb(0xFFEB73), rgb(0xFF73CC)
-    ]
 
     static func forRarity(_ rarity: String) -> FullArtLook {
         switch rarity {
         case "epic":
             return FullArtLook(
-                banner: [rgb(0xFF73CC), rgb(0x998CFF), rgb(0x59E6FF), rgb(0x8CFFA6, 0.85)],
-                bannerEdge: .white.opacity(0.9),
-                tag: prism,
-                artist: .white,
+                level: 4,
+                metal: [rgb(0xFF73CC), rgb(0x998CFF), rgb(0x59E6FF), rgb(0x8CFFA6)],
+                pressing: "Prismatic Master",
                 blurb: "A prismatic master, the rarest pull there is."
             )
         case "rare":
             return FullArtLook(
-                banner: [rgb(0xF8DC84), rgb(0xD9A52E), rgb(0xB07E0C, 0.8)],
-                bannerEdge: rgb(0xFFF6C8, 0.9),
-                tag: [rgb(0xFFF3B0), rgb(0xE9C46A)],
-                artist: rgb(0xF2D98C),
+                level: 3,
+                metal: [rgb(0xFFF3B0), rgb(0xF2CB55), rgb(0xD9A52E)],
+                pressing: "Gold Pressing",
                 blurb: "A gold pressing. Few crates hold one."
             )
         case "uncommon":
             return FullArtLook(
-                banner: [rgb(0xCED3DC, 0.92), rgb(0x8C93A0, 0.6)],
-                bannerEdge: .white.opacity(0.75),
-                tag: [rgb(0xC9CED6), rgb(0xC9CED6)],
-                artist: rgb(0xE6E9EF),
+                level: 2,
+                metal: [rgb(0xF4F6FA), rgb(0xD5DAE2), rgb(0xA9AFB9)],
+                pressing: "Coloured Pressing",
                 blurb: "A coloured pressing. Harder to find than the standard."
             )
         default:
-            // Common is deliberately the quietest: a dark banner with only a bronze outline.
             return FullArtLook(
-                banner: [.black.opacity(0.62), .black.opacity(0.62)],
-                bannerEdge: rgb(0xB9783A),
-                tag: [rgb(0xB9783A), rgb(0xB9783A)],
-                artist: rgb(0xE6A066),
+                level: 1,
+                metal: [rgb(0xD9A066), rgb(0xC98F55), rgb(0x8A5A2B)],
+                pressing: "Standard Pressing",
                 blurb: "A standard pressing, the kind every crate carries."
             )
         }
     }
 }
 
-/// A cover's colour and the deep shade of it used behind text.
+/// A cover's colour, the deep shade of it used behind text, and the bright accent made from it.
 private struct CardTint {
     let red: Double
     let green: Double
@@ -396,30 +482,45 @@ private struct CardTint {
     /// 42% of the colour over black.
     var deep: Color { Color(red: red * 0.42, green: green * 0.42, blue: blue * 0.42) }
 
-    /// The border's colour: the cover's colour, lifted when it is near black so the border still
-    /// shows a hue, then optionally mixed toward white or black for the border's sheen.
-    func edge(lightenedBy light: Double = 0, darkenedBy dark: Double = 0) -> Color {
-        var parts = [red, green, blue]
-        let top = parts.max() ?? 0
-        if top < 0.02 {
-            parts = [0.30, 0.30, 0.36]
-        } else if top < 0.45 {
-            parts = parts.map { $0 * 0.45 / top }
+    /// The cover's hue in degrees, or nil when the cover is grey or near black (no real hue).
+    private var hue: Double? {
+        let top = max(red, green, blue)
+        let spread = top - min(red, green, blue)
+        guard spread > 0.02 else { return nil }
+        var value: Double
+        if top == red {
+            value = ((green - blue) / spread).truncatingRemainder(dividingBy: 6)
+        } else if top == green {
+            value = (blue - red) / spread + 2
+        } else {
+            value = (red - green) / spread + 4
         }
-        parts = parts.map { ($0 + (1 - $0) * light) * (1 - dark) }
-        return Color(red: parts[0], green: parts[1], blue: parts[2])
+        value *= 60
+        return value < 0 ? value + 360 : value
+    }
+
+    /// The card's bright colour: the cover's hue at a vivid, light tone (a warm gold when the
+    /// cover has no hue of its own).
+    var accent: Color {
+        Color(hue: (hue ?? 48) / 360, saturation: 0.72, brightness: 0.95)
+    }
+
+    /// A darker step of the accent, for the far end of the serial plate.
+    var accentDeep: Color {
+        Color(hue: (hue ?? 48) / 360, saturation: 0.78, brightness: 0.62)
     }
 }
 
-/// A bar with slanted ends, for the edition banner.
-private struct BannerShape: Shape {
-    let slant: CGFloat
+/// A bar whose left and right ends lean the same way (a parallelogram when both are set).
+private struct Slanted: Shape {
+    let left: CGFloat
+    let right: CGFloat
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        path.move(to: CGPoint(x: rect.minX + slant, y: rect.minY))
+        path.move(to: CGPoint(x: rect.minX + left, y: rect.minY))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - slant, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX - right, y: rect.maxY))
         path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
         path.closeSubpath()
         return path
