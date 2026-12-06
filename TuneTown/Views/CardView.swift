@@ -648,6 +648,19 @@ struct CardView: View {
     }
 
     private var artistView: some View {
+        artistLines
+            // Rare cards: the same tilt-following light as the title, on large cards only.
+            .overlay {
+                if isRare && runsLoopingEffects {
+                    Color.clear
+                        .overlay(TiltTitleLight(width: availableTextWidth))
+                        .mask(artistLines)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    private var artistLines: some View {
         // OPTIMIZATION 1: Use cached processed text instead of recalculating every frame
         VStack(spacing: 0) {
             ForEach(Array(processedArtistText.lines.enumerated()), id: \.offset) { _, line in
