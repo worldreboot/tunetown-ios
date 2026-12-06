@@ -1287,6 +1287,9 @@ class CrateDetailsViewModel: ObservableObject {
 
 struct CrateDetailsView: View {
     let crate: PurchasedCrate
+    /// Set by the onboarding tutorial. The screen then shows tutorial captions and, instead of
+    /// closing itself, reports whether the pack was opened so the tutorial can move on.
+    var onTutorialFinished: ((_ opened: Bool) -> Void)? = nil
     @StateObject private var viewModel = CrateDetailsViewModel()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.hideTabBar) private var hideTabBar
@@ -1311,26 +1314,23 @@ struct CrateDetailsView: View {
                     viewModel: viewModel,
                     packImageUrl: crate.artistImage,
                     packArtistName: crate.artistName,
-                    onClose: {
-                        dismiss()
-                        showFirstCratePaywallIfNeeded()
-                    }
+                    onClose: { close(opened: false) },
+                    isTutorial: onTutorialFinished != nil
                 )
             case .result:
                 ResultView(
                     viewModel: viewModel,
-                    onDismiss: {
-                        dismiss()
-                        showFirstCratePaywallIfNeeded()
-                    },
-                    parentDismiss: {
-                        dismiss()
-                        showFirstCratePaywallIfNeeded()
-                    }
+                    onDismiss: { close(opened: true) },
+                    parentDismiss: { close(opened: true) },
+                    isTutorial: onTutorialFinished != nil
                 )
             case .error(let message):
                 ErrorView(message: message, onDismiss: {
-                    dismiss()
+                    if let onTutorialFinished {
+                        onTutorialFinished(false)
+                    } else {
+                        dismiss()
+                    }
                 })
             }
 
@@ -1382,9 +1382,23 @@ struct CrateDetailsView: View {
         }
         .onChange(of: viewModel.shouldDismiss) { shouldDismiss in
             if shouldDismiss {
-                dismiss()
+                if let onTutorialFinished {
+                    onTutorialFinished(viewModel.winnerDrop != nil)
+                } else {
+                    dismiss()
+                }
             }
         }
+    }
+
+    /// Leaves the screen. In the tutorial the paywall waits and the tutorial takes over.
+    private func close(opened: Bool) {
+        if let onTutorialFinished {
+            onTutorialFinished(opened)
+            return
+        }
+        dismiss()
+        showFirstCratePaywallIfNeeded()
     }
 
     /// After the first crate the player has opened, show the "first_crate_opened" paywall once.
@@ -1748,6 +1762,8 @@ struct Pack3DRevealView: View {
     let packImageUrl: String?
     let packArtistName: String
     let onClose: () -> Void
+    /// Onboarding tutorial: a caption explains each stage.
+    var isTutorial = false
 
     @State private var phase: Pack3DRevealPhase = .idle
     @State private var dragOffset: CGSize = .zero
@@ -1916,11 +1932,36 @@ struct Pack3DRevealView: View {
             }
         }
         .transition(.opacity)
+        .overlay(alignment: .top) {
+            if isTutorial, let tutorialText {
+                TutorialCaption(step: "Step 1 of 2", text: tutorialText)
+                    .padding(.top, 64)
+                    .transition(.opacity)
+                    .id(tutorialText)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: tutorialText)
         .onAppear {
             refreshPreviewOrder()
         }
         .onChange(of: viewModel.drops) { _ in
             refreshPreviewOrder()
+        }
+    }
+
+    /// What to do right now, for the onboarding tutorial. Nil once the cards are out: the card
+    /// picker has its own instructions and needs the space.
+    private var tutorialText: String? {
+        if showCardGrid { return nil }
+        switch phase {
+        case .idle:
+            return isPreparingPack
+                ? "Shuffling your cards..."
+                : "This is your pack. Tap it to start opening it."
+        case .tearPrompt, .tearing:
+            return "Swipe along the dotted line to tear the top off."
+        case .tornOff, .opening:
+            return "Here come your cards."
         }
     }
 
@@ -5081,6 +5122,8 @@ struct ResultView: View {
     @ObservedObject var viewModel: CrateDetailsViewModel
     let onDismiss: () -> Void
     let parentDismiss: () -> Void
+    /// Onboarding tutorial: one button, which leads on to playing the card.
+    var isTutorial = false
     @State private var scale: CGFloat = 0.5
     @State private var rarityLabelVisible = false
     @State private var audioPlayer: AVPlayer? // Audio player for background preview playback
@@ -5133,7 +5176,16 @@ struct ResultView: View {
 
             Spacer()
 
+            if isTutorial {
+                TutorialCaption(
+                    step: "Step 1 of 2",
+                    text: "This card is yours to keep. Next, play it to earn coins."
+                )
+                .padding(.bottom, 4)
+            }
+
             // Most new players who left never tried the rhythm game: point them straight at it.
+            if !isTutorial {
             Button {
                 stopAudio()
                 parentDismiss()
@@ -5159,9 +5211,11 @@ struct ResultView: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, -8)
+            }
 
             // Navigation to artist discography page
-            if let artistName = viewModel.artistName,
+            if !isTutorial,
+               let artistName = viewModel.artistName,
                let trackId = viewModel.collectedTrackId {
                 NavigationLink(
                     destination: ArtistDiscographyView(
@@ -5190,8 +5244,11 @@ struct ResultView: View {
                 .padding(20)
             } else {
                 // Fallback to dismiss if navigation info is not available
-                Button(action: onDismiss) {
-                    Text("COLLECT")
+                Button(action: {
+                    stopAudio()
+                    onDismiss()
+                }) {
+                    Text(isTutorial ? "PLAY IT" : "COLLECT")
                         .font(.monumentExtended(size: 18))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)

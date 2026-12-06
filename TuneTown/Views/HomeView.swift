@@ -692,6 +692,7 @@ struct HomeView: View {
     private func showInvitePromptIfDue() async {
         try? await Task.sleep(nanoseconds: 6_000_000_000)
         guard !Task.isCancelled,
+              !OnboardingService.shared.finishedThisLaunch,
               let userId = currentUserId,
               viewModel.userProfile != nil,
               !viewModel.isPro,

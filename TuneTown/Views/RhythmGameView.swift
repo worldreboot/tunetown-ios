@@ -148,8 +148,11 @@ struct RhythmGameView: View {
                     goal: runGoal,
                     onDismiss: {
                         showCoinReward = false
-                        // Right after the player sees their first reward is a good paywall moment.
-                        SuperwallManager.shared.registerFirstTime(placement: "first_run_finished")
+                        // Right after the player sees their first reward is a good paywall moment
+                        // (but not in the middle of the onboarding tutorial).
+                        if !OnboardingService.isRunning {
+                            SuperwallManager.shared.registerFirstTime(placement: "first_run_finished")
+                        }
                     }
                 )
                 .transition(.scale.combined(with: .opacity))

@@ -26,6 +26,10 @@ struct ContentView: View {
     @State private var isResolvingPostAuthRoute = false
     @State private var hasStartedInitialSessionCheck = false
     @State private var showingLaunchIntro = true
+    /// The new-player tutorial: shown to signed-out players when its server flag is on.
+    @ObservedObject private var onboarding = OnboardingService.shared
+    /// "I already have an account" in the tutorial: show the plain sign-in screen instead.
+    @State private var showPlainSignIn = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     
     init() {
@@ -83,6 +87,7 @@ struct ContentView: View {
 
     private var showsCoinSplash: Bool {
         (showingLaunchIntro && !reduceMotion) || isLoading || (isAuthenticated && isResolvingPostAuthRoute)
+            || (!isAuthenticated && !onboarding.hasLoadedConfig)
     }
 
     @ViewBuilder private var routedContent: some View {
@@ -90,15 +95,54 @@ struct ContentView: View {
             loadingView
         } else if isAuthenticated && isResolvingPostAuthRoute {
             postAuthResolvingView
-        } else if isAuthenticated && needsUsername && !hasCompletedPreUsernameOnboarding {
+        } else if isAuthenticated && needsUsername && !hasCompletedPreUsernameOnboarding && !onboarding.showsSignedInSteps {
+            // The tutorial replaces this intro for players who came in through it.
             preUsernameOnboardingView
         } else if isAuthenticated && needsUsername {
             usernameSetupView
+        } else if isAuthenticated && onboarding.showsSignedInSteps {
+            onboardingView
         } else if isAuthenticated {
             authenticatedContentView
+                .onAppear { onboarding.markExistingPlayer() }
+        } else if !onboarding.hasLoadedConfig {
+            // Find out whether the tutorial is on before choosing the first screen.
+            Color.black.ignoresSafeArea()
+                .task { await onboarding.loadConfig() }
+        } else if onboarding.showsSignedOutSteps && !showPlainSignIn {
+            onboardingView
         } else {
             splashScreenView
+                .overlay(alignment: .topLeading) {
+                    if onboarding.showsSignedOutSteps {
+                        Button(action: { showPlainSignIn = false }) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(width: 44, height: 44)
+                                .background(Color.black.opacity(0.4))
+                                .clipShape(Circle())
+                        }
+                        .accessibilityLabel("Back to the tutorial")
+                        .padding(.leading, 12)
+                        .padding(.top, 8)
+                    }
+                }
         }
+    }
+
+    private var onboardingView: some View {
+        OnboardingFlowView(
+            onboarding: onboarding,
+            isAuthenticated: Binding(
+                get: { isAuthenticated },
+                set: { newValue in
+                    debugRoute("Onboarding binding set isAuthenticated=\(newValue)")
+                    handleAuthenticationChange(newValue)
+                }
+            ),
+            onHaveAccount: { showPlainSignIn = true }
+        )
     }
     
     // MARK: - Subviews
@@ -305,6 +349,7 @@ struct ContentView: View {
             currentUserId = nil
             hasCompletedPreUsernameOnboarding = true
             isResolvingPostAuthRoute = false
+            showPlainSignIn = false
         }
     }
     
@@ -451,7 +496,8 @@ struct ContentView: View {
         guard isAuthenticated,
               !isResolvingPostAuthRoute,
               !needsUsername,
-              hasCompletedPreUsernameOnboarding else {
+              hasCompletedPreUsernameOnboarding,
+              !onboarding.showsSignedInSteps else {
             return
         }
 

@@ -46,6 +46,7 @@ struct SettingsMenu: View {
     @State private var showTradeContentDebug = false
     @State private var showPackOpeningDebug = false
     @State private var showCardEffectsTest = false
+    @State private var showOnboardingPreview = false
     
     // Moderation and purchases
     @State private var showBlockedUsers = false
@@ -582,6 +583,13 @@ struct SettingsMenu: View {
                                             showCardEffectsTest = true
                                         }
                                     )
+                                    SettingsItem(
+                                        icon: "hand.wave",
+                                        title: "Onboarding",
+                                        action: {
+                                            showOnboardingPreview = true
+                                        }
+                                    )
                                 }
                             }
 
@@ -762,6 +770,9 @@ struct SettingsMenu: View {
         }
         .fullScreenCover(isPresented: $showCardEffectsTest) {
             CardEffectsTestView()
+        }
+        .fullScreenCover(isPresented: $showOnboardingPreview) {
+            OnboardingPreviewScreen(onClose: { showOnboardingPreview = false })
         }
         .sheet(isPresented: $showBlockedUsers) {
             BlockedUsersView()

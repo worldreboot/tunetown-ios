@@ -30,11 +30,14 @@ struct EdgeFunctionClient {
     ///   - name: The edge function name (e.g., "get-challenge")
     ///   - body: Optional request body (must be Encodable)
     ///   - headers: Optional additional headers
+    ///   - allowSignedOut: Send the app's public key when nobody is signed in, for the few
+    ///     functions that don't need a player (the onboarding tutorial's artist search)
     /// - Returns: Decoded response of type T
     static func call<T: Decodable, Body: Encodable>(
         _ name: String,
         body: Body? = nil,
-        headers: [String: String] = [:]
+        headers: [String: String] = [:],
+        allowSignedOut: Bool = false
     ) async throws -> T {
         var url = baseURL
         url.appendPathComponent(name)
@@ -44,7 +47,12 @@ struct EdgeFunctionClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         
         // Add authorization token
-        let token = try await getAccessToken()
+        let token: String
+        if allowSignedOut {
+            token = (try? await getAccessToken()) ?? SupabaseManager.anonKey
+        } else {
+            token = try await getAccessToken()
+        }
         request.setValue(SupabaseManager.anonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         

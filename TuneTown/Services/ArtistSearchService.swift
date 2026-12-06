@@ -27,14 +27,16 @@ class ArtistSearchService {
         let imageUrl: String?
     }
     
-    func searchArtists(query: String) async throws -> [ArtistCrate] {
+    /// `allowSignedOut` lets the onboarding tutorial search before the player has an account.
+    func searchArtists(query: String, allowSignedOut: Bool = false) async throws -> [ArtistCrate] {
         guard query.count >= 2 else {
             return []
         }
 
         let response: SearchResponse = try await EdgeFunctionClient.call(
             "crate-search-artists",
-            body: SearchRequest(query: query)
+            body: SearchRequest(query: query),
+            allowSignedOut: allowSignedOut
         )
         return response.artists.map { artist in
             ArtistCrate(
