@@ -13,6 +13,11 @@ struct FullArtCardView: View {
     private var unit: CGFloat { cardWidth / 270 }
     private var rarity: String { normalizeRarity(card.rarityTier) }
     private var look: FullArtLook { FullArtLook.forRarity(rarity) }
+
+    /// The cover's own colour (the palette stored with the song), so the whole card leans one hue.
+    private var tint: CardTint {
+        CardTint(hex: card.albumArtPalettes?.backgroundColor) ?? CardTint(red: 0.14, green: 0.14, blue: 0.23)
+    }
     /// Large cards get the moving holo; small ones a still, fainter sparkle.
     private var hasMotion: Bool { cardWidth >= 230 }
 
@@ -29,15 +34,20 @@ struct FullArtCardView: View {
         ZStack {
             art
 
-            // Darken the lower part so the panels' text reads on any cover.
+            // Wash the art toward the cover's colour, then fade into a deep shade of it lower
+            // down, so the text reads on any cover and the card feels like one piece.
+            Rectangle()
+                .fill(tint.color)
+                .blendMode(.color)
+                .opacity(0.34)
             LinearGradient(
                 gradient: Gradient(stops: [
-                    .init(color: .black.opacity(0.35), location: 0),
-                    .init(color: .clear, location: 0.22),
-                    .init(color: .clear, location: 0.40),
-                    .init(color: .black.opacity(0.55), location: 0.62),
-                    .init(color: .black.opacity(0.82), location: 0.78),
-                    .init(color: .black.opacity(0.9), location: 1)
+                    .init(color: tint.deep.opacity(0.45), location: 0),
+                    .init(color: .clear, location: 0.20),
+                    .init(color: .clear, location: 0.36),
+                    .init(color: tint.deep.opacity(0.62), location: 0.54),
+                    .init(color: tint.deep.opacity(0.88), location: 0.72),
+                    .init(color: tint.deep.opacity(0.94), location: 1)
                 ]),
                 startPoint: .top,
                 endPoint: .bottom
@@ -148,7 +158,7 @@ struct FullArtCardView: View {
 
     /// The lower half: who it's by, what it's from, and the rarity banner.
     private var detailPanels: some View {
-        VStack(alignment: .leading, spacing: 6 * unit) {
+        VStack(alignment: .leading, spacing: 5 * unit) {
             HStack(spacing: 6 * unit) {
                 tag("Artist")
                 Text(TextUtilities.getFirstArtistName(card.artistName))
@@ -168,12 +178,34 @@ struct FullArtCardView: View {
                         .lineLimit(2)
                         .cardInk(unit)
                     Spacer(minLength: 0)
-                    if let popularity = card.spotifyPopularity {
+                }
+            }
+
+            // Large cards carry the card's story and a stat row, like the text on a printed card.
+            if hasMotion {
+                if let serial = card.craftNumber {
+                    bodyText(Self.ordinal(serial) + " copy of this song ever pulled. Play it in a rhythm run to earn coins.")
+                }
+                if let popularity = card.spotifyPopularity {
+                    HStack(alignment: .firstTextBaseline, spacing: 3 * unit) {
+                        Text("POP")
+                            .font(.cardText(6 * unit, .heavy))
+                        Text("Popularity")
+                            .font(.cardText(12 * unit, .heavy))
+                        Spacer(minLength: 0)
                         Text(String(popularity))
-                            .font(.cardText(20 * unit, .heavy))
-                            .foregroundColor(.white)
-                            .cardInk(unit)
+                            .font(.cardText(17 * unit, .heavy))
                     }
+                    .foregroundColor(.white)
+                    .cardInk(unit)
+                }
+            } else if let popularity = card.spotifyPopularity {
+                HStack {
+                    Spacer(minLength: 0)
+                    Text(String(popularity))
+                        .font(.cardText(20 * unit, .heavy))
+                        .foregroundColor(.white)
+                        .cardInk(unit)
                 }
             }
 
@@ -199,6 +231,10 @@ struct FullArtCardView: View {
                     .fill(LinearGradient(colors: look.banner, startPoint: .leading, endPoint: .trailing))
                     .overlay(BannerShape(slant: 9 * unit).stroke(look.bannerEdge, lineWidth: 0.8 * unit))
             )
+
+            if hasMotion {
+                bodyText(look.blurb)
+            }
         }
         .padding(.horizontal, 6 * unit)
         .padding(.bottom, (hasMotion ? 7 : 9) * unit)
@@ -220,6 +256,24 @@ struct FullArtCardView: View {
         .padding(.bottom, 4 * unit)
     }
 
+    private func bodyText(_ text: String) -> some View {
+        Text(text)
+            .font(.cardText(8.6 * unit, .semibold))
+            .foregroundColor(.white)
+            .lineSpacing(0.6 * unit)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardInk(unit)
+    }
+
+    /// "The 7th", "The 112th", "The 2,048th".
+    private static func ordinal(_ number: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .ordinal
+        formatter.locale = Locale(identifier: "en_US")
+        return "The " + (formatter.string(from: NSNumber(value: number)) ?? String(number))
+    }
+
     private func tag(_ text: String) -> some View {
         Text(text)
             .font(.cardText(8 * unit, .heavy, italic: true))
@@ -228,8 +282,8 @@ struct FullArtCardView: View {
             .padding(.vertical, 2 * unit)
             .background(
                 Capsule()
-                    .fill(Color.black.opacity(0.85))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.8), lineWidth: 0.7 * unit))
+                    .fill(tint.deep.opacity(0.92))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.85), lineWidth: 0.7 * unit))
             )
     }
 
@@ -259,6 +313,8 @@ private struct FullArtLook {
     let bannerEdge: Color
     let tag: [Color]
     let artist: Color
+    /// One line about the edition, printed under the banner.
+    let blurb: String
 
     private static func rgb(_ hex: UInt32, _ opacity: Double = 1) -> Color {
         Color(
@@ -281,7 +337,8 @@ private struct FullArtLook {
                 banner: [rgb(0xFF73CC), rgb(0x998CFF), rgb(0x59E6FF), rgb(0x8CFFA6, 0.85)],
                 bannerEdge: .white.opacity(0.9),
                 tag: prism,
-                artist: .white
+                artist: .white,
+                blurb: "A prismatic master, the rarest pull there is."
             )
         case "rare":
             return FullArtLook(
@@ -289,7 +346,8 @@ private struct FullArtLook {
                 banner: [rgb(0xF8DC84), rgb(0xD9A52E), rgb(0xB07E0C, 0.8)],
                 bannerEdge: rgb(0xFFF6C8, 0.9),
                 tag: [rgb(0xFFF3B0), rgb(0xE9C46A)],
-                artist: rgb(0xF2D98C)
+                artist: rgb(0xF2D98C),
+                blurb: "A gold pressing. Few crates hold one."
             )
         case "uncommon":
             return FullArtLook(
@@ -297,7 +355,8 @@ private struct FullArtLook {
                 banner: [rgb(0xCED3DC, 0.92), rgb(0x8C93A0, 0.6)],
                 bannerEdge: .white.opacity(0.75),
                 tag: [rgb(0xC9CED6), rgb(0xC9CED6)],
-                artist: rgb(0xE6E9EF)
+                artist: rgb(0xE6E9EF),
+                blurb: "A coloured pressing. Harder to find than the standard."
             )
         default:
             // Common is deliberately the quietest: a dark banner with only a bronze outline.
@@ -306,10 +365,40 @@ private struct FullArtLook {
                 banner: [.black.opacity(0.62), .black.opacity(0.62)],
                 bannerEdge: rgb(0xB9783A),
                 tag: [rgb(0xB9783A), rgb(0xB9783A)],
-                artist: rgb(0xE6A066)
+                artist: rgb(0xE6A066),
+                blurb: "A standard pressing, the kind every crate carries."
             )
         }
     }
+}
+
+/// A cover's colour and the deep shade of it used behind text.
+private struct CardTint {
+    let red: Double
+    let green: Double
+    let blue: Double
+
+    init(red: Double, green: Double, blue: Double) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+    }
+
+    /// From "#RRGGBB"; nil for anything else.
+    init?(hex: String?) {
+        guard let hex else { return nil }
+        let digits = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        self.init(
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
+    }
+
+    var color: Color { Color(red: red, green: green, blue: blue) }
+    /// 42% of the colour over black.
+    var deep: Color { Color(red: red * 0.42, green: green * 0.42, blue: blue * 0.42) }
 }
 
 /// A bar with slanted ends, for the edition banner.
@@ -345,11 +434,16 @@ private extension Font {
 }
 
 private extension View {
-    /// A dark edge around light text so it reads over any cover, like print outlined in ink.
+    /// A hard black outline around light text, like print outlined in ink, so it reads over any
+    /// cover. (SwiftUI has no text stroke; four offset copies of the shadow draw the outline.)
     func cardInk(_ unit: CGFloat) -> some View {
-        self
-            .shadow(color: .black.opacity(0.95), radius: 0.6 * unit)
-            .shadow(color: .black.opacity(0.8), radius: 1.6 * unit, y: 0.8 * unit)
+        let edge = 0.75 * unit
+        return self
+            .shadow(color: .black, radius: 0, x: edge, y: edge)
+            .shadow(color: .black, radius: 0, x: -edge, y: -edge)
+            .shadow(color: .black, radius: 0, x: edge, y: -edge)
+            .shadow(color: .black, radius: 0, x: -edge, y: edge)
+            .shadow(color: .black.opacity(0.6), radius: 1.2 * unit, y: 1.2 * unit)
     }
 }
 
@@ -374,7 +468,7 @@ struct SparkleHoloOverlay: View {
             // Always a little sparkle, even with the phone still.
             Image(uiImage: SparkleTexture.tileA)
                 .resizable(resizingMode: .tile)
-                .opacity(0.3 * foil)
+                .opacity(0.42 * foil)
 
             starLayer(SparkleTexture.tileA, x: lightX, y: lightY)
                 .opacity(foil)
@@ -450,10 +544,10 @@ enum SparkleTexture {
                 return CGFloat(seed >> 8) / CGFloat(1 << 24)
             }
 
-            // Stars of mixed sizes, each its own bright colour, kept inside the tile so none is
+            // A few large stars of mixed sizes, each its own saturated colour, kept inside the tile so none is
             // cut at its edge. Most have four points; some are eight-pointed bursts.
-            for _ in 0..<20 {
-                let radius = 2.5 + next() * next() * 9
+            for _ in 0..<11 {
+                let radius = 3.5 + next() * next() * 13
                 let x = radius + next() * (side - radius * 2)
                 let y = radius + next() * (side - radius * 2)
                 let isBurst = next() < 0.3
@@ -473,7 +567,7 @@ enum SparkleTexture {
                 }
                 path.closeSubpath()
                 cg.addPath(path)
-                let color = UIColor(hue: next(), saturation: 0.55 + next() * 0.4, brightness: 1, alpha: 0.75 + next() * 0.25)
+                let color = UIColor(hue: next(), saturation: 0.85 + next() * 0.15, brightness: 1, alpha: 0.9 + next() * 0.1)
                 cg.setFillColor(color.cgColor)
                 cg.fillPath()
                 // A white heart makes the star read as light, not paint.
@@ -482,7 +576,7 @@ enum SparkleTexture {
             }
 
             // Small round glints between them.
-            for _ in 0..<34 {
+            for _ in 0..<16 {
                 let radius = 0.4 + next() * 1.1
                 let x = radius + next() * (side - radius * 2)
                 let y = radius + next() * (side - radius * 2)
