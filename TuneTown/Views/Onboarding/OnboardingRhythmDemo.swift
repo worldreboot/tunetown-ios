@@ -9,6 +9,8 @@ import SwiftUI
 struct OnboardingRhythmDemoView: View {
     let onContinue: () -> Void
     let onBack: () -> Void
+    /// The artist whose pack the example coins go toward: the one on the previous page.
+    var sampleArtist: ArtistCrate? = nil
 
     @StateObject private var owner = DemoSessionOwner()
     private var session: MetalRhythmSession { owner.session }
@@ -19,6 +21,8 @@ struct OnboardingRhythmDemoView: View {
     @State private var isRunning = false
     @State private var showCaption = true
     @State private var summary: RhythmRunSummary?
+    /// The game's own reward popup, with example coins, before the result panel.
+    @State private var showReward = false
     @State private var failure: String?
     @State private var countdownTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
@@ -43,6 +47,7 @@ struct OnboardingRhythmDemoView: View {
                         isRunning = false
                         withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
                             summary = finished
+                            showReward = true
                         }
                     }
                 )
@@ -92,7 +97,20 @@ struct OnboardingRhythmDemoView: View {
                 Spacer()
             }
 
-            if let summary {
+            if let summary, showReward {
+                // What a real run ends with: the coins earned and the bar toward the next pack.
+                let coins = exampleCoins(for: summary)
+                CoinRewardPopupView(
+                    coinsAwarded: coins,
+                    previousBalance: 0,
+                    newBalance: coins,
+                    goal: exampleGoal(earned: coins),
+                    onDismiss: {
+                        withAnimation(.easeInOut(duration: 0.25)) { showReward = false }
+                    }
+                )
+                .transition(.scale.combined(with: .opacity))
+            } else if let summary {
                 resultPanel(summary)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else if let failure {
@@ -130,7 +148,7 @@ struct OnboardingRhythmDemoView: View {
                 Text("\(hits) of \(total) notes hit")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(OnboardingStyle.accentLight)
-                Text("Real runs use the songs on your cards, and every run pays coins toward your next pack.")
+                Text("That was practice, so those coins were an example. Real runs use the songs on your cards and pay real coins toward your next pack.")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -165,6 +183,34 @@ struct OnboardingRhythmDemoView: View {
         }
         .padding(.horizontal, 24)
         .onAppear { print("⚠️ [Onboarding] Rhythm practice unavailable: \(message)") }
+    }
+
+    // MARK: - Example reward
+
+    /// Half a coin a note, and never less than the 5 a real run pays for a decent try.
+    private func exampleCoins(for summary: RhythmRunSummary) -> Double {
+        let hits = summary.perfect + summary.great + summary.good
+        return max(5, (Double(hits) * 0.5).rounded())
+    }
+
+    /// A goal like a new player's first one (30 coins for the pack), filled by this run's coins.
+    private func exampleGoal(earned: Double) -> ArtistGoal? {
+        var fields: [String: Any] = [
+            "crate_id": 0,
+            "artist_name": sampleArtist?.artistName ?? "The Weeknd",
+            "artist_image_url": sampleArtist?.imageUrl ?? "https://api.deezer.com/artist/4050205/image?size=big",
+            "progress": earned,
+            "target": 30,
+            "goals_completed": 0,
+            "applied": true,
+            "earned": earned,
+            "progress_before": 0,
+            "target_before": 30,
+            "crates_granted": 0
+        ]
+        if let artistId = sampleArtist?.artistSpotifyId { fields["artist_spotify_id"] = artistId }
+        guard let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
+        return try? JSONDecoder().decode(ArtistGoal.self, from: data)
     }
 
     // MARK: - Running it
@@ -229,6 +275,7 @@ struct OnboardingRhythmDemoView: View {
         countdownTask?.cancel()
         countdownTask = nil
         withAnimation(.easeOut(duration: 0.2)) { summary = nil }
+        showReward = false
         isRunning = false
         isCountingDown = false
         showCaption = true

@@ -28,7 +28,8 @@ struct OnboardingWelcomeView: View {
             // The last page is the real rhythm game, full screen.
             OnboardingRhythmDemoView(
                 onContinue: onContinue,
-                onBack: { withAnimation(.easeInOut(duration: 0.25)) { page -= 1 } }
+                onBack: { withAnimation(.easeInOut(duration: 0.25)) { page -= 1 } },
+                sampleArtist: sampleArtist
             )
         } else {
             pages
