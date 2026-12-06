@@ -7,6 +7,8 @@ struct OnboardingWelcomeView: View {
     let onContinue: () -> Void
     /// Nil hides the "I already have an account" link (the test screen).
     let onHaveAccount: (() -> Void)?
+    /// The artist on the sample pack: the first suggested one, so it is a pack the player can pick.
+    var sampleArtist: ArtistCrate? = nil
 
     @State private var page = 0
     private let pageCount = 3
@@ -48,7 +50,11 @@ struct OnboardingWelcomeView: View {
             ZStack {
                 switch page {
                 case 0: SampleCardTryout()
-                case 1: SamplePackTryout()
+                case 1:
+                    SamplePackTryout(
+                        artistName: sampleArtist?.artistName ?? "The Weeknd",
+                        imageUrl: sampleArtist?.imageUrl ?? "https://api.deezer.com/artist/4050205/image?size=big"
+                    )
                 default: RhythmTryout()
                 }
             }
@@ -154,15 +160,18 @@ private struct SampleCardTryout: View {
 // MARK: - Page 2: a pack to turn
 
 private struct SamplePackTryout: View {
+    let artistName: String
+    let imageUrl: String
+
     @State private var drag: CGSize = .zero
 
     var body: some View {
         SceneKitPackView(
             configuration: Pack3DConfiguration(
-                imageUrl: nil,
-                prizeImageUrl: nil,
+                imageUrl: imageUrl,
+                prizeImageUrl: imageUrl,
                 title: "tune64",
-                artistName: "Your artist",
+                artistName: artistName,
                 showsPackLabels: true,
                 cardPreviews: []
             ),
@@ -182,7 +191,7 @@ private struct SamplePackTryout: View {
                     withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { drag = .zero }
                 }
         )
-        .accessibilityLabel("A sample pack")
+        .accessibilityLabel("\(artistName) pack")
     }
 }
 

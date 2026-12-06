@@ -58,7 +58,8 @@ struct OnboardingFlowView: View {
                 case .welcome:
                     OnboardingWelcomeView(
                         onContinue: { onboarding.go(to: .pickArtist) },
-                        onHaveAccount: onboarding.isPreview ? nil : onHaveAccount
+                        onHaveAccount: onboarding.isPreview ? nil : onHaveAccount,
+                        sampleArtist: onboarding.suggestedArtists.first
                     )
                 case .pickArtist:
                     OnboardingArtistPickView(
