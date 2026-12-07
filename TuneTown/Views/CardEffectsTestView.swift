@@ -77,7 +77,8 @@ struct CardEffectsTestView: View {
                                     cardWidth: 270,
                                     cardHeight: 432,
                                     onPress: {},
-                                    isInteractive: false
+                                    isInteractive: false,
+                                    showsGloss: true
                                 )
                             }
                         }

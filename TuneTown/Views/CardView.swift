@@ -20,8 +20,9 @@ struct CardView: View {
     // False fades out the wide white glow behind a top-rarity card. For cards that sit behind
     // others (a fan), where the glow would spill onto the cards around it.
     var showsAura: Bool = true
-    // False leaves out the tilt light and foil drawn over a large card's face.
-    var showsGloss: Bool = true
+    // True adds the tilt light and foil over a large card's face. Off everywhere except the
+    // Card Effects test screen.
+    var showsGloss: Bool = false
     // False hides the "#n" badge, for cards that don't have a craft number yet.
     var showsCraftBadge: Bool = true
     // OPTIMIZATION 1: Cache processed artist text to avoid recalculating 60 times per second
@@ -103,7 +104,7 @@ struct CardView: View {
         animationsPaused: Bool = false,
         showsCraftBadge: Bool = true,
         showsAura: Bool = true,
-        showsGloss: Bool = true
+        showsGloss: Bool = false
     ) {
         self.showsAura = showsAura
         self.showsGloss = showsGloss
@@ -361,6 +362,11 @@ struct CardView: View {
                     endPoint: .bottom
                 )
             )
+
+            // Print texture on the cover: film grain and a fine halftone dot screen.
+            CoverPrintTexture()
+                .frame(width: cardWidth, height: cardHeight * 0.6)
+                .clipped()
 
             // Gradient Overlay
             LinearGradient(
@@ -1050,6 +1056,11 @@ struct CardFaceView: View {
                 )
             )
 
+            // Print texture on the cover: film grain and a fine halftone dot screen.
+            CoverPrintTexture()
+                .frame(width: cardWidth, height: cardHeight * 0.6)
+                .clipped()
+
             LinearGradient(
                 gradient: Gradient(stops: [
                     .init(color: .clear, location: 0.5),
@@ -1315,4 +1326,50 @@ extension Color {
     )
     .padding()
     .background(Color.black)
+}
+
+/// The printed look on a card's cover art: film grain with a fine halftone dot screen over it.
+/// Both are small tiles made once, so a card only composites them.
+struct CoverPrintTexture: View {
+    var body: some View {
+        ZStack {
+            Image(uiImage: GrainTexture.tile)
+                .resizable(resizingMode: .tile)
+                .blendMode(.overlay)
+                .opacity(0.30)
+            Image(uiImage: HalftoneTexture.tile)
+                .resizable(resizingMode: .tile)
+                .blendMode(.overlay)
+                .opacity(0.26)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// One tile of a 45-degree dot screen: a dot at the centre and a quarter dot at each corner, on
+/// mid grey (which the overlay blend leaves unchanged), so only the dots darken the art.
+enum HalftoneTexture {
+    static let tile: UIImage = {
+        let side: CGFloat = 5
+        let radius: CGFloat = 0.95
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+        return renderer.image { context in
+            let cg = context.cgContext
+            cg.setFillColor(gray: 0.5, alpha: 1)
+            cg.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            cg.setFillColor(gray: 0.2, alpha: 1)
+            let centres = [
+                CGPoint(x: side / 2, y: side / 2),
+                CGPoint(x: 0, y: 0), CGPoint(x: side, y: 0),
+                CGPoint(x: 0, y: side), CGPoint(x: side, y: side)
+            ]
+            for centre in centres {
+                cg.fillEllipse(in: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+            }
+        }
+    }()
 }
