@@ -643,7 +643,7 @@ private enum Tune64Icon {
 
 /// The back of a face-down card: a dark tune64 card with a glowing rim, record grooves around the
 /// tune64 icon, and the wordmark. On top goes a sticker for each fact peeked at.
-private struct CardBackView: View {
+struct CardBackView: View {
     let artistName: String
     var stickers: [CratePeek] = []
     var width: CGFloat = 118

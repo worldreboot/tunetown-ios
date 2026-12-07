@@ -492,8 +492,35 @@ private struct DoneTradeVisual: View {
 /// The cards are the pack artist's own songs (their most played, from the music catalogue the
 /// packs are built on). If those can't be loaded the pack opens without cards on show: another
 /// artist's songs are never put in it.
-private struct DoneUnpackVisual: View {
-    let artist: ArtistCrate?
+struct DoneUnpackVisual: View {
+    private let packArtistName: String
+    private let packImageUrl: String
+    /// The artist's id in the catalogue, when the pack has one.
+    private let catalogueArtistId: String?
+
+    /// With no artist picked (which the tutorial doesn't allow) the pack shown is The Weeknd's,
+    /// so the songs are too.
+    init(artist: ArtistCrate?) {
+        packArtistName = artist?.artistName ?? "The Weeknd"
+        packImageUrl = artist?.imageUrl ?? "https://api.deezer.com/artist/4050205/image?size=big"
+        if let artist {
+            if artist.provider?.lowercased() == "deezer",
+               let id = artist.providerArtistId, !id.isEmpty, id.allSatisfy(\.isNumber) {
+                catalogueArtistId = id
+            } else {
+                catalogueArtistId = nil
+            }
+        } else {
+            catalogueArtistId = "4050205"
+        }
+    }
+
+    /// A pack the player owns. Its songs are shown only when `catalogueArtistId` is known.
+    init(artistName: String, imageUrl: String?, catalogueArtistId: String?) {
+        packArtistName = artistName
+        packImageUrl = imageUrl ?? ""
+        self.catalogueArtistId = catalogueArtistId
+    }
 
     @State private var phase: Pack3DRevealPhase = .idle
     @State private var tear: CGFloat = 0
@@ -503,17 +530,6 @@ private struct DoneUnpackVisual: View {
     @State private var cards: [UserCard] = []
 
     private let packSize = CGSize(width: 240, height: 330)
-
-    private var packArtistName: String { artist?.artistName ?? "The Weeknd" }
-
-    /// The artist's id in the catalogue, when the pack has one. With no artist picked (which the
-    /// tutorial doesn't allow) the pack shown is The Weeknd's, so the songs are too.
-    private var catalogueArtistId: String? {
-        guard let artist else { return "4050205" }
-        guard artist.provider?.lowercased() == "deezer",
-              let id = artist.providerArtistId, !id.isEmpty, id.allSatisfy(\.isNumber) else { return nil }
-        return id
-    }
 
     private struct TopTracks: Decodable {
         let data: [Track]
@@ -560,7 +576,7 @@ private struct DoneUnpackVisual: View {
     }
 
     private var configuration: Pack3DConfiguration {
-        let image = artist?.imageUrl ?? "https://api.deezer.com/artist/4050205/image?size=big"
+        let image = packImageUrl
         return Pack3DConfiguration(
             imageUrl: image,
             prizeImageUrl: image,

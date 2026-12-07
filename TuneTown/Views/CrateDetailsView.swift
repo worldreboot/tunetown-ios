@@ -1292,10 +1292,19 @@ struct CrateDetailsView: View {
     var onTutorialFinished: ((_ opened: Bool) -> Void)? = nil
     /// Onboarding tutorial: the guess is explained once before its first clip plays.
     @State private var guessIntroSeen = false
+    /// The first time a pack is opened on this device, the steps are explained first.
+    @State private var showOpeningTutorial = false
     @StateObject private var viewModel = CrateDetailsViewModel()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.hideTabBar) private var hideTabBar
     @State private var notificationObserver: NSObjectProtocol?
+
+    /// The pack artist's catalogue id, when the pack carries a plain numeric one.
+    private var catalogueArtistId: String? {
+        guard let raw = crate.artistSpotifyId else { return nil }
+        let id = raw.hasPrefix("deezer:") ? String(raw.dropFirst(7)) : raw
+        return !id.isEmpty && id.allSatisfy { $0.isNumber } ? id : nil
+    }
 
     var body: some View {
         ZStack {
@@ -1354,6 +1363,33 @@ struct CrateDetailsView: View {
                     .zIndex(20)
                 }
             }
+
+            if showOpeningTutorial {
+                PackOpeningTutorialView(
+                    artistName: crate.artistName,
+                    artistImage: crate.artistImage,
+                    catalogueArtistId: catalogueArtistId,
+                    includesGuess: FeatureFlagService.shared.isOn(.soundcheck)
+                ) {
+                    PackOpeningTutorial.markSeen()
+                    withAnimation(.easeInOut(duration: 0.3)) { showOpeningTutorial = false }
+                }
+                .transition(.opacity)
+                .zIndex(40)
+            }
+        }
+        .task {
+            // The onboarding tutorial walks through the opening itself, with captions.
+            if onTutorialFinished != nil {
+                PackOpeningTutorial.markSeen()
+                return
+            }
+            guard !PackOpeningTutorial.isSeen, !crate.isOpened else { return }
+            let onboarding = OnboardingService.shared
+            if !onboarding.isEnabled { await onboarding.loadConfig() }
+            guard onboarding.isEnabled, viewModel.activeGuess == nil else { return }
+            if case .result = viewModel.state { return }
+            showOpeningTutorial = true
         }
         .navigationBarHidden(true)
         .opacity(viewModel.shouldHideForNavigation ? 0 : 1) // Hide when being dismissed for navigation
