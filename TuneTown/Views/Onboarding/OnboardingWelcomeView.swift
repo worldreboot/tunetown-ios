@@ -172,7 +172,8 @@ private struct SampleCardTryout: View {
                             enableScrollAnimation: true,
                             enable3DGestures: true,
                             // Only at the front: from behind, the glow lit the cards around it.
-                            showsAura: isFront && spread
+                            showsAura: isFront && spread,
+                            showsGloss: false
                         )
                         .frame(width: drawnWidth, height: drawnHeight)
                         .scaleEffect(fit * (spread ? 1 - CGFloat(abs(away)) * 0.13 : 0.72))

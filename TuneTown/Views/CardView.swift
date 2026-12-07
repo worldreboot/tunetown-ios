@@ -20,6 +20,8 @@ struct CardView: View {
     // False fades out the wide white glow behind a top-rarity card. For cards that sit behind
     // others (a fan), where the glow would spill onto the cards around it.
     var showsAura: Bool = true
+    // False leaves out the tilt light and foil drawn over a large card's face.
+    var showsGloss: Bool = true
     // False hides the "#n" badge, for cards that don't have a craft number yet.
     var showsCraftBadge: Bool = true
     // OPTIMIZATION 1: Cache processed artist text to avoid recalculating 60 times per second
@@ -100,9 +102,11 @@ struct CardView: View {
         isInteractive: Bool = true,
         animationsPaused: Bool = false,
         showsCraftBadge: Bool = true,
-        showsAura: Bool = true
+        showsAura: Bool = true,
+        showsGloss: Bool = true
     ) {
         self.showsAura = showsAura
+        self.showsGloss = showsGloss
         self.card = card
         self.cardWidth = cardWidth
         self.cardHeight = cardHeight
@@ -301,7 +305,7 @@ struct CardView: View {
 
             // 1b. Light that moves with the phone's tilt, and foil on the metallic rarities.
             // Large cards only: grid cards are drawn once and stay still.
-            if cardWidth >= 230 {
+            if cardWidth >= 230, showsGloss {
                 CardFoilOverlay(
                     rarity: normalizeRarity(card.rarityTier),
                     size: CGSize(width: cardWidth, height: cardHeight),
