@@ -87,7 +87,8 @@ struct OnboardingFlowView: View {
                     OnboardingPlayCardView(onboarding: onboarding)
                 case .done:
                     OnboardingDoneView(
-                        artistName: onboarding.chosenArtist?.artistName,
+                        artist: onboarding.chosenArtist,
+                        suggested: onboarding.suggestedArtists,
                         onFinish: {
                             if let onClosePreview {
                                 onClosePreview()
@@ -111,57 +112,6 @@ struct OnboardingFlowView: View {
         }
         .preferredColorScheme(.dark)
         .task { await onboarding.loadConfig() }
-    }
-}
-
-/// The last screen: what the player has now, and how the loop continues.
-struct OnboardingDoneView: View {
-    let artistName: String?
-    let onFinish: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Spacer()
-
-            Text("You're in")
-                .font(.monumentExtended(size: 28))
-                .foregroundColor(.white)
-                .padding(.bottom, 28)
-
-            VStack(alignment: .leading, spacing: 18) {
-                line(icon: "music.note", text: "Play any card you own. Every run earns coins.")
-                line(
-                    icon: "chart.bar.fill",
-                    text: "Coins fill the bar on Home. A full bar is a free \(artistName ?? "artist") pack."
-                )
-                line(icon: "bag.fill", text: "The Artist Shop has a pack for any artist you search for.")
-                line(icon: "arrow.left.arrow.right", text: "Trade cards with other players to finish your collection.")
-            }
-            .padding(20)
-            .background(OnboardingStyle.panel)
-            .cornerRadius(16)
-            .padding(.horizontal, 20)
-
-            Spacer()
-
-            OnboardingPrimaryButton(title: "START PLAYING", action: onFinish)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 28)
-        }
-    }
-
-    private func line(icon: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundColor(OnboardingStyle.accent)
-                .frame(width: 24)
-            Text(text)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(.white.opacity(0.9))
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
     }
 }
 
