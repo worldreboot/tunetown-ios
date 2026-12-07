@@ -480,7 +480,8 @@ private struct DoneTradeVisual: View {
 
 // MARK: - 5. The collection
 
-/// Cards drop into a Library-style grid one by one while the count goes up, then it starts over.
+/// Cards drop into a grid one by one while the count goes up, then it starts over. The grid is
+/// the Library's: two cards a row at the Library's card size, scrolling up as rows fill.
 private struct DoneCollectionVisual: View {
     @State private var shown = 0
 
@@ -491,11 +492,13 @@ private struct DoneCollectionVisual: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let gap: CGFloat = 12
-            let byWidth = (geometry.size.width - 40 - gap * 2) / 3
-            let byHeight = (geometry.size.height - 64 - gap) / 2 * 0.68
-            let width = max(60, min(byWidth, byHeight))
-            let height = width / 0.68
+            // The Library's own sizes: 8 points of padding, two columns, 4 around each card.
+            let gap: CGFloat = 8
+            let width = (geometry.size.width - 16) / 2 - 8
+            let height = width * 1.6
+            // The row being filled sits at the top; earlier rows have scrolled out above it.
+            let row = max(0, (shown - 1) / 2)
+            let scrolled = CGFloat(row) * (height + gap)
 
             VStack(spacing: 14) {
                 HStack(spacing: 10) {
@@ -514,10 +517,10 @@ private struct DoneCollectionVisual: View {
                 .animation(.easeOut(duration: 0.3), value: shown)
 
                 VStack(spacing: gap) {
-                    ForEach(0..<2, id: \.self) { row in
+                    ForEach(0..<3, id: \.self) { row in
                         HStack(spacing: gap) {
-                            ForEach(0..<3, id: \.self) { column in
-                                let index = row * 3 + column
+                            ForEach(0..<2, id: \.self) { column in
+                                let index = row * 2 + column
                                 let isIn = index < shown
                                 CardView(
                                     card: cards[index],
@@ -537,8 +540,13 @@ private struct DoneCollectionVisual: View {
                         }
                     }
                 }
+                .padding(.top, 16)
+                .offset(y: -scrolled)
+                .animation(.spring(response: 0.6, dampingFraction: 0.85), value: row)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .clipped()
             }
-            .frame(width: geometry.size.width, height: geometry.size.height)
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
         }
         .task {
             while !Task.isCancelled {
@@ -547,9 +555,10 @@ private struct DoneCollectionVisual: View {
                     guard !Task.isCancelled else { return }
                     shown = count
                     UISelectionFeedbackGenerator().selectionChanged()
-                    try? await Task.sleep(nanoseconds: 420_000_000)
+                    // A longer look once a row is complete, before the next row scrolls in.
+                    try? await Task.sleep(nanoseconds: count % 2 == 0 ? 1_300_000_000 : 450_000_000)
                 }
-                try? await Task.sleep(nanoseconds: 2_600_000_000)
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
                 shown = 0
             }
         }
