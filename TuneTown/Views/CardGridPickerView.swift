@@ -812,14 +812,24 @@ struct CardBackView: View {
                             endPoint: .bottom
                         )
                     )
-                    .overlay(alignment: .bottom) {
-                        wordmark.padding(.bottom, height * 0.07)
-                    }
-                    // The tune64 icon, where it sits on the plain back.
-                    .overlay(alignment: .top) {
-                        medallion
-                            .shadow(color: .black.opacity(0.55), radius: width * 0.05, y: width * 0.015)
-                            .padding(.top, height * 0.12)
+                    // The tune64 icon and name, small, in the bottom left corner.
+                    .overlay(alignment: .bottomLeading) {
+                        HStack(spacing: width * 0.02) {
+                            if let icon = Tune64Icon.image {
+                                Image(uiImage: icon)
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .scaledToFit()
+                                    .frame(width: width * 0.2, height: width * 0.2)
+                            }
+                            Text("tune64")
+                                .font(.monumentExtended(size: max(7, width * 0.11)))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                        }
+                        .shadow(color: .black.opacity(0.55), radius: width * 0.03, y: width * 0.01)
+                        .padding(.leading, rim + width * 0.04)
+                        .padding(.bottom, rim + width * 0.04)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                     .overlay(
