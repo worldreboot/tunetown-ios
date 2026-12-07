@@ -485,6 +485,10 @@ private struct DoneTradeVisual: View {
 
 /// The real 3D pack opening itself: it turns, a finger tears the top off along the line, and the
 /// cards come out. Then it starts again with a fresh pack.
+///
+/// The cards are the pack artist's own songs (their most played, from the music catalogue the
+/// packs are built on). If those can't be loaded the pack opens without cards on show: another
+/// artist's songs are never put in it.
 private struct DoneUnpackVisual: View {
     let artist: ArtistCrate?
 
@@ -492,29 +496,82 @@ private struct DoneUnpackVisual: View {
     @State private var tear: CGFloat = 0
     @State private var showFinger = false
     @State private var cycle = 0
+    /// The pack artist's songs as cards. Empty until loaded, or if they couldn't be.
+    @State private var cards: [UserCard] = []
 
     private let packSize = CGSize(width: 240, height: 330)
 
+    private var packArtistName: String { artist?.artistName ?? "The Weeknd" }
+
+    /// The artist's id in the catalogue, when the pack has one. With no artist picked (which the
+    /// tutorial doesn't allow) the pack shown is The Weeknd's, so the songs are too.
+    private var catalogueArtistId: String? {
+        guard let artist else { return "4050205" }
+        guard artist.provider?.lowercased() == "deezer",
+              let id = artist.providerArtistId, !id.isEmpty, id.allSatisfy(\.isNumber) else { return nil }
+        return id
+    }
+
+    private struct TopTracks: Decodable {
+        let data: [Track]
+
+        struct Track: Decodable {
+            let title: String
+            let artist: Artist?
+            let album: Album?
+        }
+        struct Artist: Decodable { let id: Int }
+        struct Album: Decodable {
+            let coverBig: String?
+            enum CodingKeys: String, CodingKey { case coverBig = "cover_big" }
+        }
+    }
+
+    private func loadCards() async {
+        guard cards.isEmpty, let id = catalogueArtistId,
+              let url = URL(string: "https://api.deezer.com/artist/\(id)/top?limit=10") else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 4
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let top = try? JSONDecoder().decode(TopTracks.self, from: data) else { return }
+
+        // Songs where this artist is the main artist, not a guest on someone else's.
+        let own = top.data.filter { track in
+            track.album?.coverBig != nil && track.artist.map { String($0.id) == id } == true
+        }
+        let rarities = ["legendary", "rare", "uncommon", "common", "rare"]
+        let numbers = [12, 148, 603, 2417, 87]
+        cards = own.prefix(5).enumerated().map { index, track in
+            UserCard(
+                id: 950 + index,
+                imageUrl: track.album?.coverBig ?? "",
+                trackName: track.title,
+                artistName: packArtistName,
+                rarityTier: rarities[index],
+                craftNumber: numbers[index],
+                paletteAlbumSpotifyId: nil,
+                albumArtPalettes: AlbumArtPalettes(backgroundColor: "#1c1c24", borderColor: "#15151b"),
+                droppedAt: nil
+            )
+        }
+    }
+
     private var configuration: Pack3DConfiguration {
-        let cards = [
-            DoneSamples.starboy, DoneSamples.please, DoneSamples.supernatural,
-            DoneSamples.dreaming, DoneSamples.blinding
-        ]
         let image = artist?.imageUrl ?? "https://api.deezer.com/artist/4050205/image?size=big"
         return Pack3DConfiguration(
             imageUrl: image,
             prizeImageUrl: image,
             title: "tune64",
-            artistName: artist?.artistName ?? "The Weeknd",
+            artistName: packArtistName,
             showsPackLabels: true,
             cardPreviews: cards.map { card in
                 Pack3DCardPreview(
                     id: String(card.id),
                     card: card,
-                    title: card.trackName ?? "",
-                    artistName: card.artistName ?? "",
+                    title: card.trackName,
+                    artistName: card.artistName,
                     imageUrl: card.imageUrl,
-                    rarityTier: card.rarityTier ?? "common",
+                    rarityTier: card.rarityTier,
                     backgroundColor: card.albumArtPalettes?.backgroundColor ?? "#23243A",
                     borderColor: card.albumArtPalettes?.borderColor ?? "#7F6CFF"
                 )
@@ -545,6 +602,9 @@ private struct DoneUnpackVisual: View {
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .task {
+            // The songs are loaded before the first opening, so the pack isn't rebuilt part-way.
+            await loadCards()
+            if !cards.isEmpty { cycle += 1 }
             while !Task.isCancelled {
                 phase = .idle
                 tear = 0
