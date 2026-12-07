@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// The end of the tutorial: four short screens, one for each part of the loop the player now has
-/// (play for coins, the goal bar, the Artist Shop, trading). Each shows the app's own view for
+/// The end of the tutorial: seven short screens, one for each part of the game the player now has
+/// (play for coins, the goal bar, the Artist Shop, the collection, artist leaderboards, the
+/// profile space, trading). Each shows the app's own view for
 /// that part, moving by itself with sample data. Nothing here reads or changes the account.
 struct OnboardingDoneView: View {
     /// The artist the player picked: their name and pack are used where a goal is shown.
@@ -12,7 +13,7 @@ struct OnboardingDoneView: View {
     let onFinish: () -> Void
 
     @State private var page = 0
-    private let pageCount = 4
+    private let pageCount = 7
 
     private var artistName: String { artist?.artistName ?? "artist" }
 
@@ -21,6 +22,9 @@ struct OnboardingDoneView: View {
         case 0: return "Play any card you own"
         case 1: return "Fill the bar, get a pack"
         case 2: return "Any artist, in the shop"
+        case 3: return "Build your collection"
+        case 4: return "Climb the leaderboards"
+        case 5: return "Make your space yours"
         default: return "Trade with other players"
         }
     }
@@ -30,6 +34,9 @@ struct OnboardingDoneView: View {
         case 0: return "Every card is a song you can play, and every run pays coins."
         case 1: return "Coins fill the bar on Home. A full bar is a free \(artistName) pack."
         case 2: return "Search the Artist Shop for anyone you like. Coins buy their pack."
+        case 3: return "Every card you keep lands in your Library, sorted by artist."
+        case 4: return "Every artist has a leaderboard. The more of their songs you collect, the higher you place."
+        case 5: return "Pin your favourite artists and albums to your profile, and pick its colour."
         default: return "List cards you'd swap, or make an offer on someone's listing, to finish your collection."
         }
     }
@@ -39,6 +46,15 @@ struct OnboardingDoneView: View {
             Text("You're in")
                 .font(.monumentExtended(size: 20))
                 .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    if page < pageCount - 1 {
+                        Button("Skip", action: onFinish)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.7))
+                            .padding(.horizontal, 20)
+                    }
+                }
                 .padding(.top, 18)
 
             HStack(spacing: 6) {
@@ -52,16 +68,22 @@ struct OnboardingDoneView: View {
             .animation(.easeInOut(duration: 0.2), value: page)
             .accessibilityLabel("Page \(page + 1) of \(pageCount)")
 
-            ZStack {
-                switch page {
-                case 0: DonePlayVisual()
-                case 1: DoneGoalVisual(artist: artist)
-                case 2: DoneShopVisual(artists: suggested)
-                default: DoneTradeVisual()
+            // The visual is laid over a flexible space, so one that is taller than the space is
+            // cut off at the bottom and can never push the button off the screen.
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .top) {
+                    switch page {
+                    case 0: DonePlayVisual()
+                    case 1: DoneGoalVisual(artist: artist)
+                    case 2: DoneShopVisual(artists: suggested)
+                    case 3: DoneCollectionVisual()
+                    case 4: DoneLeaderboardVisual(artistName: artist?.artistName)
+                    case 5: DoneSpaceVisual(artist: artist, suggested: suggested)
+                    default: DoneTradeVisual()
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
+                .clipped()
             .id(page)
             .transition(.opacity)
             .allowsHitTesting(page == 1)
@@ -125,6 +147,9 @@ private enum DoneSamples {
 
     static let starboy = card(901, "Starboy", "The Weeknd", "https://i.scdn.co/image/ab67616d0000b2734718e2b124f79258be7bc452", "legendary", "#150a17", "#110812", 7)
     static let please = card(902, "Please Please Please", "Sabrina Carpenter", "https://i.scdn.co/image/ab67616d0000b273fd8d7a8d96871e791cb1f626", "rare", "#2c5094", "#234076", 112)
+    static let dreaming = card(904, "Dreaming of You", "Cigarettes After Sex", "https://i.scdn.co/image/ab67616d0000b273f20d15ff288e94492f7097eb", "common", "#737474", "#5c5d5d", 2140)
+    static let manchild = card(905, "Manchild", "Sabrina Carpenter", "https://i.scdn.co/image/ab67616d0000b273b1863bf95557ea7f357c4947", "rare", "#3c201e", "#301a18", 96)
+    static let blinding = card(906, "Blinding Lights", "The Weeknd", "https://i.scdn.co/image/ab67616d0000b2738863bc11d2aa12b54f5aeb36", "legendary", "#201d12", "#1a170e", 31)
     static let supernatural = card(903, "Supernatural", "NewJeans", "https://i.scdn.co/image/ab67616d0000b2737e1eeb0d7cc374a168369c80", "uncommon", "#896e20", "#6e581a", 480)
 
     static func drop(_ card: UserCard) -> DropDetails {
@@ -449,6 +474,283 @@ private struct DoneTradeVisual: View {
             withAnimation(.spring(response: 0.6, dampingFraction: 0.72)) { offerIn = true }
             try? await Task.sleep(nanoseconds: 500_000_000)
             withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { pulse = true }
+        }
+    }
+}
+
+// MARK: - 5. The collection
+
+/// Cards drop into a Library-style grid one by one while the count goes up, then it starts over.
+private struct DoneCollectionVisual: View {
+    @State private var shown = 0
+
+    private let cards = [
+        DoneSamples.starboy, DoneSamples.please, DoneSamples.supernatural,
+        DoneSamples.dreaming, DoneSamples.blinding, DoneSamples.manchild
+    ]
+
+    var body: some View {
+        GeometryReader { geometry in
+            let gap: CGFloat = 12
+            let byWidth = (geometry.size.width - 40 - gap * 2) / 3
+            let byHeight = (geometry.size.height - 64 - gap) / 2 * 0.68
+            let width = max(60, min(byWidth, byHeight))
+            let height = width / 0.68
+
+            VStack(spacing: 14) {
+                HStack(spacing: 10) {
+                    Text("LIBRARY")
+                        .font(.monumentExtended(size: 12))
+                        .tracking(2)
+                        .foregroundColor(.white.opacity(0.6))
+                    ArtistGoalProgressBar(fraction: Double(shown) / Double(cards.count), height: 8)
+                    Text("\(shown) cards")
+                        .font(.monumentExtended(size: 12))
+                        .foregroundColor(.white)
+                        .contentTransition(.numericText())
+                        .frame(width: 78, alignment: .trailing)
+                }
+                .padding(.horizontal, 20)
+                .animation(.easeOut(duration: 0.3), value: shown)
+
+                VStack(spacing: gap) {
+                    ForEach(0..<2, id: \.self) { row in
+                        HStack(spacing: gap) {
+                            ForEach(0..<3, id: \.self) { column in
+                                let index = row * 3 + column
+                                let isIn = index < shown
+                                CardView(
+                                    card: cards[index],
+                                    cardWidth: width,
+                                    cardHeight: height,
+                                    onPress: {},
+                                    enableScrollAnimation: false,
+                                    isInteractive: false
+                                )
+                                .frame(width: width, height: height)
+                                .scaleEffect(isIn ? 1 : 0.4)
+                                .rotationEffect(.degrees(isIn ? 0 : (column == 1 ? 10 : -14)))
+                                .offset(y: isIn ? 0 : -geometry.size.height * 0.5)
+                                .opacity(isIn ? 1 : 0)
+                                .animation(.spring(response: 0.5, dampingFraction: 0.7), value: isIn)
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                for count in 1...cards.count {
+                    guard !Task.isCancelled else { return }
+                    shown = count
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    try? await Task.sleep(nanoseconds: 420_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 2_600_000_000)
+                shown = 0
+            }
+        }
+    }
+}
+
+// MARK: - 6. Artist leaderboards
+
+/// The artist leaderboard's own rows, with "you" collecting more songs and climbing past the
+/// other players.
+private struct DoneLeaderboardVisual: View {
+    let artistName: String?
+    @State private var yourTracks = 9
+
+    private struct Player {
+        let name: String
+        let tracks: Int
+    }
+
+    private let others = [
+        Player(name: "vinylfox", tracks: 41),
+        Player(name: "bassline", tracks: 33),
+        Player(name: "nightowl", tracks: 24),
+        Player(name: "moonpop", tracks: 16)
+    ]
+    private let coreTracks = 50.0
+
+    private var entries: [ArtistLeaderboardEntry] {
+        let players = (others + [Player(name: "you", tracks: yourTracks)]).sorted { $0.tracks > $1.tracks }
+        return players.enumerated().map { index, player in
+            let percent = Double(player.tracks) / coreTracks * 100
+            let key = percent >= 80 ? "epic" : percent >= 55 ? "rare" : percent >= 30 ? "uncommon" : "common"
+            return ArtistLeaderboardEntry(
+                id: player.name,
+                rank: index + 1,
+                userId: player.name,
+                username: player.name,
+                avatarUrl: nil,
+                collectedCoreTracks: player.tracks,
+                progressRankDisplay: RarityColors.displayName(for: key),
+                progressRankKey: key,
+                totalValue: 0,
+                cardValue: 0,
+                coins: 0,
+                coreCompletionPercent: percent
+            )
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let rowHeight: CGFloat = 96
+            let scale = min(1, (geometry.size.height - 40) / (rowHeight * 5))
+
+            VStack(spacing: 10) {
+                Text("\((artistName ?? "ARTIST").uppercased()) COLLECTORS")
+                    .font(.monumentExtended(size: 12))
+                    .tracking(2)
+                    .foregroundColor(.white.opacity(0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+
+                VStack(spacing: 10) {
+                    ForEach(entries) { entry in
+                        ArtistLeaderboardRow(entry: entry)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(OnboardingStyle.accentLight, lineWidth: entry.id == "you" ? 2 : 0)
+                            )
+                            .zIndex(entry.id == "you" ? 1 : 0)
+                    }
+                }
+                .frame(width: (geometry.size.width - 40) / scale)
+                .fixedSize(horizontal: false, vertical: true)
+                .scaleEffect(scale)
+                .frame(width: geometry.size.width - 40, height: rowHeight * 5 * scale, alignment: .center)
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .animation(.spring(response: 0.55, dampingFraction: 0.8), value: yourTracks)
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_300_000_000)
+                for _ in 0..<4 {
+                    guard !Task.isCancelled else { return }
+                    yourTracks += 9
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    try? await Task.sleep(nanoseconds: 1_100_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 2_200_000_000)
+                yourTracks = 9
+            }
+        }
+    }
+}
+
+// MARK: - 7. The profile space
+
+/// The profile space's own tiles dropping in, then going into edit mode (the wobble and the edit
+/// buttons) while the background runs through a few colours.
+private struct DoneSpaceVisual: View {
+    let artist: ArtistCrate?
+    let suggested: [ArtistCrate]
+
+    @State private var shown = 0
+    @State private var editing = false
+    @State private var colour = 0
+
+    private let colours: [Color] = [
+        Color(red: 0.10, green: 0.10, blue: 0.14),
+        Color(red: 0.20, green: 0.11, blue: 0.36),
+        Color(red: 0.36, green: 0.10, blue: 0.24),
+        Color(red: 0.07, green: 0.24, blue: 0.30)
+    ]
+
+    private func tile(
+        _ id: String, _ type: String,
+        artist artistName: String? = nil, artistImage: String? = nil,
+        album: String? = nil, albumImage: String? = nil, background: String? = nil, icon: String? = nil
+    ) -> SpaceTile {
+        SpaceTile(
+            id: id, userId: "onboarding", tileType: type, positionOrder: nil, createdAt: "",
+            artistName: artistName, artistSpotifyId: nil, artistImageUrl: artistImage, textColor: "#FFFFFF",
+            songName: nil, songSpotifyId: nil, songImageUrl: nil, rarityTier: nil, craftNumber: nil,
+            backgroundColor: background, borderColor: nil,
+            albumName: album, albumSpotifyId: nil, albumImageUrl: albumImage, iconColor: icon,
+            backgroundImageUrl: albumImage,
+            pictureUrl: nil, pictureName: nil
+        )
+    }
+
+    private var tiles: [SpaceTile] {
+        let pool = suggested.isEmpty ? DoneSamples.artists : suggested
+        let first = artist ?? pool[0]
+        let second = pool.first { $0.artistName != first.artistName } ?? pool[0]
+        return [
+            tile("a1", "artist", artist: first.artistName, artistImage: first.imageUrl),
+            tile("b1", "album", artist: "The Weeknd", album: "Starboy",
+                 albumImage: DoneSamples.starboy.imageUrl, background: "#150a17", icon: "#FF6EC7"),
+            tile("b2", "album", artist: "NewJeans", album: "Supernatural",
+                 albumImage: DoneSamples.supernatural.imageUrl, background: "#896e20", icon: "#FFFFFF"),
+            tile("a2", "artist", artist: second.artistName, artistImage: second.imageUrl)
+        ]
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let gap: CGFloat = 12
+            let side = max(60, min((geometry.size.width - 72 - gap) / 2, (geometry.size.height - 96 - gap) / 2))
+            let all = tiles
+
+            VStack(spacing: 12) {
+                Text(editing ? "EDITING YOUR SPACE" : "YOUR SPACE")
+                    .font(.monumentExtended(size: 12))
+                    .tracking(2)
+                    .foregroundColor(.white.opacity(0.7))
+
+                VStack(spacing: gap) {
+                    ForEach(0..<2, id: \.self) { row in
+                        HStack(spacing: gap) {
+                            ForEach(0..<2, id: \.self) { column in
+                                let index = row * 2 + column
+                                let isIn = index < shown
+                                SpaceTileView(
+                                    tile: all[index],
+                                    width: side,
+                                    height: side,
+                                    isEditingMode: editing,
+                                    isDragging: false,
+                                    onDelete: {},
+                                    onEdit: {}
+                                )
+                                .scaleEffect(isIn ? 1 : 0.3)
+                                .opacity(isIn ? 1 : 0)
+                                .animation(.spring(response: 0.45, dampingFraction: 0.65), value: isIn)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .background(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(colours[colour % colours.count])
+            )
+            .animation(.easeInOut(duration: 0.6), value: colour)
+            .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            for count in 1...4 {
+                guard !Task.isCancelled else { return }
+                shown = count
+                try? await Task.sleep(nanoseconds: 260_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            editing = true
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_400_000_000)
+                colour += 1
+            }
         }
     }
 }
