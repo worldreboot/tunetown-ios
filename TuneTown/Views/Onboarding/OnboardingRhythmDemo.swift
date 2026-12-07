@@ -1,7 +1,7 @@
 import AVFoundation
 import SwiftUI
 
-/// The welcome's third page: a short practice round on the real rhythm game.
+/// After the artist pick: a short practice round on the real rhythm game.
 ///
 /// It is the same renderer, input and judging as a real run (`PortraitRhythmGameView` and
 /// `MetalRhythmSession`), with a chart and a beat made on the device, so it works before sign-in
@@ -9,7 +9,7 @@ import SwiftUI
 struct OnboardingRhythmDemoView: View {
     let onContinue: () -> Void
     let onBack: () -> Void
-    /// The artist whose pack the example coins go toward: the one on the previous page.
+    /// The artist whose pack the example coins go toward: the one the player just picked.
     var sampleArtist: ArtistCrate? = nil
 
     @StateObject private var owner = DemoSessionOwner()
@@ -160,7 +160,7 @@ struct OnboardingRhythmDemoView: View {
                     introRow(icon: "dollarsign.circle.fill", title: "Hits pay coins",
                              text: "The more notes you hit, the more coins the run pays.")
                     introRow(icon: "shippingbox.fill", title: "Coins get you packs",
-                             text: "Coins fill a bar toward your artist's next pack, and buy packs in the shop.")
+                             text: "Coins fill a bar toward \(goalArtistPhrase) pack, and buy packs in the shop.")
                 }
                 .padding(.horizontal, 28)
                 .padding(.bottom, 30)
@@ -169,6 +169,12 @@ struct OnboardingRhythmDemoView: View {
                     .padding(.horizontal, 24)
             }
         }
+    }
+
+    /// "your next Drake" when an artist is picked, "your artist's next" otherwise.
+    private var goalArtistPhrase: String {
+        guard let name = sampleArtist?.artistName, !name.isEmpty else { return "your artist's next" }
+        return "your next \(name)"
     }
 
     private func introRow(icon: String, title: String, text: String) -> some View {
@@ -210,7 +216,7 @@ struct OnboardingRhythmDemoView: View {
                 Text("\(hits) of \(total) notes hit")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(OnboardingStyle.accentLight)
-                Text("That was practice, so those coins were an example. Real runs use the songs on your cards and pay real coins toward your next pack.")
+                Text("That was practice, so those coins were an example. Real runs use the songs on your cards and pay real coins toward \(goalArtistPhrase) pack.")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -218,7 +224,7 @@ struct OnboardingRhythmDemoView: View {
                     .padding(.horizontal, 28)
                     .padding(.bottom, 10)
 
-                OnboardingPrimaryButton(title: "PICK YOUR ARTIST", action: onContinue)
+                OnboardingPrimaryButton(title: "GET YOUR PACK", action: onContinue)
                     .padding(.horizontal, 24)
 
                 Button("Play again", action: replay)
@@ -240,7 +246,7 @@ struct OnboardingRhythmDemoView: View {
                 .foregroundColor(.white.opacity(0.7))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            OnboardingPrimaryButton(title: "PICK YOUR ARTIST", action: onContinue)
+            OnboardingPrimaryButton(title: "GET YOUR PACK", action: onContinue)
                 .padding(.top, 8)
         }
         .padding(.horizontal, 24)

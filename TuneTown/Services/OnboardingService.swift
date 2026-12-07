@@ -1,10 +1,12 @@
 import Foundation
 import Supabase
 
-/// The tutorial for new players, in order. The first three steps run before sign-in.
+/// The tutorial for new players, in order. The first four steps run before sign-in.
 enum OnboardingStep: String, Codable {
     case welcome
     case pickArtist
+    /// A practice round of the rhythm game, with example coins toward the chosen artist's pack.
+    case practice
     case claim
     case openPack
     case playCard
@@ -13,7 +15,7 @@ enum OnboardingStep: String, Codable {
     /// Steps that work on the player's real pack and cards.
     var needsAccount: Bool {
         switch self {
-        case .welcome, .pickArtist, .claim: return false
+        case .welcome, .pickArtist, .practice, .claim: return false
         case .openPack, .playCard, .done: return true
         }
     }
@@ -95,7 +97,11 @@ final class OnboardingService: ObservableObject {
 
     // MARK: - Moving through it
 
+    /// The practice round comes once: picking a different artist later goes straight to the pack.
+    private var hasReachedClaim = false
+
     func go(to newStep: OnboardingStep) {
+        if newStep == .claim { hasReachedClaim = true }
         step = newStep
         if persists { defaults.set(newStep.rawValue, forKey: Self.stepKey) }
     }
@@ -105,7 +111,7 @@ final class OnboardingService: ObservableObject {
         if persists, let data = try? JSONEncoder().encode(artist) {
             defaults.set(data, forKey: Self.artistKey)
         }
-        go(to: .claim)
+        go(to: hasReachedClaim ? .claim : .practice)
     }
 
     func finish() {

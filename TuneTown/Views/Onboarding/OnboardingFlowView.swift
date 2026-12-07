@@ -30,7 +30,8 @@ struct OnboardingPrimaryButton: View {
     }
 }
 
-/// The new-player tutorial. Signed out it shows the welcome, the artist pick and the pack to claim;
+/// The new-player tutorial. Signed out it shows the welcome, the artist pick, a practice round
+/// toward that artist's pack and the pack to claim;
 /// signed in it walks through opening that pack and playing the card.
 ///
 /// `ContentView` decides when this shows. With a preview service (the Settings test screen) nothing
@@ -65,6 +66,12 @@ struct OnboardingFlowView: View {
                     OnboardingArtistPickView(
                         onboarding: onboarding,
                         onBack: { onboarding.go(to: .welcome) }
+                    )
+                case .practice:
+                    OnboardingRhythmDemoView(
+                        onContinue: { onboarding.go(to: .claim) },
+                        onBack: { onboarding.go(to: .pickArtist) },
+                        sampleArtist: onboarding.chosenArtist
                     )
                 case .claim:
                     OnboardingPackClaimView(

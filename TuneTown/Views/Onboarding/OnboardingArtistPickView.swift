@@ -35,9 +35,11 @@ struct OnboardingArtistPickView: View {
                     .font(.monumentExtended(size: 22))
                     .foregroundColor(.white)
                     .multilineTextAlignment(.center)
-                Text("Their pack is yours, free.")
+                Text("Their pack is yours, free. It's also the pack your coins work toward.")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(.white.opacity(0.7))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 16)

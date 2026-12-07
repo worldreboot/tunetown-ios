@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Three short hands-on pages: a card to tilt, a pack to turn, and a practice round on the real
-/// rhythm game. Each shows one part of the game by letting the player touch it.
+/// Two short hands-on pages: cards to tilt and a pack to turn. Each shows one part of the game by
+/// letting the player touch it. The artist pick and the practice round follow.
 struct OnboardingWelcomeView: View {
     let onContinue: () -> Void
     /// Nil hides the "I already have an account" link (the test screen).
@@ -11,7 +11,7 @@ struct OnboardingWelcomeView: View {
     var sampleArtist: ArtistCrate? = nil
 
     @State private var page = 0
-    private let pageCount = 3
+    private let pageCount = 2
 
     private var title: String {
         page == 0 ? "Collect songs as cards" : "Cards come in artist packs"
@@ -24,16 +24,7 @@ struct OnboardingWelcomeView: View {
     }
 
     var body: some View {
-        if page == pageCount - 1 {
-            // The last page is the real rhythm game, full screen.
-            OnboardingRhythmDemoView(
-                onContinue: onContinue,
-                onBack: { withAnimation(.easeInOut(duration: 0.25)) { page -= 1 } },
-                sampleArtist: sampleArtist
-            )
-        } else {
-            pages
-        }
+        pages
     }
 
     private var pages: some View {
@@ -83,7 +74,11 @@ struct OnboardingWelcomeView: View {
             .frame(height: 132, alignment: .top)
 
             OnboardingPrimaryButton(title: "NEXT") {
-                withAnimation(.easeInOut(duration: 0.25)) { page += 1 }
+                if page == pageCount - 1 {
+                    onContinue()
+                } else {
+                    withAnimation(.easeInOut(duration: 0.25)) { page += 1 }
+                }
             }
             .padding(.horizontal, 20)
 
