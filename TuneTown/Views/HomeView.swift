@@ -101,7 +101,7 @@ struct HomeView: View {
                                 }
                                 
                                 // Zero Coins Tooltip
-                                if (viewModel.inGameCurrency ?? 0.0) == 0.0 && !viewModel.isTooltipDismissed {
+                                if (viewModel.inGameCurrency ?? 0.0) == 0.0 && !viewModel.isTooltipDismissed && viewModel.artistGoal == nil {
                                     TooltipView(
                                         text: "Play your songs to earn free crates!",
                                         color: Color(red: 1.0, green: 0.84, blue: 0.0),
@@ -128,6 +128,37 @@ struct HomeView: View {
                         .onDisappear {
                             // Reset animation when view disappears
                             hoverAnimationY = 0
+                        }
+
+                        // The goal, under its pack: whose pack it is and how full the bar is.
+                        if let goal = viewModel.artistGoal {
+                            VStack(spacing: 8) {
+                                Button(action: { showGoalPicker = true }) {
+                                    HStack(spacing: 5) {
+                                        Text("\(goal.artistName) pack")
+                                            .font(.system(size: 16, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .lineLimit(1)
+                                        Image(systemName: "chevron.down")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundColor(.white.opacity(0.55))
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("\(goal.artistName) pack. Change goal artist")
+
+                                ArtistGoalProgressBar(fraction: goal.fraction, height: 10)
+                                    .frame(width: 230)
+                                    .accessibilityLabel("Goal progress")
+                                    .accessibilityValue("\(Int(goal.fraction * 100)) percent")
+
+                                Text("Play songs to fill it.")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.65))
+                            }
+                            .padding(.top, 22)
+                            .padding(.bottom, 20)
                         }
                         
                         // Featured Crates Section
@@ -164,12 +195,15 @@ struct HomeView: View {
                         }
 
                         // Artist goal: run coins fill a meter toward this artist's crate.
-                        ArtistGoalCard(
-                            goal: viewModel.artistGoal,
-                            onPlay: { showRhythmGameSelection = true },
-                            onChangeArtist: { showGoalPicker = true }
-                        )
-                        .padding(.horizontal, 16)
+                        // With a goal, the pack and its bar are at the top of the page instead.
+                        if viewModel.artistGoal == nil {
+                            ArtistGoalCard(
+                                goal: nil,
+                                onPlay: { showRhythmGameSelection = true },
+                                onChangeArtist: { showGoalPicker = true }
+                            )
+                            .padding(.horizontal, 16)
+                        }
 
                         // Listening rewards: Last.fm plays fill a meter toward a free crate.
                         if ListeningRewards.isEnabled {
