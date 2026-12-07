@@ -794,8 +794,8 @@ struct CardBackView: View {
         )
     }
 
-    /// The artist's picture over the whole back, inside the same rim, with the wordmark at the
-    /// foot. Until it loads (or if it can't) nothing is drawn and the tune64 back shows.
+    /// The artist's picture over the whole back, inside the rim, with the print texture and
+    /// nothing else. Until it loads (or if it can't) nothing is drawn and the tune64 back shows.
     @ViewBuilder
     private var artistCover: some View {
         if let artistImageUrl, !artistImageUrl.isEmpty, let url = URL(string: artistImageUrl) {
@@ -804,33 +804,8 @@ struct CardBackView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: width, height: height)
-                    .overlay(
-                        // Darker toward the foot, so the wordmark and stickers read.
-                        LinearGradient(
-                            colors: [.clear, .black.opacity(0.15), .black.opacity(0.78)],
-                            startPoint: UnitPoint(x: 0.5, y: 0.35),
-                            endPoint: .bottom
-                        )
-                    )
-                    // The tune64 icon and name, small, in the bottom left corner.
-                    .overlay(alignment: .bottomLeading) {
-                        HStack(spacing: width * 0.02) {
-                            if let icon = Tune64Icon.image {
-                                Image(uiImage: icon)
-                                    .resizable()
-                                    .interpolation(.high)
-                                    .scaledToFit()
-                                    .frame(width: width * 0.2, height: width * 0.2)
-                            }
-                            Text("tune64")
-                                .font(.monumentExtended(size: max(7, width * 0.11)))
-                                .foregroundColor(.white)
-                                .lineLimit(1)
-                        }
-                        .shadow(color: .black.opacity(0.55), radius: width * 0.03, y: width * 0.01)
-                        .padding(.leading, rim + width * 0.04)
-                        .padding(.bottom, rim + width * 0.04)
-                    }
+                    // Print texture, as on a card's cover: film grain and a halftone dot screen.
+                    .overlay(CoverPrintTexture())
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
