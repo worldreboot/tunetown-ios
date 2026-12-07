@@ -170,7 +170,9 @@ private struct SampleCardTryout: View {
                             // The same for every card: switching these rebuilds the card, which
                             // made it fade out and back in as it moved.
                             enableScrollAnimation: true,
-                            enable3DGestures: true
+                            enable3DGestures: true,
+                            // Only at the front: from behind, the glow lit the cards around it.
+                            showsAura: isFront && spread
                         )
                         .frame(width: drawnWidth, height: drawnHeight)
                         .scaleEffect(fit * (spread ? 1 - CGFloat(abs(away)) * 0.13 : 0.72))

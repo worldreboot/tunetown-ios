@@ -17,6 +17,9 @@ struct CardView: View {
     // When true, suspends all per-frame work (border shimmer, sheen, aura,
     // title scroll) so cards covered by another screen stop burning CPU.
     var animationsPaused: Bool = false
+    // False fades out the wide white glow behind a top-rarity card. For cards that sit behind
+    // others (a fan), where the glow would spill onto the cards around it.
+    var showsAura: Bool = true
     // False hides the "#n" badge, for cards that don't have a craft number yet.
     var showsCraftBadge: Bool = true
     // OPTIMIZATION 1: Cache processed artist text to avoid recalculating 60 times per second
@@ -96,8 +99,10 @@ struct CardView: View {
         staticBackgroundColor: String? = nil,
         isInteractive: Bool = true,
         animationsPaused: Bool = false,
-        showsCraftBadge: Bool = true
+        showsCraftBadge: Bool = true,
+        showsAura: Bool = true
     ) {
+        self.showsAura = showsAura
         self.card = card
         self.cardWidth = cardWidth
         self.cardHeight = cardHeight
@@ -208,6 +213,8 @@ struct CardView: View {
                     // blur to bleed naturally. Since we only use it on Epic cards,
                     // performance impact is negligible.
                     .offset(x: 0, y: -8) // Center behind the card
+                    .opacity(showsAura ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.35), value: showsAura)
             }
 
             // OPTIMIZATION 2: Shadow with opacity instead of conditional view
