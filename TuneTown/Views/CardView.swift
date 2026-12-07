@@ -665,8 +665,7 @@ struct CardView: View {
         VStack(spacing: 0) {
             ForEach(Array(processedArtistText.lines.enumerated()), id: \.offset) { _, line in
                 Text(line)
-                    .font(.custom("Satoshi-Regular", size: processedArtistText.fontSize))
-                    .fontWeight(.bold)
+                    .font(.satoshiBold(size: processedArtistText.fontSize))
                     .foregroundColor(premiumArtistColor)
                     .shadow(color: isEpic ? .white.opacity(0.6) : .clear, radius: isEpic ? 5 : 0)
             }
@@ -1093,8 +1092,7 @@ struct CardFaceView: View {
             VStack(spacing: 0) {
                 ForEach(Array(processedArtistText.lines.enumerated()), id: \.offset) { _, line in
                     Text(line)
-                        .font(.custom("Satoshi-Regular", size: processedArtistText.fontSize))
-                        .fontWeight(.bold)
+                        .font(.satoshiBold(size: processedArtistText.fontSize))
                         .foregroundColor(premiumArtistColor)
                         .shadow(color: isEpic ? .white.opacity(0.6) : .clear, radius: isEpic ? 5 : 0)
                 }
