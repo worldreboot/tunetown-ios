@@ -737,9 +737,9 @@ struct CardView: View {
                                 // Make craft text fully black (on top) - hide for Epic to show only glow
                                 if !isEpic {
                                     Text("#\(craftNumber)")
-                                        .font(.monumentExtended(size: craftCalculatedFontSize))
+                                        .font(.monumentExtended(size: PremiumCraftBadge.textSize(craftNumber: craftNumber, fontSize: craftCalculatedFontSize)))
                                         .foregroundColor(.black)
-                                        .minimumScaleFactor(0.7)
+                                        .minimumScaleFactor(0.6)
                                         .lineLimit(1)
                                         .padding(.horizontal, craftCalculatedFontSize * 0.8)
                                         .padding(.vertical, craftCalculatedFontSize * 0.3)
@@ -1143,9 +1143,9 @@ struct CardFaceView: View {
 
                             if !isEpic {
                                 Text("#\(craftNumber)")
-                                    .font(.monumentExtended(size: craftCalculatedFontSize))
+                                    .font(.monumentExtended(size: PremiumCraftBadge.textSize(craftNumber: craftNumber, fontSize: craftCalculatedFontSize)))
                                     .foregroundColor(.black)
-                                    .minimumScaleFactor(0.7)
+                                    .minimumScaleFactor(0.6)
                                     .lineLimit(1)
                                     .padding(.horizontal, craftCalculatedFontSize * 0.8)
                                     .padding(.vertical, craftCalculatedFontSize * 0.3)

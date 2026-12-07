@@ -162,8 +162,10 @@ private struct SampleCardTryout: View {
                                 UISelectionFeedbackGenerator().selectionChanged()
                                 withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { front = index }
                             },
-                            enableScrollAnimation: isFront,
-                            enable3DGestures: isFront
+                            // The same for every card: switching these rebuilds the card, which
+                            // made it fade out and back in as it moved.
+                            enableScrollAnimation: true,
+                            enable3DGestures: true
                         )
                         .frame(width: width, height: height)
                         .scaleEffect(spread ? 1 - CGFloat(abs(away)) * 0.13 : 0.72)
@@ -173,7 +175,6 @@ private struct SampleCardTryout: View {
                             y: spread ? CGFloat(abs(away)) * 16 : 0
                         )
                         .brightness(isFront ? 0 : -0.12 * Double(abs(away)))
-                        .opacity(spread || isFront ? 1 : 0)
                         .zIndex(Double(-abs(away)))
                         // The outer cards leave the stack a beat after the inner ones.
                         .animation(
