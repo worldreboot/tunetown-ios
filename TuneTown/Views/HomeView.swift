@@ -62,17 +62,41 @@ struct HomeView: View {
                                     print("🎮 [HomeView] Rhythm game button tapped, setting showRhythmGameSelection = true")
                                     showRhythmGameSelection = true
                                 }) {
-                                    CachedAsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
-                                        image
-                                            .resizable()
-                                            .aspectRatio(contentMode: .fit)
-                                    } placeholder: {
-                                        Image(systemName: "music.note.circle.fill")
-                                            .resizable()
-                                            .aspectRatio(contentMode: .fit)
+                                    Group {
+                                        if let goal = viewModel.artistGoal {
+                                            // The pack the player's coins are working toward.
+                                            SceneKitPackView(
+                                                configuration: Pack3DConfiguration(
+                                                    imageUrl: goal.artistImageUrl ?? "",
+                                                    prizeImageUrl: goal.artistImageUrl ?? "",
+                                                    title: "tune64",
+                                                    artistName: goal.artistName,
+                                                    showsPackLabels: true,
+                                                    cardPreviews: []
+                                                ),
+                                                phase: .idle,
+                                                tilt: CGPoint(x: -0.12, y: 0.08),
+                                                isThumbnail: true
+                                            )
+                                            .id(goal.crateId)
+                                            .frame(width: 146, height: 200)
+                                            .allowsHitTesting(false)
+                                            .accessibilityLabel("\(goal.artistName) pack, your goal. Play songs to earn it.")
+                                        } else {
+                                            CachedAsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
+                                                image
+                                                    .resizable()
+                                                    .aspectRatio(contentMode: .fit)
+                                            } placeholder: {
+                                                Image(systemName: "music.note.circle.fill")
+                                                    .resizable()
+                                                    .aspectRatio(contentMode: .fit)
+                                            }
+                                            .foregroundColor(.white)
+                                        }
                                     }
                                     .frame(width: 200, height: 200)
-                                    .foregroundColor(.white)
+                                    .contentShape(Rectangle())
                                     .offset(y: hoverAnimationY)
                                 }
                                 
