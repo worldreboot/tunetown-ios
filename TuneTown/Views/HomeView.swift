@@ -10,6 +10,10 @@ struct HomeView: View {
     @State private var hoverAnimationY: CGFloat = 0
     @State private var showGoalInfo = false
     @ObservedObject private var gameState = GameState.shared
+    /// Home stays alive under full screen covers: its 3D packs pause while one is up.
+    private var packsAreCovered: Bool {
+        showRhythmGameSelection || showGoalInfo || gameState.isPlaying
+    }
     @State private var wallWidth: CGFloat = UIScreen.main.bounds.width - 30
     @State private var wallHeight: CGFloat = 500
     @State private var showRhythmGameSelection: Bool = false
@@ -81,7 +85,7 @@ struct HomeView: View {
                                                 isThumbnail: true,
                                                 // Home stays alive under the game: a pack still
                                                 // drawing there costs the game its frame rate.
-                                                isCovered: showRhythmGameSelection || showGoalInfo || gameState.isPlaying
+                                                isCovered: packsAreCovered
                                             )
                                             .id(goal.crateId)
                                             .frame(width: 250, height: 342)
@@ -222,7 +226,8 @@ struct HomeView: View {
                                             NavigationLink(destination: CrateDetailsView(crate: crate)) {
                                                 CrateItemView(
                                                     crate: crate,
-                                                    isUnboxing: false
+                                                    isUnboxing: false,
+                                                    isCovered: packsAreCovered
                                                     // NavigationLink handles the tap - CrateDetailsView will handle unboxing
                                                 )
                                             }
