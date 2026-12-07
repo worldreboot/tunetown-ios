@@ -1438,6 +1438,9 @@ struct CrateDetailsView: View {
 
     /// Leaves the screen. In the tutorial the paywall waits and the tutorial takes over.
     private func close(opened: Bool) {
+        if opened {
+            EventLogger.log("crate_opened", ["tutorial": .bool(onTutorialFinished != nil)])
+        }
         if let onTutorialFinished {
             onTutorialFinished(opened)
             return

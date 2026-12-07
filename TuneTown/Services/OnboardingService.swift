@@ -122,7 +122,10 @@ final class OnboardingService: ObservableObject {
     func go(to newStep: OnboardingStep) {
         if newStep == .claim { hasReachedClaim = true }
         step = newStep
-        if persists { defaults.set(newStep.rawValue, forKey: Self.stepKey) }
+        if persists {
+            defaults.set(newStep.rawValue, forKey: Self.stepKey)
+            EventLogger.log("onboarding_step", ["step": .string(newStep.rawValue)])
+        }
     }
 
     func choose(_ artist: ArtistCrate) {
@@ -134,7 +137,10 @@ final class OnboardingService: ObservableObject {
     }
 
     func finish() {
-        if isStarted { finishedThisLaunch = true }
+        if isStarted {
+            finishedThisLaunch = true
+            if persists { EventLogger.log("onboarding_finished") }
+        }
         isFinished = true
         isStarted = false
         if persists {

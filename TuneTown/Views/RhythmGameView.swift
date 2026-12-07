@@ -148,6 +148,10 @@ struct RhythmGameView: View {
                     goal: runGoal,
                     onDismiss: {
                         showCoinReward = false
+                        EventLogger.log("run_finished", [
+                            "coins": .number(Double(coinsAwarded)),
+                            "tutorial": .bool(OnboardingService.isRunning),
+                        ])
                         // Right after the player sees their first reward is a good paywall moment
                         // (but not in the middle of the onboarding tutorial).
                         if !OnboardingService.isRunning {

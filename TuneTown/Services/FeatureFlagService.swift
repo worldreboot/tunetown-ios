@@ -48,6 +48,10 @@ final class FeatureFlagService: ObservableObject {
         hasLoaded = true
     }
 
+    func isOn(_ flag: AppFlag) -> Bool {
+        flags[flag.rawValue]?.enabled ?? false
+    }
+
     func isOn(_ feature: CollectorFeature) -> Bool {
         flags[feature.rawValue]?.enabled ?? false
     }
