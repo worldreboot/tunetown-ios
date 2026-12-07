@@ -1290,6 +1290,8 @@ struct CrateDetailsView: View {
     /// Set by the onboarding tutorial. The screen then shows tutorial captions and, instead of
     /// closing itself, reports whether the pack was opened so the tutorial can move on.
     var onTutorialFinished: ((_ opened: Bool) -> Void)? = nil
+    /// Onboarding tutorial: the guess is explained once before its first clip plays.
+    @State private var guessIntroSeen = false
     @StateObject private var viewModel = CrateDetailsViewModel()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.hideTabBar) private var hideTabBar
@@ -1336,12 +1338,21 @@ struct CrateDetailsView: View {
 
             // Drop guess: name the picked card's song before it is revealed.
             if let guess = viewModel.activeGuess {
-                DropGuessView(state: guess) { finished in
-                    viewModel.completeDropGuess(finished)
+                if onTutorialFinished != nil, !guessIntroSeen, guess.isPlaying {
+                    // The stage clock starts with the first clip, so nothing is lost by reading.
+                    DropGuessTutorialIntro(state: guess) {
+                        withAnimation(.easeInOut(duration: 0.25)) { guessIntroSeen = true }
+                    }
+                    .transition(.opacity)
+                    .zIndex(20)
+                } else {
+                    DropGuessView(state: guess) { finished in
+                        viewModel.completeDropGuess(finished)
+                    }
+                    .id(guess.guessId)
+                    .transition(.opacity)
+                    .zIndex(20)
                 }
-                .id(guess.guessId)
-                .transition(.opacity)
-                .zIndex(20)
             }
         }
         .navigationBarHidden(true)
@@ -5179,7 +5190,9 @@ struct ResultView: View {
             if isTutorial {
                 TutorialCaption(
                     step: "Step 1 of 2",
-                    text: "This card is yours to keep. Next, play it to earn coins."
+                    text: viewModel.guessResultLine.map {
+                        "\($0). The faster you name the song, the rarer the card. It's yours to keep. Next, play it to earn coins."
+                    } ?? "This card is yours to keep. Next, play it to earn coins."
                 )
                 .padding(.bottom, 4)
             }

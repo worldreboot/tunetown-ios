@@ -220,3 +220,78 @@ private struct StageCountdown: View {
         .accessibilityValue("\(Int(max(0, deadline.timeIntervalSinceNow).rounded(.up))) seconds")
     }
 }
+
+/// Onboarding tutorial: what the guess is and what each stage is worth, shown before the first
+/// clip plays.
+struct DropGuessTutorialIntro: View {
+    let state: DropGuessState
+    let onStart: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                Text("NAME THAT SONG")
+                    .font(.monumentExtended(size: 24))
+                    .foregroundColor(.white)
+                    .padding(.bottom, 10)
+
+                Text("You'll hear a short clip of your card's song. Find the song in the search. The less you need to hear, the rarer your card.")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(.white.opacity(0.75))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 24)
+
+                VStack(spacing: 10) {
+                    ForEach(Array(state.stages.enumerated()), id: \.offset) { index, stageMs in
+                        let rarity = DropGuessRules.rarity(forStage: index, rarities: state.rarities)
+                        HStack {
+                            Text("Named after \(SoundcheckShare.seconds(stageMs))")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(.white)
+                            Spacer()
+                            Text(RarityColors.displayName(for: rarity).uppercased())
+                                .font(.system(size: 14, weight: .heavy))
+                                .foregroundColor(RarityColors.swiftUIColor(for: rarity))
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(height: 46)
+                        .background(Color.white.opacity(0.07))
+                        .cornerRadius(12)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 18)
+
+                Text("A wrong guess or a skip plays a longer clip. Each clip has a time limit. Miss them all and you still keep the card, as Common.")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 28)
+
+                Button(action: onStart) {
+                    Text("PLAY THE CLIP")
+                        .font(.monumentExtended(size: 18))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 60)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(hex: "#7F6CFF")!, Color(hex: "#9B59B6")!, Color(hex: "#E74C3C")!],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .cornerRadius(30)
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
