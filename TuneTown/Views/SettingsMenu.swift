@@ -46,6 +46,7 @@ struct SettingsMenu: View {
     @State private var showTradeContentDebug = false
     @State private var showPackOpeningDebug = false
     @State private var showCardEffectsTest = false
+    @State private var nativePaywallToggleTick = 0
     @State private var showOnboardingPreview = false
     
     // Moderation and purchases
@@ -590,6 +591,32 @@ struct SettingsMenu: View {
                                             showOnboardingPreview = true
                                         }
                                     )
+                                    SettingsItem(
+                                        icon: "crown",
+                                        title: "Pro Paywall (ours)",
+                                        action: {
+                                            NativePaywallPresenter.present(placement: "test_pro")
+                                        }
+                                    )
+                                    SettingsItem(
+                                        icon: "bolt",
+                                        title: "Boost Paywall (ours)",
+                                        action: {
+                                            NativePaywallPresenter.present(placement: "boost_trigger")
+                                        }
+                                    )
+                                    SettingsItem(
+                                        icon: "switch.2",
+                                        title: UserDefaults.standard.bool(forKey: NativePaywalls.localOverrideKey)
+                                            ? "Our Paywalls Everywhere: ON"
+                                            : "Our Paywalls Everywhere: OFF",
+                                        action: {
+                                            let key = NativePaywalls.localOverrideKey
+                                            UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)
+                                            nativePaywallToggleTick += 1
+                                        }
+                                    )
+                                    .id(nativePaywallToggleTick)
                                 }
                             }
 

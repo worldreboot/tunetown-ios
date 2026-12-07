@@ -49,6 +49,7 @@ class SuperwallManager {
     ///   - placement: The placement identifier configured in Superwall dashboard
     ///   - completion: Closure executed after paywall is dismissed or if user has access
     func presentPaywall(placement: String, completion: @escaping () -> Void) {
+        if Self.showNative(placement: placement, completion: completion) { return }
         Self.notePaywallAttempt()
         Superwall.shared.register(placement: placement) {
             completion()
@@ -58,6 +59,22 @@ class SuperwallManager {
 
     /// Sends any subscription bought on the paywall to the server right away, so Pro or Boost
     /// works without waiting for Superwall's webhook. Does nothing if nothing was bought.
+    /// With the `native_paywalls` flag on, the app's own paywall is shown in place of Superwall's.
+    /// Returns false (and does nothing) while the flag is off.
+    private static func showNative(placement: String, completion: (() -> Void)?) -> Bool {
+        guard Thread.isMainThread else { return false }
+        return MainActor.assumeIsolated {
+            guard NativePaywalls.isOn else { return false }
+            NativePaywallPresenter.present(placement: placement, completion: completion)
+            return true
+        }
+    }
+
+    private static var nativeIsOn: Bool {
+        guard Thread.isMainThread else { return false }
+        return MainActor.assumeIsolated { NativePaywalls.isOn }
+    }
+
     private static func syncSubscriptionsAfterPaywall() {
         Task { @MainActor in
             await SubscriptionSyncService.shared.sync(force: true)
@@ -76,6 +93,10 @@ class SuperwallManager {
     /// ("first_run_finished"). A paywall shows only if a Superwall campaign uses the placement
     /// and the user matches its audience.
     func registerFirstTime(placement: String) {
+        if Self.nativeIsOn {
+            MainActor.assumeIsolated { NativePaywallPresenter.presentFirstTime(placement: placement) }
+            return
+        }
         let key = "superwall.firstTimePlacement.\(placement)"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
         UserDefaults.standard.set(true, forKey: key)
@@ -95,6 +116,7 @@ class SuperwallManager {
     ///   - placement: The placement identifier configured in Superwall dashboard
     ///   - completion: Closure executed after paywall is dismissed
     func forcePresentPaywall(placement: String, completion: @escaping () -> Void) {
+        if Self.showNative(placement: placement, completion: completion) { return }
         print("🎯 Force presenting paywall for placement: \(placement)")
         print("📊 Current subscription status: \(Superwall.shared.subscriptionStatus)")
         
@@ -126,6 +148,10 @@ class SuperwallManager {
     /// Restores subscriptions bought on this Apple ID (Settings > Restore Purchases).
     @discardableResult
     func restorePurchases() async -> RestorationResult {
+        if await NativePaywalls.isOn {
+            await SubscriptionStore.shared.restore()
+            return .restored
+        }
         let result = await Superwall.shared.restorePurchases()
         await SubscriptionSyncService.shared.sync(force: true)
         return result
@@ -209,6 +235,20 @@ class SuperwallManager {
     func maybePresentStartupPaywall() {
         guard !didAttemptStartupPaywallThisLaunch else { return }
         didAttemptStartupPaywallThisLaunch = true
+
+        // The flags decide which paywall this is, so they are read first.
+        guard FeatureFlagService.shared.hasLoaded else {
+            didAttemptStartupPaywallThisLaunch = false
+            Task { @MainActor in
+                await FeatureFlagService.shared.load()
+                self.maybePresentStartupPaywall()
+            }
+            return
+        }
+        if NativePaywalls.isOn {
+            NativePaywallPresenter.maybePresentAtStartup(placement: startupPaywallPlacement)
+            return
+        }
 
         guard !hasActiveSubscription() else { return }
 

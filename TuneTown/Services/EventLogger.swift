@@ -7,6 +7,8 @@ import UIKit
 enum AppFlag: String {
     /// Our own analytics events are stored (`log_app_events`). Off: nothing is sent.
     case appEvents = "app_events"
+    /// Our own paywall screens and purchases, in place of Superwall's.
+    case nativePaywalls = "native_paywalls"
 }
 
 /// Records what the player does (opened the app, saw a paywall, started a purchase...) in our own

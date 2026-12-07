@@ -149,7 +149,13 @@ final class CoinStoreService: ObservableObject {
         // Subscription renewals and Ask to Buy approvals: Superwall finishes these; we only tell
         // the server so Pro or Boost stays on without waiting for the webhook.
         if SubscriptionSyncService.productIds.contains(transaction.productID) {
-            await SubscriptionSyncService.shared.sync(force: true)
+            if NativePaywalls.isOn {
+                // Our own purchases: nobody else finishes them, so it is done here once the
+                // server has seen the transaction.
+                await SubscriptionStore.shared.settle(verification)
+            } else {
+                await SubscriptionSyncService.shared.sync(force: true)
+            }
             return
         }
         guard Self.coinsByProduct[transaction.productID] != nil else { return }

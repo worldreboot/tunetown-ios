@@ -52,6 +52,23 @@ final class FeatureFlagService: ObservableObject {
         flags[flag.rawValue]?.enabled ?? false
     }
 
+    func number(_ flag: AppFlag, _ key: String, fallback: Double) -> Double {
+        guard let value = flags[flag.rawValue]?.config?[key]?.value else { return fallback }
+        if let double = value as? Double { return double }
+        if let int = value as? Int { return Double(int) }
+        if let string = value as? String, let double = Double(string) { return double }
+        return fallback
+    }
+
+    func strings(_ flag: AppFlag, _ key: String) -> [String] {
+        guard let values = flags[flag.rawValue]?.config?[key]?.value as? [Any] else { return [] }
+        return values.compactMap { $0 as? String }
+    }
+
+    func string(_ flag: AppFlag, _ key: String) -> String? {
+        flags[flag.rawValue]?.config?[key]?.value as? String
+    }
+
     func isOn(_ feature: CollectorFeature) -> Bool {
         flags[feature.rawValue]?.enabled ?? false
     }

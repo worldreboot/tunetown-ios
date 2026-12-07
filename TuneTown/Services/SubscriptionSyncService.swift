@@ -24,6 +24,7 @@ final class SubscriptionSyncService {
         "com.liglius.tunetown.pro.monthly",
         "com.liglius.tunetown.pro.weekly",
         "com.liglius.tunetown.pro.yearly",
+        "com.liglius.tunetown.pro.annual",
         "com.liglius.tunetown.boost.weekly",
         "com.liglius.tunetown.boost.monthly",
     ]
@@ -51,18 +52,27 @@ final class SubscriptionSyncService {
             signedTransactions.append(result.jwsRepresentation)
         }
         guard !signedTransactions.isEmpty else { return }
+        _ = await send(signedTransactions)
+    }
+
+    struct SyncResult: Decodable {
+        let productId: String?
+        let applied: Bool
+        let status: String?
+        let reason: String?
+    }
+
+    /// Sends signed transactions to the server. Returns its verdict on each, or nil when the
+    /// server couldn't be reached (so the caller knows not to treat them as dealt with).
+    @discardableResult
+    func send(_ signedTransactions: [String]) async -> [SyncResult]? {
+        guard !signedTransactions.isEmpty else { return [] }
 
         struct SyncRequest: Encodable {
             let signedTransactions: [String]
         }
         struct SyncResponse: Decodable {
-            struct Result: Decodable {
-                let productId: String?
-                let applied: Bool
-                let status: String?
-                let reason: String?
-            }
-            let results: [Result]
+            let results: [SyncResult]
         }
 
         do {
@@ -76,9 +86,11 @@ final class SubscriptionSyncService {
             if response.results.contains(where: { $0.applied }) {
                 NotificationCenter.default.post(name: .subscriptionAccessDidChange, object: nil)
             }
+            return response.results
         } catch {
             // Tried again on the next launch, foreground or purchase.
             print("⚠️ [SubscriptionSync] Sync failed: \(error)")
+            return nil
         }
     }
 }
