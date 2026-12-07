@@ -19,7 +19,7 @@ struct OnboardingWelcomeView: View {
 
     private var text: String {
         page == 0
-            ? "Every card is a real song with its own number. Some are much rarer than others. Drag the card to tilt it, tap it for another."
+            ? "Every card is a real song with its own number. Some are much rarer than others. Tap a card to bring it forward, drag it to tilt it."
             : "Open an artist's pack and keep one of their songs. Drag the pack to turn it."
     }
 
@@ -102,12 +102,16 @@ struct OnboardingWelcomeView: View {
 // MARK: - Page 1: a card to tilt
 
 private struct SampleCardTryout: View {
-    @State private var index = 0
+    /// Which card is at the front. It starts on the legendary one in the middle.
+    @State private var front = 2
 
+    /// One hand with every rarity in it, from different artists.
     private let cards: [UserCard] = [
-        sample(1, "Starboy", "The Weeknd", "https://i.scdn.co/image/ab67616d0000b2734718e2b124f79258be7bc452", "legendary", "#150a17", "#110812", 7),
+        sample(1, "Dreaming of You", "Cigarettes After Sex", "https://i.scdn.co/image/ab67616d0000b273f20d15ff288e94492f7097eb", "common", "#737474", "#5c5d5d", 2140),
         sample(2, "Please Please Please", "Sabrina Carpenter", "https://i.scdn.co/image/ab67616d0000b273fd8d7a8d96871e791cb1f626", "rare", "#2c5094", "#234076", 112),
-        sample(3, "Supernatural", "NewJeans", "https://i.scdn.co/image/ab67616d0000b2737e1eeb0d7cc374a168369c80", "uncommon", "#896e20", "#6e581a", 480)
+        sample(3, "Starboy", "The Weeknd", "https://i.scdn.co/image/ab67616d0000b2734718e2b124f79258be7bc452", "legendary", "#150a17", "#110812", 7),
+        sample(4, "Supernatural", "NewJeans", "https://i.scdn.co/image/ab67616d0000b2737e1eeb0d7cc374a168369c80", "uncommon", "#896e20", "#6e581a", 480),
+        sample(5, "Manchild", "Sabrina Carpenter", "https://i.scdn.co/image/ab67616d0000b273b1863bf95557ea7f357c4947", "rare", "#3c201e", "#301a18", 96)
     ]
 
     private static func sample(
@@ -127,35 +131,58 @@ private struct SampleCardTryout: View {
         )
     }
 
+    /// How far a card sits from the front one, wrapped so two are always on each side.
+    private func distance(_ index: Int) -> Int {
+        let count = cards.count
+        return ((index - front + count / 2) % count + count) % count - count / 2
+    }
+
     var body: some View {
         GeometryReader { geometry in
-            let height = min(geometry.size.height * 0.82, 380)
+            let height = min(geometry.size.height * 0.74, 340)
             let width = height * 0.68
-            let card = cards[index]
+            let frontCard = cards[front]
 
             VStack(spacing: 14) {
-                CardView(
-                    card: card,
-                    cardWidth: width,
-                    cardHeight: height,
-                    onPress: {
-                        UISelectionFeedbackGenerator().selectionChanged()
-                        index = (index + 1) % cards.count
-                    },
-                    enableScrollAnimation: true,
-                    enable3DGestures: true
-                )
-                .frame(width: width, height: height)
-                .id(card.id)
+                ZStack {
+                    ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                        let away = distance(index)
+                        let isFront = away == 0
+                        CardView(
+                            card: card,
+                            cardWidth: width,
+                            cardHeight: height,
+                            onPress: {
+                                guard !isFront else { return }
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { front = index }
+                            },
+                            enableScrollAnimation: isFront,
+                            enable3DGestures: isFront
+                        )
+                        .frame(width: width, height: height)
+                        .scaleEffect(1 - CGFloat(abs(away)) * 0.13)
+                        .rotationEffect(.degrees(Double(away) * 7))
+                        .offset(x: CGFloat(away) * width * 0.34, y: CGFloat(abs(away)) * 16)
+                        .brightness(isFront ? 0 : -0.12 * Double(abs(away)))
+                        .zIndex(Double(-abs(away)))
+                        .accessibilityLabel("\(card.trackName ?? "Card"), \(RarityColors.displayName(for: card.rarityTier))")
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: height + 24)
 
-                Text(RarityColors.displayName(for: card.rarityTier).uppercased())
+                Text(RarityColors.displayName(for: frontCard.rarityTier).uppercased())
                     .font(.monumentExtended(size: 12))
                     .tracking(2)
-                    .foregroundColor(RarityColors.swiftUIColor(for: card.rarityTier))
+                    .foregroundColor(RarityColors.swiftUIColor(for: frontCard.rarityTier))
+                    .id(frontCard.id)
+                    .transition(.opacity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.vertical, 12)
+        .clipped()
     }
 }
 
