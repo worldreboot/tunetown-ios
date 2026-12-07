@@ -102,7 +102,7 @@ struct PackOpeningTutorialView: View {
                                 catalogueArtistId: catalogueArtistId
                             )
                         case .pick:
-                            PackPickVisual(artistName: artistName)
+                            PackPickVisual(artistName: artistName, artistImage: artistImage)
                         case .guess:
                             PackGuessVisual()
                         }
@@ -162,6 +162,7 @@ struct PackOpeningTutorialView: View {
 /// one: it lifts, the rest dim. Then it starts over.
 private struct PackPickVisual: View {
     let artistName: String
+    let artistImage: String?
 
     @State private var dealt = false
     @State private var peeked: [Int: CratePeek] = [:]
@@ -197,6 +198,7 @@ private struct PackPickVisual: View {
 
                     CardBackView(
                         artistName: artistName,
+                        artistImageUrl: artistImage,
                         stickers: peeked[card].map { [$0] } ?? [],
                         width: width
                     )

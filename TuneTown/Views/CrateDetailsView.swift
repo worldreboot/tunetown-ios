@@ -1317,7 +1317,7 @@ struct CrateDetailsView: View {
             case .spinning:
                 ReelView(viewModel: viewModel)
             case .cardRing:
-                CardGridPickerView(viewModel: viewModel, artistName: viewModel.artistName ?? crate.artistName)
+                CardGridPickerView(viewModel: viewModel, artistName: viewModel.artistName ?? crate.artistName, artistImageUrl: crate.artistImage)
             case .packReveal:
                 Pack3DRevealView(
                     viewModel: viewModel,
@@ -1922,6 +1922,7 @@ struct Pack3DRevealView: View {
                 CardGridPickerView(
                     viewModel: viewModel,
                     artistName: viewModel.artistName ?? packArtistName,
+                    artistImageUrl: packImageUrl,
                     emergesFromPack: true
                 )
             }

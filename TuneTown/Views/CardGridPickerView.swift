@@ -11,6 +11,8 @@ import UIKit
 struct CardGridPickerView: View {
     @ObservedObject var viewModel: CrateDetailsViewModel
     let artistName: String
+    /// The pack artist's picture, shown on the backs of the face-down cards.
+    var artistImageUrl: String? = nil
     /// True when shown over the torn pack: the cards start at the pack's mouth and fly to their
     /// places. Otherwise they're simply there (a resumed drop guess).
     var emergesFromPack = false
@@ -186,6 +188,7 @@ struct CardGridPickerView: View {
         } back: {
             CardBackView(
                 artistName: artistName,
+                artistImageUrl: artistImageUrl,
                 stickers: peekState?.peeks(at: index) ?? [],
                 width: width
             )
@@ -404,7 +407,7 @@ struct CardGridPickerView: View {
                         isInteractive: false
                     )
                 } back: {
-                    CardBackView(artistName: artistName, width: 220)
+                    CardBackView(artistName: artistName, artistImageUrl: artistImageUrl, width: 220)
                 }
                 .frame(width: 220, height: 330)
             }
@@ -645,6 +648,9 @@ private enum Tune64Icon {
 /// tune64 icon, and the wordmark. On top goes a sticker for each fact peeked at.
 struct CardBackView: View {
     let artistName: String
+    /// The pack artist's picture. When given (and it loads) it is the card's back; without it
+    /// the back is the tune64 design.
+    var artistImageUrl: String? = nil
     var stickers: [CratePeek] = []
     var width: CGFloat = 118
 
@@ -676,6 +682,7 @@ struct CardBackView: View {
                         .padding(.bottom, height * 0.13)
                 }
             )
+            .overlay(artistCover)
             .overlay(stickerStack, alignment: .bottomLeading)
             .frame(width: width, height: height)
     }
@@ -733,6 +740,44 @@ struct CardBackView: View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(rimGradient, lineWidth: rim)
         )
+    }
+
+    /// The artist's picture over the whole back, inside the same rim, with the wordmark at the
+    /// foot. Until it loads (or if it can't) nothing is drawn and the tune64 back shows.
+    @ViewBuilder
+    private var artistCover: some View {
+        if let artistImageUrl, !artistImageUrl.isEmpty, let url = URL(string: artistImageUrl) {
+            CachedAsyncImage(url: url) { image in
+                image
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: width, height: height)
+                    .overlay(
+                        // Darker toward the foot, so the wordmark and stickers read.
+                        LinearGradient(
+                            colors: [.clear, .black.opacity(0.15), .black.opacity(0.78)],
+                            startPoint: UnitPoint(x: 0.5, y: 0.35),
+                            endPoint: .bottom
+                        )
+                    )
+                    .overlay(alignment: .bottom) {
+                        wordmark.padding(.bottom, height * 0.07)
+                    }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: max(2, cornerRadius - inset * 0.7), style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.28), lineWidth: max(0.5, width * 0.006))
+                            .padding(inset)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(rimGradient, lineWidth: rim)
+                    )
+            } placeholder: {
+                Color.clear
+            }
+            .frame(width: width, height: height)
+        }
     }
 
     /// The tune64 icon, at the centre of the record grooves.
