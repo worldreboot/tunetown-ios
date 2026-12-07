@@ -2548,9 +2548,19 @@ private struct FingerTraceDemo: View {
 
 /// Stops its scene while it isn't on screen, so packs in lists don't keep animating off screen.
 final class PackSCNView: SCNView {
+    /// Something covers the pack (a full screen game, say): it stops moving and stops drawing,
+    /// so it takes no frames from what is in front of it.
+    var isCovered = false {
+        didSet { if isCovered != oldValue { applyPause() } }
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        scene?.isPaused = window == nil
+        applyPause()
+    }
+
+    private func applyPause() {
+        scene?.isPaused = window == nil || isCovered
     }
 }
 
@@ -2561,6 +2571,8 @@ struct SceneKitPackView: UIViewRepresentable {
     /// A pack shown in a list or popup: it never opens, so it skips the cards inside and renders
     /// more cheaply.
     var isThumbnail = false
+    /// Another screen is in front of the pack: it stops animating and drawing until uncovered.
+    var isCovered = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(isThumbnail: isThumbnail)
@@ -2574,12 +2586,14 @@ struct SceneKitPackView: UIViewRepresentable {
         view.antialiasingMode = isThumbnail ? .multisampling2X : .multisampling4X
         view.scene = context.coordinator.makeScene()
         context.coordinator.apply(configuration: configuration)
+        view.isCovered = isCovered
         return view
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.apply(configuration: configuration)
         context.coordinator.apply(phase: phase, tilt: tilt)
+        (view as? PackSCNView)?.isCovered = isCovered
     }
 
     static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {

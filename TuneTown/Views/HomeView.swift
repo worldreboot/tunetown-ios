@@ -9,6 +9,7 @@ struct HomeView: View {
     @State private var currentUserId: String?
     @State private var hoverAnimationY: CGFloat = 0
     @State private var showGoalInfo = false
+    @ObservedObject private var gameState = GameState.shared
     @State private var wallWidth: CGFloat = UIScreen.main.bounds.width - 30
     @State private var wallHeight: CGFloat = 500
     @State private var showRhythmGameSelection: Bool = false
@@ -77,7 +78,10 @@ struct HomeView: View {
                                                 ),
                                                 phase: .idle,
                                                 tilt: CGPoint(x: -0.12, y: 0.08),
-                                                isThumbnail: true
+                                                isThumbnail: true,
+                                                // Home stays alive under the game: a pack still
+                                                // drawing there costs the game its frame rate.
+                                                isCovered: showRhythmGameSelection || showGoalInfo || gameState.isPlaying
                                             )
                                             .id(goal.crateId)
                                             .frame(width: 250, height: 342)
