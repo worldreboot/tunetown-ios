@@ -146,6 +146,11 @@ private struct SampleCardTryout: View {
             let height = min(geometry.size.height * 0.74, 340)
             let width = height * 0.68
             let frontCard = cards[front]
+            // A card only runs its rarity effects (glow, sheen, foil) when it is drawn at least
+            // 230 points wide, so each is drawn at that size and scaled down to fit.
+            let drawnWidth = max(width, 240)
+            let drawnHeight = drawnWidth / 0.68
+            let fit = width / drawnWidth
 
             VStack(spacing: 14) {
                 ZStack {
@@ -154,8 +159,8 @@ private struct SampleCardTryout: View {
                         let isFront = away == 0
                         CardView(
                             card: card,
-                            cardWidth: width,
-                            cardHeight: height,
+                            cardWidth: drawnWidth,
+                            cardHeight: drawnHeight,
                             onPress: {
                                 touched = true
                                 guard !isFront else { return }
@@ -167,8 +172,8 @@ private struct SampleCardTryout: View {
                             enableScrollAnimation: true,
                             enable3DGestures: true
                         )
-                        .frame(width: width, height: height)
-                        .scaleEffect(spread ? 1 - CGFloat(abs(away)) * 0.13 : 0.72)
+                        .frame(width: drawnWidth, height: drawnHeight)
+                        .scaleEffect(fit * (spread ? 1 - CGFloat(abs(away)) * 0.13 : 0.72))
                         .rotationEffect(.degrees(spread ? Double(away) * 7 : 0))
                         .offset(
                             x: spread ? CGFloat(away) * width * 0.34 : 0,
