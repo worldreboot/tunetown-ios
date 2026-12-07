@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// The end of the tutorial: seven short screens, one for each part of the game the player now has
-/// (play for coins, the goal bar, the Artist Shop, the collection, artist leaderboards, the
-/// profile space, trading). Each shows the app's own view for
+/// The end of the tutorial: eight short screens, one for each part of the game the player now has
+/// (play for coins, the goal bar, the Artist Shop, opening packs, the collection, artist
+/// leaderboards, the profile space, trading). Each shows the app's own view for
 /// that part, moving by itself with sample data. Nothing here reads or changes the account.
 struct OnboardingDoneView: View {
     /// The artist the player picked: their name and pack are used where a goal is shown.
@@ -13,7 +13,7 @@ struct OnboardingDoneView: View {
     let onFinish: () -> Void
 
     @State private var page = 0
-    private let pageCount = 7
+    private let pageCount = 8
 
     private var artistName: String { artist?.artistName ?? "artist" }
 
@@ -22,9 +22,10 @@ struct OnboardingDoneView: View {
         case 0: return "Play any card you own"
         case 1: return "Fill the bar, get a pack"
         case 2: return "Any artist, in the shop"
-        case 3: return "Build your collection"
-        case 4: return "Climb the leaderboards"
-        case 5: return "Make your space yours"
+        case 3: return "Tear open your packs"
+        case 4: return "Build your collection"
+        case 5: return "Climb the leaderboards"
+        case 6: return "Make your space yours"
         default: return "Trade with other players"
         }
     }
@@ -34,9 +35,10 @@ struct OnboardingDoneView: View {
         case 0: return "Every card is a song you can play, and every run pays coins."
         case 1: return "Coins fill the bar on Home. A full bar is a free \(artistName) pack."
         case 2: return "Search the Artist Shop for anyone you like. Coins buy their pack."
-        case 3: return "Every card you keep lands in your Library, sorted by artist."
-        case 4: return "Every artist has a leaderboard. The more of their songs you collect, the higher you place."
-        case 5: return "Pin your favourite artists and albums to your profile, and pick its colour."
+        case 3: return "Tap a pack, tear the top off along the line, and pick one of the cards inside to keep."
+        case 4: return "Every card you keep lands in your Library, sorted by artist."
+        case 5: return "Every artist has a leaderboard. The more of their songs you collect, the higher you place."
+        case 6: return "Pin your favourite artists and albums to your profile, and pick its colour."
         default: return "List cards you'd swap, or make an offer on someone's listing, to finish your collection."
         }
     }
@@ -77,9 +79,10 @@ struct OnboardingDoneView: View {
                     case 0: DonePlayVisual()
                     case 1: DoneGoalVisual(artist: artist)
                     case 2: DoneShopVisual(artists: suggested)
-                    case 3: DoneCollectionVisual()
-                    case 4: DoneLeaderboardVisual(artistName: artist?.artistName)
-                    case 5: DoneSpaceVisual(artist: artist, suggested: suggested)
+                    case 3: DoneUnpackVisual(artist: artist)
+                    case 4: DoneCollectionVisual()
+                    case 5: DoneLeaderboardVisual(artistName: artist?.artistName)
+                    case 6: DoneSpaceVisual(artist: artist, suggested: suggested)
                     default: DoneTradeVisual()
                     }
                 }
@@ -474,6 +477,107 @@ private struct DoneTradeVisual: View {
             withAnimation(.spring(response: 0.6, dampingFraction: 0.72)) { offerIn = true }
             try? await Task.sleep(nanoseconds: 500_000_000)
             withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { pulse = true }
+        }
+    }
+}
+
+// MARK: - Opening a pack
+
+/// The real 3D pack opening itself: it turns, a finger tears the top off along the line, and the
+/// cards come out. Then it starts again with a fresh pack.
+private struct DoneUnpackVisual: View {
+    let artist: ArtistCrate?
+
+    @State private var phase: Pack3DRevealPhase = .idle
+    @State private var tear: CGFloat = 0
+    @State private var showFinger = false
+    @State private var cycle = 0
+
+    private let packSize = CGSize(width: 240, height: 330)
+
+    private var configuration: Pack3DConfiguration {
+        let cards = [
+            DoneSamples.starboy, DoneSamples.please, DoneSamples.supernatural,
+            DoneSamples.dreaming, DoneSamples.blinding
+        ]
+        let image = artist?.imageUrl ?? "https://api.deezer.com/artist/4050205/image?size=big"
+        return Pack3DConfiguration(
+            imageUrl: image,
+            prizeImageUrl: image,
+            title: "tune64",
+            artistName: artist?.artistName ?? "The Weeknd",
+            showsPackLabels: true,
+            cardPreviews: cards.map { card in
+                Pack3DCardPreview(
+                    id: String(card.id),
+                    card: card,
+                    title: card.trackName ?? "",
+                    artistName: card.artistName ?? "",
+                    imageUrl: card.imageUrl,
+                    rarityTier: card.rarityTier ?? "common",
+                    backgroundColor: card.albumArtPalettes?.backgroundColor ?? "#23243A",
+                    borderColor: card.albumArtPalettes?.borderColor ?? "#7F6CFF"
+                )
+            }
+        )
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let scale = min(1, geometry.size.height / (packSize.height + 30))
+            // Where the tear line sits on the pack, as the real opening screen places it.
+            let lineY = packSize.height * 0.31 + 24
+
+            ZStack(alignment: .topLeading) {
+                SceneKitPackView(configuration: configuration, phase: phase, tilt: .zero)
+                    .id(cycle)
+                    .frame(width: packSize.width, height: packSize.height)
+
+                Image(systemName: "hand.point.up.left.fill")
+                    .font(.system(size: 34))
+                    .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.7), radius: 6, y: 3)
+                    .position(x: 24 + (packSize.width - 48) * tear + 12, y: lineY + 18)
+                    .opacity(showFinger ? 1 : 0)
+            }
+            .frame(width: packSize.width, height: packSize.height)
+            .scaleEffect(scale)
+            .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .task {
+            while !Task.isCancelled {
+                phase = .idle
+                tear = 0
+                try? await Task.sleep(nanoseconds: 1_300_000_000)
+                guard !Task.isCancelled else { return }
+
+                // Tap: the pack turns to face the player and shows its tear line.
+                UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.55)
+                phase = .tearPrompt
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                withAnimation(.easeOut(duration: 0.2)) { showFinger = true }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+
+                // The finger runs along the line.
+                let steps = 36
+                for step in 1...steps {
+                    guard !Task.isCancelled else { return }
+                    let progress = CGFloat(step) / CGFloat(steps)
+                    tear = progress
+                    phase = .tearing(progress)
+                    try? await Task.sleep(nanoseconds: 28_000_000)
+                }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.85)
+                phase = .tornOff
+                withAnimation(.easeOut(duration: 0.25)) { showFinger = false }
+                try? await Task.sleep(nanoseconds: 720_000_000)
+                guard !Task.isCancelled else { return }
+
+                // The cards come out, as long as the real opening gives them.
+                phase = .opening
+                try? await Task.sleep(nanoseconds: 5_200_000_000)
+                cycle += 1
+            }
         }
     }
 }
