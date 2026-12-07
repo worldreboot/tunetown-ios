@@ -8,6 +8,7 @@ struct HomeView: View {
     @StateObject private var viewModel = HomeViewModel()
     @State private var currentUserId: String?
     @State private var hoverAnimationY: CGFloat = 0
+    @State private var showGoalInfo = false
     @State private var wallWidth: CGFloat = UIScreen.main.bounds.width - 30
     @State private var wallHeight: CGFloat = 500
     @State private var showRhythmGameSelection: Bool = false
@@ -79,7 +80,7 @@ struct HomeView: View {
                                                 isThumbnail: true
                                             )
                                             .id(goal.crateId)
-                                            .frame(width: 146, height: 200)
+                                            .frame(width: 250, height: 342)
                                             .allowsHitTesting(false)
                                             .accessibilityLabel("\(goal.artistName) pack, your goal. Play songs to earn it.")
                                         } else {
@@ -95,9 +96,50 @@ struct HomeView: View {
                                             .foregroundColor(.white)
                                         }
                                     }
-                                    .frame(width: 200, height: 200)
+                                    .frame(
+                                        width: viewModel.artistGoal == nil ? 200 : 250,
+                                        height: viewModel.artistGoal == nil ? 200 : 342
+                                    )
                                     .contentShape(Rectangle())
                                     .offset(y: hoverAnimationY)
+                                }
+
+                                // What the pack is, on its top right corner.
+                                if viewModel.artistGoal != nil {
+                                    Button(action: {
+                                        withAnimation(.easeInOut(duration: 0.2)) { showGoalInfo.toggle() }
+                                    }) {
+                                        Image(systemName: "info.circle.fill")
+                                            .font(.system(size: 22, weight: .semibold))
+                                            .foregroundColor(.white.opacity(0.9))
+                                            .shadow(color: .black.opacity(0.6), radius: 4, y: 2)
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("About your goal pack")
+                                    .offset(x: 128, y: hoverAnimationY - 4)
+
+                                    if showGoalInfo {
+                                        TooltipView(
+                                            text: "This is your goal pack. Tap it to play your songs. The coins you earn fill the bar, and a full bar gets you this pack free.",
+                                            color: Color(red: 1.0, green: 0.84, blue: 0.0),
+                                            isDismissed: Binding(
+                                                get: { !showGoalInfo },
+                                                set: { showGoalInfo = !$0 }
+                                            ),
+                                            arrowDirection: .up,
+                                            fontSize: 11,
+                                            verticalPadding: 10,
+                                            horizontalPadding: 12,
+                                            cornerRadius: 10
+                                        )
+                                        .multilineTextAlignment(.center)
+                                        .frame(maxWidth: 290)
+                                        .offset(y: hoverAnimationY + 40)
+                                        .zIndex(5)
+                                        .transition(.opacity)
+                                    }
                                 }
                                 
                                 // Zero Coins Tooltip
@@ -111,8 +153,9 @@ struct HomeView: View {
                                 }
                             }
                         }
-                        .frame(height: 240)
-                        .padding(.bottom, -30) // Reduce gap between app icon and crates
+                        .frame(height: viewModel.artistGoal == nil ? 240 : 372)
+                        .padding(.bottom, viewModel.artistGoal == nil ? -30 : -22)
+                        .zIndex(1)
                         .onAppear {
                             // Start the hovering animation - continuous loop
                             // Use a slight delay to ensure the view is fully rendered
