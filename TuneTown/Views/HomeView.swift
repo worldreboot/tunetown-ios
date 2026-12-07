@@ -107,7 +107,7 @@ struct HomeView: View {
                                 // What the pack is, on its top right corner.
                                 if viewModel.artistGoal != nil {
                                     Button(action: {
-                                        withAnimation(.easeInOut(duration: 0.2)) { showGoalInfo.toggle() }
+                                        showGoalInfo = true
                                     }) {
                                         Image(systemName: "info.circle.fill")
                                             .font(.system(size: 22, weight: .semibold))
@@ -117,29 +117,9 @@ struct HomeView: View {
                                             .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel("About your goal pack")
+                                    .accessibilityLabel("How opening a pack works")
                                     .offset(x: 128, y: hoverAnimationY - 4)
 
-                                    if showGoalInfo {
-                                        TooltipView(
-                                            text: "This is your goal pack. Tap it to play your songs. The coins you earn fill the bar, and a full bar gets you this pack free.",
-                                            color: Color(red: 1.0, green: 0.84, blue: 0.0),
-                                            isDismissed: Binding(
-                                                get: { !showGoalInfo },
-                                                set: { showGoalInfo = !$0 }
-                                            ),
-                                            arrowDirection: .up,
-                                            fontSize: 11,
-                                            verticalPadding: 10,
-                                            horizontalPadding: 12,
-                                            cornerRadius: 10
-                                        )
-                                        .multilineTextAlignment(.center)
-                                        .frame(maxWidth: 290)
-                                        .offset(y: hoverAnimationY + 40)
-                                        .zIndex(5)
-                                        .transition(.opacity)
-                                    }
                                 }
                                 
                                 // Zero Coins Tooltip
@@ -154,6 +134,20 @@ struct HomeView: View {
                             }
                         }
                         .frame(height: viewModel.artistGoal == nil ? 240 : 372)
+                        .fullScreenCover(isPresented: $showGoalInfo) {
+                            // How a pack is opened, with the goal artist's pack as the example.
+                            if let goal = viewModel.artistGoal {
+                                PackOpeningTutorialView(
+                                    artistName: goal.artistName,
+                                    artistImage: goal.artistImageUrl,
+                                    catalogueArtistId: PackOpeningTutorial.catalogueId(from: goal.artistSpotifyId),
+                                    includesGuess: FeatureFlagService.shared.isOn(.soundcheck),
+                                    doneTitle: "GOT IT"
+                                ) {
+                                    showGoalInfo = false
+                                }
+                            }
+                        }
                         .padding(.bottom, viewModel.artistGoal == nil ? -30 : -22)
                         .zIndex(1)
                         .onAppear {

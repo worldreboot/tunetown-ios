@@ -1301,9 +1301,7 @@ struct CrateDetailsView: View {
 
     /// The pack artist's catalogue id, when the pack carries a plain numeric one.
     private var catalogueArtistId: String? {
-        guard let raw = crate.artistSpotifyId else { return nil }
-        let id = raw.hasPrefix("deezer:") ? String(raw.dropFirst(7)) : raw
-        return !id.isEmpty && id.allSatisfy { $0.isNumber } ? id : nil
+        PackOpeningTutorial.catalogueId(from: crate.artistSpotifyId)
     }
 
     var body: some View {

@@ -8,6 +8,13 @@ enum PackOpeningTutorial {
     static var isSeen: Bool { UserDefaults.standard.bool(forKey: seenKey) }
 
     static func markSeen() { UserDefaults.standard.set(true, forKey: seenKey) }
+
+    /// An artist's catalogue id, when the stored id is a plain numeric one.
+    static func catalogueId(from raw: String?) -> String? {
+        guard let raw else { return nil }
+        let id = raw.hasPrefix("deezer:") ? String(raw.dropFirst(7)) : raw
+        return !id.isEmpty && id.allSatisfy { $0.isNumber } ? id : nil
+    }
 }
 
 /// Shown once, over the pack, the first time a player goes to open one: a short screen for each
@@ -20,6 +27,8 @@ struct PackOpeningTutorialView: View {
     let catalogueArtistId: String?
     /// Whether this player's packs end with naming the song.
     let includesGuess: Bool
+    /// The last screen's button: "OPEN MY PACK" before an opening, something else elsewhere.
+    var doneTitle = "OPEN MY PACK"
     let onDone: () -> Void
 
     private enum Page { case tear, pick, guess }
@@ -124,7 +133,7 @@ struct PackOpeningTutorialView: View {
                 .padding(.horizontal, 24)
                 .frame(height: 158, alignment: .top)
 
-                OnboardingPrimaryButton(title: isLast ? "OPEN MY PACK" : "NEXT") {
+                OnboardingPrimaryButton(title: isLast ? doneTitle : "NEXT") {
                     if isLast {
                         onDone()
                     } else {
