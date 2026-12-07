@@ -20,6 +20,8 @@ struct OnboardingRhythmDemoView: View {
     @State private var isCountingDown = false
     @State private var isRunning = false
     @State private var showCaption = true
+    /// How playing earns coins, shown before the first round. The round waits for it.
+    @State private var showIntro = true
     @State private var summary: RhythmRunSummary?
     /// The game's own reward popup, with example coins, before the result panel.
     @State private var showReward = false
@@ -85,7 +87,7 @@ struct OnboardingRhythmDemoView: View {
                 .padding(.top, 8)
                 .opacity(summary == nil ? 1 : 0)
 
-                if showCaption, summary == nil, failure == nil {
+                if showCaption, !showIntro, summary == nil, failure == nil {
                     TutorialCaption(
                         step: "Play your cards to earn coins",
                         text: "Tap each lane as its note reaches the line. Hold the long ones."
@@ -97,7 +99,10 @@ struct OnboardingRhythmDemoView: View {
                 Spacer()
             }
 
-            if let summary, showReward {
+            if showIntro, failure == nil {
+                introPanel
+                    .transition(.opacity)
+            } else if let summary, showReward {
                 // What a real run ends with: the coins earned and the bar toward the next pack.
                 let coins = exampleCoins(for: summary)
                 CoinRewardPopupView(
@@ -134,6 +139,63 @@ struct OnboardingRhythmDemoView: View {
     }
 
     // MARK: - Panels
+
+    private var introPanel: some View {
+        ZStack {
+            Color.black.opacity(0.82).ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                Text("Play your cards\nto earn coins")
+                    .font(.monumentExtended(size: 24))
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 26)
+
+                VStack(alignment: .leading, spacing: 20) {
+                    introRow(icon: "music.note", title: "Every card is a song",
+                             text: "Pick a card and you play along to its song.")
+                    introRow(icon: "hand.tap.fill", title: "Tap in time",
+                             text: "Tap each lane as its note reaches the line. Hold the long ones.")
+                    introRow(icon: "dollarsign.circle.fill", title: "Hits pay coins",
+                             text: "The more notes you hit, the more coins the run pays.")
+                    introRow(icon: "shippingbox.fill", title: "Coins get you packs",
+                             text: "Coins fill a bar toward your artist's next pack, and buy packs in the shop.")
+                }
+                .padding(.horizontal, 28)
+                .padding(.bottom, 30)
+
+                OnboardingPrimaryButton(title: "TRY A PRACTICE ROUND", action: startFromIntro)
+                    .padding(.horizontal, 24)
+            }
+        }
+    }
+
+    private func introRow(icon: String, title: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(OnboardingStyle.accentLight)
+                .frame(width: 40, height: 40)
+                .background(Color.white.opacity(0.08))
+                .clipShape(Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
+                Text(text)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.white.opacity(0.72))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func startFromIntro() {
+        withAnimation(.easeOut(duration: 0.25)) { showIntro = false }
+        maybeStartCountdown()
+    }
 
     private func resultPanel(_ summary: RhythmRunSummary) -> some View {
         let hits = summary.perfect + summary.great + summary.good
@@ -229,7 +291,7 @@ struct OnboardingRhythmDemoView: View {
     }
 
     private func maybeStartCountdown() {
-        guard audioPrepared, rendererReady, scenePhase == .active,
+        guard !showIntro, audioPrepared, rendererReady, scenePhase == .active,
               !isCountingDown, !isRunning, summary == nil, failure == nil else { return }
         isCountingDown = true
         session.setCountdownText("3")
