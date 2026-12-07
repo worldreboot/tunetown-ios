@@ -93,14 +93,15 @@ struct AnimatedBorderView: View {
                 return baseColors
             }
 
-            // While the shimmer runs, the bands need to be lighter than the base or they can't
-            // be seen: the same color drawn over itself looks like nothing is moving.
+            // While the shimmer runs, the bands need to be a little lighter than the base or
+            // they can't be seen. Only a little: the bands cover the whole border and stack, so
+            // anything stronger turned the border whitish instead of making it shimmer.
             // Still (paused) borders keep the plain color below, so grid cards look as before.
             if animated {
                 return (
                     customColorObj,
-                    Self.lightened(customColorObj, by: 0.3),
-                    Self.lightened(customColorObj, by: 0.65)
+                    Self.lightened(customColorObj, by: 0.07),
+                    Self.lightened(customColorObj, by: 0.16)
                 )
             }
             
