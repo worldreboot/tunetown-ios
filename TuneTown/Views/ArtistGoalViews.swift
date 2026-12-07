@@ -74,7 +74,7 @@ struct ArtistGoalCard: View {
             Button(action: onChangeArtist) {
                 ArtistGoalPack(
                     imageUrl: goal?.artistImageUrl,
-                    artistName: goal?.artistName ?? "Free crate",
+                    artistName: goal?.artistName ?? "Free pack",
                     height: 104
                 )
                 .contentShape(Rectangle())
@@ -86,7 +86,7 @@ struct ArtistGoalCard: View {
                 if let goal {
                     Button(action: onChangeArtist) {
                         HStack(spacing: 4) {
-                            Text("\(goal.artistName) crate")
+                            Text("\(goal.artistName) pack")
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundColor(.white)
                                 .lineLimit(1)
@@ -105,10 +105,10 @@ struct ArtistGoalCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 } else {
-                    Text("Earn a free crate")
+                    Text("Earn a free pack")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(.white)
-                    Text("Open a crate, then play its songs to fill your goal.")
+                    Text("Open a pack, then play its songs to fill your goal.")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.white.opacity(0.65))
                         .fixedSize(horizontal: false, vertical: true)
@@ -232,7 +232,7 @@ struct ArtistGoalPickerSheet: View {
                     Image(systemName: "music.note")
                         .font(.system(size: 48))
                         .foregroundColor(.gray)
-                    Text("Open a crate first. Artists you collect show up here.")
+                    Text("Open a pack first. Artists you collect show up here.")
                         .font(.monumentExtended(size: 16))
                         .foregroundColor(.gray)
                         .multilineTextAlignment(.center)
@@ -354,7 +354,7 @@ struct ArtistGoalRunSummary: View {
                 ArtistGoalPack(imageUrl: goal.artistImageUrl, artistName: goal.artistName, height: 112)
                     .scaleEffect(showUnlocked ? 1.1 : 1)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(goal.artistName) crate")
+                    Text("\(goal.artistName) pack")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(.white)
                         .lineLimit(1)
@@ -381,8 +381,8 @@ struct ArtistGoalRunSummary: View {
 
     private var unlockedText: String {
         cratesGranted > 1
-            ? "\(cratesGranted) crates unlocked! They're waiting on Home."
-            : "Crate unlocked! It's waiting on Home."
+            ? "\(cratesGranted) packs unlocked! They're waiting on Home."
+            : "Pack unlocked! It's waiting on Home."
     }
 
     private func animate() {

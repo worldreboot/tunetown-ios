@@ -35,7 +35,7 @@ struct FallingCoinSplashView: View {
     }
 
     // A full rotation of the Blender coin, baked into a 6 × 6 sheet in row order.
-    private static let frames: [Image] = {
+    static let frames: [Image] = {
         guard let sheet = UIImage(named: "coin-spin")?.cgImage else { return [] }
         let cell = sheet.width / 6
         return (0..<36).compactMap { index in
@@ -77,4 +77,75 @@ struct FallingCoinSplashView: View {
 
 #Preview {
     FallingCoinSplashView()
+}
+
+/// A one-off shower of the 3D coin, for the moment coins are earned: `count` coins drop from the
+/// top of the screen, speeding up as they fall, and are gone in under three seconds. Uses the same
+/// baked spin of the Blender coin as the launch splash.
+struct CoinShowerView: View {
+    /// How many coins fall. Callers pass the coins earned; it is kept between 6 and 36.
+    let count: Int
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start = Date()
+    @State private var finished = false
+
+    private var coins: Int { min(36, max(6, count)) }
+    /// The last coin leaves at most 0.9 s late and falls for at most 1.7 s.
+    private let length = 2.7
+
+    var body: some View {
+        Group {
+            if !reduceMotion, !finished {
+                TimelineView(.animation(minimumInterval: 1.0 / 60)) { tick in
+                    let elapsed = max(0, tick.date.timeIntervalSince(start))
+                    Canvas { context, size in
+                        draw(in: context, size: size, elapsed: elapsed)
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            start = Date()
+            try? await Task.sleep(nanoseconds: UInt64(length * 1_000_000_000))
+            finished = true
+        }
+    }
+
+    private func fraction(_ index: Int, _ step: Double, _ offset: Double) -> Double {
+        (Double(index) * step + offset).truncatingRemainder(dividingBy: 1)
+    }
+
+    private func draw(in context: GraphicsContext, size: CGSize, elapsed: Double) {
+        let frames = FallingCoinSplashView.frames
+        guard !frames.isEmpty else { return }
+        let span = min(size.width, size.height)
+
+        for index in 0..<coins {
+            let delay = fraction(index, 0.414214, 0.07) * 0.9
+            let duration = 1.15 + fraction(index, 0.732051, 0.31) * 0.55
+            let progress = (elapsed - delay) / duration
+            guard progress > 0, progress < 1 else { continue }
+
+            // Nearer coins are bigger. Falling speeds up, like something dropped.
+            let depth = fraction(index, 0.324718, 0.5)
+            let diameter = span * (0.10 + 0.10 * depth)
+            let lane = fraction(index, 0.618034, 0.18)
+            let fall = progress * (0.35 + 0.65 * progress)
+            let y = -diameter + fall * (size.height + 2 * diameter)
+            let drift = sin(progress * .pi * 1.5 + Double(index)) * diameter * 0.3
+            let x = diameter * 0.5 + lane * (size.width - diameter) + drift
+
+            let spin = fraction(index, 0.27, 0) + elapsed * (0.9 + 0.12 * Double(index % 5))
+            let frame = Int(spin * Double(frames.count)) % frames.count
+            var coin = context
+            coin.translateBy(x: x, y: y)
+            coin.rotate(by: .radians(Double(index) * 1.83 + 0.3 * sin(progress * 2 * .pi)))
+            let bounds = CGRect(x: -diameter / 2, y: -diameter / 2, width: diameter, height: diameter)
+            coin.draw(frames[frame], in: bounds)
+        }
+    }
 }

@@ -180,6 +180,11 @@ struct CoinRewardPopupView: View {
                         .fill(Color(red: 0.1, green: 0.1, blue: 0.15))
                         .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
                 )
+
+                // The coins just earned, falling past the popup.
+                if coinsAwarded > 0 {
+                    CoinShowerView(count: Int(coinsAwarded.rounded()))
+                }
             }
         }
         .onAppear {
