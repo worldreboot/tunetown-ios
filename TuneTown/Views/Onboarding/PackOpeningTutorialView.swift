@@ -158,8 +158,9 @@ struct PackOpeningTutorialView: View {
 
 // MARK: - Pick a card
 
-/// Six face-down cards. A finger peeks at two of them (a hint sticker lands on each), then picks
-/// one: it lifts, the rest dim. Then it starts over.
+/// Face-down cards, two a row at the real pick screen's size (the lower row runs off the foot).
+/// A finger peeks at two of them (a hint sticker lands on each), then picks one: it lifts, the
+/// rest dim. Then it starts over.
 private struct PackPickVisual: View {
     let artistName: String
     let artistImage: String?
@@ -170,17 +171,16 @@ private struct PackPickVisual: View {
     @State private var finger: Int?
     @State private var pressing = false
 
-    private let columns = 3
-    private let count = 6
+    private let columns = 2
+    private let count = 4
 
     var body: some View {
         GeometryReader { geometry in
-            let gap: CGFloat = 12
-            let byWidth = (geometry.size.width - 48 - gap * 2) / 3
-            let byHeight = (geometry.size.height - 34 - gap) / 2 / 1.5
-            let width = max(60, min(byWidth, byHeight, 128))
+            // The pick screen's own sizes: 16 points of padding, two columns, 4 around each card.
+            let gap: CGFloat = 8
+            let width = max(60, (geometry.size.width - 32) / 2 - 8)
             let height = width * 1.5
-            let gridWidth = width * 3 + gap * 2
+            let gridWidth = width * 2 + gap
             let left = (geometry.size.width - gridWidth) / 2
             let top: CGFloat = 30
 
@@ -206,7 +206,7 @@ private struct PackPickVisual: View {
                         RoundedRectangle(cornerRadius: min(28, width * 0.14))
                             .stroke(OnboardingStyle.accentLight, lineWidth: isChosen ? 3 : 0)
                     )
-                    .scaleEffect(dealt ? (isChosen ? 1.1 : 1) : 0.2)
+                    .scaleEffect(dealt ? (isChosen ? 1.05 : 1) : 0.2)
                     .opacity(dealt ? (chosen != nil && !isChosen ? 0.35 : 1) : 0)
                     .position(
                         x: dealt ? x : geometry.size.width / 2,
@@ -269,9 +269,9 @@ private struct PackPickVisual: View {
             await pause(0.9)
             guard !Task.isCancelled else { return }
 
-            await tap(5)
+            await tap(0)
             withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
-                peeked[5] = CratePeek(index: 5, attribute: "year", value: "2023")
+                peeked[0] = CratePeek(index: 0, attribute: "year", value: "2023")
             }
             await pause(0.9)
             guard !Task.isCancelled else { return }

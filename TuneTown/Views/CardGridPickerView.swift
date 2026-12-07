@@ -644,6 +644,44 @@ private enum Tune64Icon {
     }()
 }
 
+/// The colour of an artist's picture, for the rim of the card backs that show it: the picture's
+/// average colour, made vivid enough to read as a border. Worked out once per picture.
+@MainActor
+enum ArtistPictureTint {
+    private static var cache: [String: Color] = [:]
+
+    static func cached(_ url: String?) -> Color? {
+        guard let url else { return nil }
+        return cache[url]
+    }
+
+    static func tint(for url: String) async -> Color? {
+        if let known = cache[url] { return known }
+        guard let image = await ImageService.shared.loadImage(from: url), let cgImage = image.cgImage else { return nil }
+
+        // The whole picture drawn into one pixel is its average colour.
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+
+        let average = UIColor(
+            red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1
+        )
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        average.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        // A grey picture stays grey; a coloured one is pushed toward its colour.
+        let vivid = saturation < 0.08 ? saturation : min(0.85, max(0.45, saturation * 1.6))
+        let color = Color(hue: Double(hue), saturation: Double(vivid), brightness: Double(min(0.8, max(0.5, brightness))))
+        cache[url] = color
+        return color
+    }
+}
+
 /// The back of a face-down card: a dark tune64 card with a glowing rim, record grooves around the
 /// tune64 icon, and the wordmark. On top goes a sticker for each fact peeked at.
 struct CardBackView: View {
@@ -659,8 +697,18 @@ struct CardBackView: View {
     private var rim: CGFloat { max(3, width * 0.035) }
     private var inset: CGFloat { rim + width * 0.045 }
 
+    /// The artist picture's colour, once worked out: the rim then matches the picture, the way a
+    /// card's border matches its cover.
+    @State private var pictureTint: Color?
+
     private static let cyan = Color(red: 0.36, green: 0.86, blue: 1.0)
     private var rimGradient: LinearGradient {
+        if let tint = pictureTint ?? ArtistPictureTint.cached(artistImageUrl) {
+            return LinearGradient(colors: [tint, tint], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        return defaultRimGradient
+    }
+    private var defaultRimGradient: LinearGradient {
         LinearGradient(
             colors: [Self.cyan, CollectorStyle.purple, CollectorStyle.pink, CollectorStyle.purple, Self.cyan],
             startPoint: .topLeading,
@@ -685,6 +733,10 @@ struct CardBackView: View {
             .overlay(artistCover)
             .overlay(stickerStack, alignment: .bottomLeading)
             .frame(width: width, height: height)
+            .task(id: artistImageUrl) {
+                guard let artistImageUrl, !artistImageUrl.isEmpty else { return }
+                pictureTint = await ArtistPictureTint.tint(for: artistImageUrl)
+            }
     }
 
     private var artwork: some View {
@@ -738,7 +790,7 @@ struct CardBackView: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(rimGradient, lineWidth: rim)
+                .strokeBorder(defaultRimGradient, lineWidth: rim)
         )
     }
 
