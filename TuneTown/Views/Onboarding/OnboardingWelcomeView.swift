@@ -104,6 +104,10 @@ struct OnboardingWelcomeView: View {
 private struct SampleCardTryout: View {
     /// Which card is at the front. It starts on the legendary one in the middle.
     @State private var front = 2
+    /// False while the cards are still one stack in the middle, before they fan out.
+    @State private var spread = false
+    /// The fan turns through the cards by itself until the player touches it.
+    @State private var touched = false
 
     /// One hand with every rarity in it, from different artists.
     private let cards: [UserCard] = [
@@ -153,6 +157,7 @@ private struct SampleCardTryout: View {
                             cardWidth: width,
                             cardHeight: height,
                             onPress: {
+                                touched = true
                                 guard !isFront else { return }
                                 UISelectionFeedbackGenerator().selectionChanged()
                                 withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { front = index }
@@ -161,16 +166,28 @@ private struct SampleCardTryout: View {
                             enable3DGestures: isFront
                         )
                         .frame(width: width, height: height)
-                        .scaleEffect(1 - CGFloat(abs(away)) * 0.13)
-                        .rotationEffect(.degrees(Double(away) * 7))
-                        .offset(x: CGFloat(away) * width * 0.34, y: CGFloat(abs(away)) * 16)
+                        .scaleEffect(spread ? 1 - CGFloat(abs(away)) * 0.13 : 0.72)
+                        .rotationEffect(.degrees(spread ? Double(away) * 7 : 0))
+                        .offset(
+                            x: spread ? CGFloat(away) * width * 0.34 : 0,
+                            y: spread ? CGFloat(abs(away)) * 16 : 0
+                        )
                         .brightness(isFront ? 0 : -0.12 * Double(abs(away)))
+                        .opacity(spread || isFront ? 1 : 0)
                         .zIndex(Double(-abs(away)))
+                        // The outer cards leave the stack a beat after the inner ones.
+                        .animation(
+                            .spring(response: 0.6, dampingFraction: 0.72).delay(Double(abs(away)) * 0.09),
+                            value: spread
+                        )
                         .accessibilityLabel("\(card.trackName ?? "Card"), \(RarityColors.displayName(for: card.rarityTier))")
                     }
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: height + 24)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 4).onChanged { _ in touched = true }
+                )
 
                 Text(RarityColors.displayName(for: frontCard.rarityTier).uppercased())
                     .font(.monumentExtended(size: 12))
@@ -178,11 +195,25 @@ private struct SampleCardTryout: View {
                     .foregroundColor(RarityColors.swiftUIColor(for: frontCard.rarityTier))
                     .id(frontCard.id)
                     .transition(.opacity)
+                    .opacity(spread ? 1 : 0)
+                    .animation(.easeOut(duration: 0.3).delay(0.4), value: spread)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.vertical, 12)
         .clipped()
+        .task {
+            // Fan out from the middle, then turn through the hand so every rarity gets a look.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            spread = true
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            while !Task.isCancelled, !touched {
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) {
+                    front = (front + 1) % cards.count
+                }
+                try? await Task.sleep(nanoseconds: 2_200_000_000)
+            }
+        }
     }
 }
 
