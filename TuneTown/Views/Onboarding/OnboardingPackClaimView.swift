@@ -1,16 +1,11 @@
-import AuthenticationServices
 import SwiftUI
 
-/// The chosen artist's pack, and the sign-in that makes it the player's.
+/// The chosen artist's pack, ready to open. The player is already signed in; the pack is put on
+/// their account by the next step, which opens it.
 struct OnboardingPackClaimView: View {
     @ObservedObject var onboarding: OnboardingService
-    /// Called once the player has a session.
-    let onSignedIn: () -> Void
 
     @State private var drag: CGSize = .zero
-    @State private var nonce: String?
-    @State private var isSigningIn = false
-    @State private var errorMessage: String?
 
     private var artistName: String { onboarding.chosenArtist?.artistName ?? "Your artist" }
 
@@ -27,7 +22,6 @@ struct OnboardingPackClaimView: View {
                     .foregroundColor(.white.opacity(0.8))
                     .frame(height: 44)
                 }
-                .disabled(isSigningIn)
                 Spacer()
             }
             .padding(.horizontal, 16)
@@ -66,7 +60,7 @@ struct OnboardingPackClaimView: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
-                Text("It's yours. Sign in so it's saved to you, then open it.")
+                Text("It's yours, free. Open it to see which of their songs is inside.")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(.white.opacity(0.7))
                     .multilineTextAlignment(.center)
@@ -75,57 +69,15 @@ struct OnboardingPackClaimView: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 20)
 
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.red.opacity(0.9))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 10)
-            }
-
             Group {
                 if onboarding.isPreview {
                     OnboardingPrimaryButton(title: "CONTINUE (PREVIEW)") { onboarding.go(to: .done) }
-                } else if isSigningIn {
-                    ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                        .frame(height: 50)
                 } else {
-                    SignInWithAppleButton(.signIn) { request in
-                        nonce = AppleSignIn.prepare(request)
-                    } onCompletion: { result in
-                        handle(result)
-                    }
-                    .signInWithAppleButtonStyle(.white)
-                    .frame(height: 50)
-                    .cornerRadius(30)
+                    OnboardingPrimaryButton(title: "OPEN IT") { onboarding.go(to: .openPack) }
                 }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 36)
-        }
-    }
-
-    private func handle(_ result: Result<ASAuthorization, Error>) {
-        switch result {
-        case .success(let authorization):
-            isSigningIn = true
-            errorMessage = nil
-            Task {
-                do {
-                    _ = try await AppleSignIn.finish(authorization, nonce: nonce)
-                    isSigningIn = false
-                    onSignedIn()
-                } catch {
-                    isSigningIn = false
-                    errorMessage = error.localizedDescription
-                }
-            }
-        case .failure(let error):
-            if !AppleSignIn.isCancellation(error) {
-                errorMessage = error.localizedDescription
-            }
         }
     }
 }

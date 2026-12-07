@@ -30,8 +30,8 @@ struct OnboardingPrimaryButton: View {
     }
 }
 
-/// The new-player tutorial. Signed out it shows the welcome, the artist pick, a practice round
-/// toward that artist's pack and the pack to claim;
+/// The new-player tutorial, shown after sign-in and the username screen: the welcome, the artist
+/// pick, a practice round toward that artist's pack and the pack itself;
 /// signed in it walks through opening that pack and playing the card.
 ///
 /// `ContentView` decides when this shows. With a preview service (the Settings test screen) nothing
@@ -45,10 +45,7 @@ struct OnboardingFlowView: View {
     /// Leaves the test screen.
     var onClosePreview: (() -> Void)? = nil
 
-    private var step: OnboardingStep {
-        if onboarding.isPreview { return onboarding.step }
-        return isAuthenticated ? onboarding.step : onboarding.signedOutStep
-    }
+    private var step: OnboardingStep { onboarding.step }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -59,7 +56,8 @@ struct OnboardingFlowView: View {
                 case .welcome:
                     OnboardingWelcomeView(
                         onContinue: { onboarding.go(to: .pickArtist) },
-                        onHaveAccount: onboarding.isPreview ? nil : onHaveAccount,
+                        // The player has already signed in by the time the tutorial starts.
+                        onHaveAccount: nil,
                         sampleArtist: onboarding.suggestedArtists.first
                     )
                 case .pickArtist:
@@ -74,13 +72,7 @@ struct OnboardingFlowView: View {
                         sampleArtist: onboarding.chosenArtist
                     )
                 case .claim:
-                    OnboardingPackClaimView(
-                        onboarding: onboarding,
-                        onSignedIn: {
-                            onboarding.go(to: .openPack)
-                            isAuthenticated = true
-                        }
-                    )
+                    OnboardingPackClaimView(onboarding: onboarding)
                 case .openPack:
                     OnboardingOpenPackView(onboarding: onboarding)
                 case .playCard:

@@ -1,7 +1,7 @@
 import Foundation
 import Supabase
 
-/// The tutorial for new players, in order. The first four steps run before sign-in.
+/// The tutorial for new players, in order. All of it runs after sign-in and the username screen.
 enum OnboardingStep: String, Codable {
     case welcome
     case pickArtist
@@ -12,7 +12,7 @@ enum OnboardingStep: String, Codable {
     case playCard
     case done
 
-    /// Steps that work on the player's real pack and cards.
+    /// Steps that work on the player's real pack and cards (the earlier ones only use samples).
     var needsAccount: Bool {
         switch self {
         case .welcome, .pickArtist, .practice, .claim: return false
@@ -23,9 +23,9 @@ enum OnboardingStep: String, Codable {
 
 /// Holds the new-player tutorial's switch, the artist the player picked and how far they got.
 ///
-/// The tutorial starts before sign-in, so its switch comes from `get_onboarding_config`, the one
-/// flag a signed-out app may read, and its progress is saved on the device, not per account: the
-/// player picks an artist first and only then signs in.
+/// Sign-in comes first. A brand-new account (one with no username yet) is then started on the
+/// tutorial. Its switch comes from `get_onboarding_config`, which can be read before sign-in, and
+/// its progress is saved on the device.
 @MainActor
 final class OnboardingService: ObservableObject {
     static let shared = OnboardingService(persists: true)
@@ -45,6 +45,8 @@ final class OnboardingService: ObservableObject {
     @Published private(set) var step: OnboardingStep
     @Published private(set) var chosenArtist: ArtistCrate?
     @Published private(set) var isFinished: Bool
+    /// A new account signed in on this device and was put on the tutorial.
+    @Published private(set) var isStarted: Bool
 
     /// The Settings test screen: nothing is saved, nobody signs in and no pack is granted.
     let isPreview: Bool
@@ -54,6 +56,7 @@ final class OnboardingService: ObservableObject {
     private static let stepKey = "TuneTown_Onboarding_Step"
     private static let artistKey = "TuneTown_Onboarding_Artist"
     private static let finishedKey = "TuneTown_Onboarding_Finished"
+    private static let startedKey = "TuneTown_Onboarding_Started"
 
     init(persists: Bool) {
         self.persists = persists
@@ -61,25 +64,25 @@ final class OnboardingService: ObservableObject {
         if persists {
             step = defaults.string(forKey: Self.stepKey).flatMap(OnboardingStep.init(rawValue:)) ?? .welcome
             isFinished = defaults.bool(forKey: Self.finishedKey)
+            isStarted = defaults.bool(forKey: Self.startedKey)
             if let data = defaults.data(forKey: Self.artistKey) {
                 chosenArtist = try? JSONDecoder().decode(ArtistCrate.self, from: data)
             }
         } else {
             step = .welcome
             isFinished = false
+            isStarted = true
         }
     }
 
     // MARK: - Where the player is
 
-    /// A signed-out player should see the tutorial instead of the plain sign-in screen.
-    var showsSignedOutSteps: Bool {
-        hasLoadedConfig && isEnabled && !isFinished
-    }
+    /// Nothing of the tutorial shows before sign-in any more: sign-in is the first screen.
+    var showsSignedOutSteps: Bool { false }
 
-    /// A signed-in player is part-way through the steps that use their real pack.
+    /// A signed-in new player is somewhere in the tutorial.
     var showsSignedInSteps: Bool {
-        !isFinished && step.needsAccount
+        !isFinished && isStarted
     }
 
     /// The step to show a signed-out player. Someone who signed out part-way goes back to claiming.
@@ -88,7 +91,7 @@ final class OnboardingService: ObservableObject {
         return chosenArtist == nil ? .pickArtist : .claim
     }
 
-    /// True while the signed-in steps are running. Paywalls and pop-ups wait until it is over.
+    /// True while the tutorial is running. Paywalls and pop-ups wait until it is over.
     static var isRunning: Bool { shared.showsSignedInSteps }
 
     /// The player finished the tutorial since the app was opened: Home holds its invite pop-up so
@@ -99,6 +102,22 @@ final class OnboardingService: ObservableObject {
 
     /// The practice round comes once: picking a different artist later goes straight to the pack.
     private var hasReachedClaim = false
+
+    /// A brand-new account has signed in: put it on the tutorial from the first page. Does nothing
+    /// if the tutorial is switched off, or already under way on this device.
+    func beginForNewAccount() {
+        guard isEnabled, !(isStarted && !isFinished) else { return }
+        isStarted = true
+        isFinished = false
+        chosenArtist = nil
+        hasReachedClaim = false
+        if persists {
+            defaults.set(true, forKey: Self.startedKey)
+            defaults.set(false, forKey: Self.finishedKey)
+            defaults.removeObject(forKey: Self.artistKey)
+        }
+        go(to: .welcome)
+    }
 
     func go(to newStep: OnboardingStep) {
         if newStep == .claim { hasReachedClaim = true }
@@ -115,10 +134,12 @@ final class OnboardingService: ObservableObject {
     }
 
     func finish() {
-        if step.needsAccount { finishedThisLaunch = true }
+        if isStarted { finishedThisLaunch = true }
         isFinished = true
+        isStarted = false
         if persists {
             defaults.set(true, forKey: Self.finishedKey)
+            defaults.removeObject(forKey: Self.startedKey)
             defaults.removeObject(forKey: Self.stepKey)
             defaults.removeObject(forKey: Self.artistKey)
         }
@@ -126,7 +147,7 @@ final class OnboardingService: ObservableObject {
 
     /// Someone who already plays signed in on this device: they never need the tutorial.
     func markExistingPlayer() {
-        guard !isFinished, !step.needsAccount else { return }
+        guard !isFinished, !isStarted else { return }
         finish()
     }
 

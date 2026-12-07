@@ -550,6 +550,14 @@ struct ContentView: View {
                 
                 print("📝 [ContentView] Final needsUsername state: \(needsUsername)")
             }
+
+            // An account with no username yet is brand new: after the username screen it gets
+            // the tutorial. Only here, where the profile was actually read: a failed check also
+            // asks for a username, but says nothing about whether the account is new.
+            if await MainActor.run(body: { needsUsername }) {
+                await onboarding.loadConfig()
+                await MainActor.run { onboarding.beginForNewAccount() }
+            }
         } catch {
             print("⚠️ [ContentView] Error checking username status: \(error)")
             // If we can't check, assume username is needed
