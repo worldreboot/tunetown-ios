@@ -457,6 +457,8 @@ private struct DoneTradeVisual: View {
                     x: offerIn ? offerWidth * 0.62 + 6 : -offerWidth,
                     y: offerIn ? geometry.size.height - offerWidth * 0.95 : geometry.size.height + offerWidth
                 )
+                // The listing card sets its own stacking order (1), which put it above this.
+                .zIndex(10)
 
                 Image(systemName: "arrow.left.arrow.right")
                     .font(.system(size: 18, weight: .heavy))
@@ -467,6 +469,7 @@ private struct DoneTradeVisual: View {
                     .scaleEffect(offerIn ? (pulse ? 1.14 : 0.96) : 0.01)
                     .opacity(offerIn ? 1 : 0)
                     .position(x: offerWidth * 1.42, y: geometry.size.height - offerWidth * 1.3)
+                    .zIndex(11)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
