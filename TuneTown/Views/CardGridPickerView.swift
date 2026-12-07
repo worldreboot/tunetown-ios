@@ -815,11 +815,12 @@ struct CardBackView: View {
                     .overlay(alignment: .bottom) {
                         wordmark.padding(.bottom, height * 0.07)
                     }
-                    .overlay(
-                        RoundedRectangle(cornerRadius: max(2, cornerRadius - inset * 0.7), style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.28), lineWidth: max(0.5, width * 0.006))
-                            .padding(inset)
-                    )
+                    // The tune64 icon, where it sits on the plain back.
+                    .overlay(alignment: .top) {
+                        medallion
+                            .shadow(color: .black.opacity(0.55), radius: width * 0.05, y: width * 0.015)
+                            .padding(.top, height * 0.12)
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
