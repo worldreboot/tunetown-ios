@@ -90,6 +90,8 @@ struct NativePaywallView: View {
             FallingCoinsBackground(speed: 0.55)
                 .opacity(0.38)
 
+            if !packArtists.isEmpty { floatingPacks }
+
             VStack(spacing: 0) {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 26) {
@@ -141,21 +143,39 @@ struct NativePaywallView: View {
 
     // MARK: - Top
 
-    /// One of the floating decorations: an artist's pack that pops over to another artist's every
-    /// few seconds. Until the player's artists are known (or when they have none), the emoji.
-    @ViewBuilder
+    /// The small emoji decorations, for a player with no artists yet. With artists, their packs
+    /// float behind the content instead (`floatingPacks`) and these keep only their space.
     private func sticker(_ emoji: String, size: CGFloat, tilt: Double, drift: CGFloat, slot: Int) -> some View {
-        Group {
-            if packArtists.isEmpty {
-                Text(emoji)
-                    .font(.system(size: size))
-            } else {
-                PaywallFloatingPack(artists: packArtists, slot: slot, width: size * 1.08)
+        Text(emoji)
+            .font(.system(size: size))
+            .rotationEffect(.degrees(tilt))
+            .shadow(color: Self.check.opacity(0.55), radius: 10)
+            .offset(y: floats ? -drift : drift)
+            .opacity(packArtists.isEmpty ? 1 : 0)
+            .accessibilityHidden(true)
+    }
+
+    /// Three large packs of the player's artists, leaning in from the screen's edges behind the
+    /// content. Each pops over to another artist's pack every few seconds.
+    private var floatingPacks: some View {
+        GeometryReader { geometry in
+            let width = min(170, geometry.size.width * 0.41)
+            let spots: [(x: CGFloat, y: CGFloat, tilt: Double, drift: CGFloat)] = [
+                (geometry.size.width - width * 0.16, geometry.size.height * 0.17, 12, 7),
+                (width * 0.14, geometry.size.height * 0.40, -11, -6),
+                (geometry.size.width - width * 0.12, geometry.size.height * 0.62, 9, 6),
+            ]
+            ZStack {
+                ForEach(spots.indices, id: \.self) { slot in
+                    PaywallFloatingPack(artists: packArtists, slot: slot, width: width)
+                        .rotationEffect(.degrees(spots[slot].tilt))
+                        .shadow(color: Self.check.opacity(0.5), radius: 18)
+                        .offset(y: floats ? -spots[slot].drift : spots[slot].drift)
+                        .position(x: spots[slot].x, y: spots[slot].y)
+                }
             }
         }
-        .rotationEffect(.degrees(tilt))
-        .shadow(color: Self.check.opacity(0.55), radius: 10)
-        .offset(y: floats ? -drift : drift)
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
