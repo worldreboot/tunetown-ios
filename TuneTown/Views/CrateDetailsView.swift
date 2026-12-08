@@ -1395,6 +1395,8 @@ struct CrateDetailsView: View {
                     // This ensures we go back to HomeView
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                         dismiss()
+                        // The player collected the card and came back: the pack was opened.
+                        if onTutorialFinished == nil { showFirstCratePaywallIfNeeded() }
                     }
                 }
             }
@@ -1437,10 +1439,12 @@ struct CrateDetailsView: View {
         showFirstCratePaywallIfNeeded()
     }
 
-    /// After the first crate the player has opened, show the "first_crate_opened" paywall once.
+    /// After a pack is opened, a player without Pro is offered it: once per launch when the
+    /// after-drop rule is on, otherwise only after the first pack ever ("first_crate_opened").
     /// It waits a moment so the dismiss animation finishes before the paywall appears.
     private func showFirstCratePaywallIfNeeded() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if MainActor.assumeIsolated({ NativePaywallPresenter.presentAfterDrop() }) { return }
             SuperwallManager.shared.registerFirstTime(placement: "first_crate_opened")
         }
     }

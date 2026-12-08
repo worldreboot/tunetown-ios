@@ -28,6 +28,12 @@ enum NativePaywalls {
         FeatureFlagService.shared.number(AppFlag.nativePaywalls, "startup_cooldown_days", fallback: 3) * 86_400
     }
 
+    /// Offer Pro after a pack is opened, once per launch. Off unless the flag's config says
+    /// `"after_drop": 1`.
+    static var afterDrop: Bool {
+        FeatureFlagService.shared.number(AppFlag.nativePaywalls, "after_drop", fallback: 0) > 0
+    }
+
     /// One-off moments that offer the Pro paywall the first time they happen.
     static var firstTimePlacements: [String] {
         let listed = FeatureFlagService.shared.strings(AppFlag.nativePaywalls, "first_time_placements")
@@ -158,6 +164,9 @@ enum NativePaywallPresenter {
     private static let startupLastAttemptKey = "TuneTown_StartupPaywallLastAttemptAt"
     private static var didAttemptStartupThisLaunch = false
     private static var isShowing = false
+    /// A Pro paywall has been shown since the app was launched, from any placement.
+    private static var proShownThisLaunch = false
+    private static var afterDropPending = false
 
     static func kind(for placement: String) -> PaywallKind {
         placement == "boost_trigger" ? .boost : .pro
@@ -170,6 +179,7 @@ enum NativePaywallPresenter {
             return
         }
         isShowing = true
+        if kind(for: placement) == .pro { proShownThisLaunch = true }
         AppReviewPrompt.notePaywallShown()
 
         var host: UIViewController?
@@ -196,6 +206,22 @@ enum NativePaywallPresenter {
             guard await !hasPro() else { return }
             present(placement: placement)
         }
+    }
+
+    /// After a pack is opened: offers Pro to a player without it, once per launch, and not at all
+    /// if a Pro paywall was already shown this launch. True when this rule is on (it then stands
+    /// in for the first-pack offer).
+    @discardableResult
+    static func presentAfterDrop() -> Bool {
+        guard NativePaywalls.isOn, NativePaywalls.afterDrop else { return false }
+        guard !proShownThisLaunch, !afterDropPending else { return true }
+        afterDropPending = true
+        Task { @MainActor in
+            defer { afterDropPending = false }
+            guard await !hasPro(), !proShownThisLaunch else { return }
+            present(placement: "crate_opened")
+        }
+        return true
     }
 
     /// At launch: sometimes offers Pro to a player who doesn't have it, with a cooldown.
