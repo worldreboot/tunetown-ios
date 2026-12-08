@@ -156,7 +156,9 @@ struct HomeView: View {
                                 }
                             }
                         }
-                        .padding(.bottom, viewModel.artistGoal == nil ? -30 : -22)
+                        // The 3D pack fills only the middle of its view: the goal's name and bar
+                        // are pulled up into the empty space under it.
+                        .padding(.bottom, viewModel.artistGoal == nil ? -30 : -96)
                         .zIndex(1)
                         .onAppear {
                             // Start the hovering animation - continuous loop
@@ -202,8 +204,9 @@ struct HomeView: View {
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundColor(.white.opacity(0.65))
                             }
-                            .padding(.top, 22)
                             .padding(.bottom, 20)
+                            // In front of the pack's view, whose tap area now reaches over these.
+                            .zIndex(2)
                         }
                         
                         // Featured Crates Section
