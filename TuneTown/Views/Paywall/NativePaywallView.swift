@@ -84,6 +84,9 @@ struct NativePaywallView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+            // The launch screen's falling coins, slower and dimmed so the text stays readable.
+            FallingCoinsBackground(speed: 0.55)
+                .opacity(0.38)
 
             VStack(spacing: 0) {
                 ScrollView(showsIndicators: false) {

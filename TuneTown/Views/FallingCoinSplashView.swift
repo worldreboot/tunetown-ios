@@ -19,7 +19,7 @@ struct FallingCoinSplashView: View {
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { tick in
                     let elapsed = reduceMotion ? 0 : max(0, tick.date.timeIntervalSince(start))
                     Canvas { context, size in
-                        drawCoins(in: context, size: size, elapsed: elapsed)
+                        Self.drawCoins(in: context, size: size, elapsed: elapsed, fadesCentre: true)
                     }
                 }
 
@@ -44,7 +44,9 @@ struct FallingCoinSplashView: View {
         }
     }()
 
-    private func drawCoins(in context: GraphicsContext, size: CGSize, elapsed: Double) {
+    /// The endless fall of coins. `fadesCentre` thins them across the middle band, where the
+    /// splash has its wordmark.
+    static func drawCoins(in context: GraphicsContext, size: CGSize, elapsed: Double, fadesCentre: Bool) {
         let frames = Self.frames
         guard !frames.isEmpty else { return }
         let span = min(size.width, size.height)
@@ -65,7 +67,7 @@ struct FallingCoinSplashView: View {
             let frame = Int(spin * Double(frames.count)) % frames.count
             var coin = context
             // Keep the wordmark legible as foreground coins pass through its band.
-            let centerFade = min(1, abs(y - size.height / 2) / (span * 0.24))
+            let centerFade = fadesCentre ? min(1, abs(y - size.height / 2) / (span * 0.24)) : 1
             coin.opacity = (0.32 + 0.68 * depth) * (0.24 + 0.76 * centerFade)
             coin.translateBy(x: x, y: y)
             coin.rotate(by: .radians(Double(index) * 1.83 + 0.22 * sin(phase * 2 * .pi)))
@@ -77,6 +79,28 @@ struct FallingCoinSplashView: View {
 
 #Preview {
     FallingCoinSplashView()
+}
+
+/// The splash's endless falling coins on their own, as a backdrop for another screen.
+struct FallingCoinsBackground: View {
+    /// 1 is the splash's pace; lower is slower.
+    var speed: Double = 1
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var start = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { tick in
+            let elapsed = reduceMotion ? 0 : max(0, tick.date.timeIntervalSince(start)) * speed
+            Canvas { context, size in
+                FallingCoinSplashView.drawCoins(in: context, size: size, elapsed: elapsed, fadesCentre: false)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 /// A one-off shower of the 3D coin, for the moment coins are earned: `count` coins drop from the
