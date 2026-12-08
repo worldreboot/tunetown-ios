@@ -211,9 +211,12 @@ struct ArtistGoalPickerSheet: View {
             .padding(.bottom, 16)
 
             VStack(spacing: 12) {
-                Text("Work toward")
+                Text("Choose pack goal")
                     .font(.monumentExtended(size: 24))
                     .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 20)
                 Text("Your progress carries over to the artist you pick.")
                     .font(.monumentExtended(size: 12))
                     .foregroundColor(.gray)
