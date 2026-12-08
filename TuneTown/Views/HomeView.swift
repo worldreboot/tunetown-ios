@@ -153,7 +153,7 @@ struct HomeView: View {
                                     .accessibilityLabel("Choose a different goal pack")
                                     .offset(x: -108, y: hoverAnimationY + 147)
 
-                                    // On the other side: ask whether to go and earn this pack.
+                                    // Beside the pack: ask whether to go and earn it.
                                     Button(action: {
                                         EventLogger.log("get_pack_tapped")
                                         showGetPack = true
@@ -181,7 +181,8 @@ struct HomeView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("Get this pack")
-                                    .offset(x: 108, y: hoverAnimationY + 147)
+                                    // Beside the pack's lower right, under the info button.
+                                    .offset(x: 118, y: hoverAnimationY + 60)
                                 }
                                 
                                 // Zero Coins Tooltip
