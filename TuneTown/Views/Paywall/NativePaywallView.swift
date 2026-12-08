@@ -9,43 +9,59 @@ struct NativePaywallView: View {
     let placement: String
     let onClose: () -> Void
 
+    /// One pill on the paywall. Two pills can lead to the same product: a plan with a free trial
+    /// is offered once as "Free trial" and once under its own name.
+    private struct Plan: Identifiable, Equatable {
+        let id: String
+        /// Nil for the development build's sample plans, which can't be bought.
+        let product: Product?
+        /// The pill's label ("Free trial", "Monthly").
+        let pill: String
+        /// "$29.99/year"
+        let price: String
+        /// The small print under the price: trial, renewal.
+        let detail: String
+        let hasTrial: Bool
+
+        static func == (a: Plan, b: Plan) -> Bool { a.id == b.id }
+    }
+
     @ObservedObject private var store = SubscriptionStore.shared
-    @State private var products: [Product] = []
-    @State private var trialEligible: Set<String> = []
+    @State private var plans: [Plan] = []
     @State private var selectedId: String?
     @State private var isLoading = true
     @State private var isRestoring = false
     @State private var message: String?
     @State private var didPurchase = false
+    @State private var floats = false
 
     private static let termsURL = URL(string: "https://worldreboot.github.io/tune64-pages/terms.html")!
     private static let privacyURL = URL(string: "https://worldreboot.github.io/tune64-pages/privacy.html")!
 
-    private var selected: Product? { products.first { $0.id == selectedId } }
+    private static let cyan = Color(red: 0.16, green: 0.80, blue: 1.0)
+    private static let purple = Color(red: 0.73, green: 0.30, blue: 1.0)
+    private static let lavender = Color(red: 0.78, green: 0.73, blue: 1.0)
+    private static let check = Color(red: 0.52, green: 0.40, blue: 1.0)
+    private static var gradient: LinearGradient {
+        LinearGradient(colors: [cyan, purple], startPoint: .leading, endPoint: .trailing)
+    }
+
+    private static let mascot: UIImage? = Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")
+        .flatMap { UIImage(contentsOfFile: $0.path) }
+
+    private var selected: Plan? { plans.first { $0.id == selectedId } }
     private var isBusy: Bool { store.purchasingProductId != nil || isRestoring }
 
-    private var title: String {
-        kind == .pro ? "tune64 Pro" : "Coin Boost"
+    private var productName: String {
+        kind == .pro ? "Tune64 Pro" : "Coin Boost"
     }
 
-    private var subtitle: String {
-        kind == .pro ? "Open as many packs as you like, and earn coins twice as fast." : "Earn more coins from every song you play."
-    }
-
-    private var benefits: [(icon: String, title: String, text: String)] {
+    private var benefits: [String] {
         switch kind {
         case .pro:
-            return [
-                ("shippingbox.fill", "No daily pack limit", "Free players open 5 packs a day. Pro has no limit."),
-                ("bitcoinsign.circle.fill", "2x coins", "Every rhythm run pays double."),
-                ("bolt.fill", "3x with Boost", "Pro and Boost together pay triple."),
-            ]
+            return ["Unlimited pack openings", "Unlimited trades and battles", "2x coins from every run", "Cancel any time"]
         case .boost:
-            return [
-                ("bolt.fill", "1.5x coins", "Every rhythm run pays half as much again."),
-                ("bitcoinsign.circle.fill", "3x with Pro", "Boost and Pro together pay triple."),
-                ("shippingbox.fill", "More packs, sooner", "More coins fill your goal bar faster."),
-            ]
+            return ["1.5x coins from every run", "3x coins together with Pro", "Fill your goal bar faster", "Cancel any time"]
         }
     }
 
@@ -68,155 +84,222 @@ struct NativePaywallView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            LinearGradient(
-                colors: [OnboardingStyle.accent.opacity(0.45), .clear],
-                startPoint: .top,
-                endPoint: UnitPoint(x: 0.5, y: 0.55)
-            )
-            .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    Button(action: close) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(.white.opacity(0.75))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Close")
-                    .disabled(store.purchasingProductId != nil)
-                }
-                .padding(.horizontal, 8)
-
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 22) {
-                        VStack(spacing: 8) {
-                            Text(title)
-                                .font(.monumentExtended(size: 28))
-                                .foregroundColor(.white)
-                            Text(subtitle)
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundColor(.white.opacity(0.75))
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(.horizontal, 24)
-
-                        VStack(alignment: .leading, spacing: 16) {
-                            ForEach(benefits, id: \.title) { benefit in
-                                HStack(alignment: .top, spacing: 14) {
-                                    Image(systemName: benefit.icon)
-                                        .font(.system(size: 20, weight: .semibold))
-                                        .foregroundColor(OnboardingStyle.accentLight)
-                                        .frame(width: 28)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(benefit.title)
-                                            .font(.system(size: 16, weight: .bold))
-                                            .foregroundColor(.white)
-                                        Text(benefit.text)
-                                            .font(.system(size: 14, weight: .medium))
-                                            .foregroundColor(.white.opacity(0.65))
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 28)
-
-                        plans
-                            .padding(.horizontal, 20)
+                    VStack(spacing: 26) {
+                        hero
+                        planPills
+                        benefitList
+                        summary
                     }
-                    .padding(.top, 6)
-                    .padding(.bottom, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
                 }
 
                 footer
             }
+
+            closeButton
         }
         .preferredColorScheme(.dark)
         .task { await load() }
-        .onAppear { log("paywall_shown") }
+        .onAppear {
+            log("paywall_shown")
+            withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { floats = true }
+        }
+    }
+
+    private var closeButton: some View {
+        VStack {
+            HStack {
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 24, weight: .regular))
+                        .foregroundColor(Self.lavender)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Close")
+                .disabled(store.purchasingProductId != nil)
+                Spacer()
+            }
+            Spacer()
+        }
+        .padding(.leading, 10)
+        .padding(.top, 2)
+    }
+
+    // MARK: - Top
+
+    private func sticker(_ emoji: String, size: CGFloat, tilt: Double, drift: CGFloat) -> some View {
+        Text(emoji)
+            .font(.system(size: size))
+            .rotationEffect(.degrees(tilt))
+            .shadow(color: Self.check.opacity(0.55), radius: 10)
+            .offset(y: floats ? -drift : drift)
+            .accessibilityHidden(true)
+    }
+
+    private var hero: some View {
+        ZStack {
+            Group {
+                if let mascot = Self.mascot {
+                    Image(uiImage: mascot).resizable().scaledToFit()
+                } else {
+                    Image(systemName: "music.note.circle.fill").resizable().scaledToFit().foregroundColor(Self.check)
+                }
+            }
+            .frame(width: 178, height: 178)
+            .shadow(color: Self.cyan.opacity(0.55), radius: 26)
+            .offset(y: floats ? -4 : 4)
+            .accessibilityHidden(true)
+
+            HStack {
+                Spacer()
+                sticker("🎧", size: 50, tilt: 14, drift: 5)
+                    .padding(.trailing, 14)
+                    .offset(y: 34)
+            }
+        }
+        .frame(height: 150)
     }
 
     // MARK: - Plans
 
     @ViewBuilder
-    private var plans: some View {
-        if isLoading {
-            ProgressView()
-                .tint(.white)
-                .frame(height: 120)
-        } else if products.isEmpty {
-            Text("Plans couldn't be loaded. Check your connection and try again.")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(.white.opacity(0.7))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 120)
-        } else {
-            VStack(spacing: 10) {
-                ForEach(products, id: \.id) { product in
-                    planRow(product)
+    private var planPills: some View {
+        ZStack {
+            if isLoading {
+                ProgressView()
+                    .tint(.white)
+                    .frame(height: 160)
+            } else if plans.isEmpty {
+                Text("Plans couldn't be loaded. Check your connection and try again.")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(.white.opacity(0.7))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 160)
+                    .padding(.horizontal, 70)
+            } else {
+                VStack(spacing: 11) {
+                    ForEach(plans) { plan in
+                        pill(plan)
+                    }
+                }
+                .padding(.horizontal, 70)
+            }
+
+            HStack {
+                sticker("💿", size: 50, tilt: -10, drift: -4)
+                Spacer()
+                VStack(spacing: 22) {
+                    sticker("🪙", size: 50, tilt: 8, drift: 4)
+                    sticker("🎵", size: 40, tilt: -6, drift: -5)
+                        .offset(y: 18)
                 }
             }
+            .padding(.horizontal, 6)
+            .allowsHitTesting(false)
         }
     }
 
-    private func planRow(_ product: Product) -> some View {
-        let isSelected = product.id == selectedId
+    private func pill(_ plan: Plan) -> some View {
+        let isSelected = plan.id == selectedId
         return Button {
-            selectedId = product.id
+            selectedId = plan.id
+            message = nil
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 20))
-                    .foregroundColor(isSelected ? OnboardingStyle.accentLight : .white.opacity(0.4))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(Self.planName(product))
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.white)
-                    if let trial = trialText(product) {
-                        Text(trial)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(OnboardingStyle.accentLight)
-                    }
-                }
-
-                Spacer(minLength: 8)
-
-                Text(Self.priceText(product))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
-                    .multilineTextAlignment(.trailing)
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 62)
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(Color.white.opacity(isSelected ? 0.12 : 0.06))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(isSelected ? OnboardingStyle.accentLight : Color.white.opacity(0.12), lineWidth: isSelected ? 2 : 1)
+            Text(plan.pill)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(isSelected ? .white : Self.lavender)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    Capsule().fill(
+                        isSelected
+                            ? Self.gradient
+                            : LinearGradient(
+                                colors: [Color(red: 0.17, green: 0.13, blue: 0.34), Color(red: 0.09, green: 0.07, blue: 0.20)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
                     )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 16))
+                )
+                .overlay(
+                    Capsule().stroke(isSelected ? Color.white.opacity(0.85) : Self.lavender.opacity(0.4), lineWidth: isSelected ? 1.5 : 1)
+                )
+                .shadow(color: (isSelected ? Self.purple : Self.check).opacity(isSelected ? 0.7 : 0.25), radius: isSelected ? 12 : 8)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(isBusy)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
+    // MARK: - Benefits and price
+
+    private var benefitList: some View {
+        ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 13) {
+                ForEach(benefits, id: \.self) { benefit in
+                    HStack(spacing: 13) {
+                        ZStack {
+                            Circle().fill(Self.check)
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 13, weight: .heavy))
+                                .foregroundColor(.white)
+                        }
+                        .frame(width: 28, height: 28)
+                        .shadow(color: Self.check.opacity(0.7), radius: 6)
+
+                        Text(benefit)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(.leading, 78)
+            .padding(.trailing, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            sticker("🎤", size: 46, tilt: -8, drift: 4)
+                .padding(.leading, 12)
+                .offset(y: -6)
+        }
+    }
+
+    @ViewBuilder
+    private var summary: some View {
+        if let selected {
+            VStack(spacing: 3) {
+                Text("\(productName) — \(selected.pill)")
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundColor(.white)
+                Text(selected.price)
+                    .font(.system(size: 23, weight: .heavy))
+                    .foregroundColor(Self.cyan)
+                    .shadow(color: Self.cyan.opacity(0.6), radius: 8)
+                Text(selected.detail)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.white.opacity(0.8))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+            }
+            .padding(.horizontal, 24)
+        }
+    }
+
     // MARK: - Footer
 
     private var footer: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             if let message {
                 Text(message)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(didPurchase ? OnboardingStyle.accentLight : Color(red: 1, green: 0.55, blue: 0.55))
+                    .foregroundColor(didPurchase ? Self.cyan : Color(red: 1, green: 0.6, blue: 0.6))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 24)
@@ -227,48 +310,39 @@ struct NativePaywallView: View {
                     if store.purchasingProductId != nil {
                         ProgressView().tint(.white)
                     } else {
-                        Text(buttonTitle)
-                            .font(.monumentExtended(size: 16))
+                        Text("Continue")
+                            .font(.system(size: 25, weight: .heavy))
                             .foregroundColor(.white)
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 56)
-                .background(OnboardingStyle.gradient)
-                .cornerRadius(28)
+                .frame(height: 64)
+                .background(Capsule().fill(Self.gradient))
+                .overlay(Capsule().stroke(Color.white.opacity(0.85), lineWidth: 2))
+                .shadow(color: Self.purple.opacity(0.65), radius: 16)
+                .shadow(color: Self.cyan.opacity(0.35), radius: 22)
                 .opacity(selected == nil ? 0.5 : 1)
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .disabled(selected == nil || isBusy)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 34)
 
-            if let selected {
-                Text(Self.renewalText(selected, trial: trialText(selected)))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.white.opacity(0.5))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 24)
-            }
+            Button(isRestoring ? "Restoring..." : "Restore Purchases", action: restore)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(Self.lavender)
+                .disabled(isBusy)
+                .padding(.top, 6)
 
-            HStack(spacing: 18) {
-                Button(isRestoring ? "Restoring..." : "Restore Purchases", action: restore)
-                    .disabled(isBusy)
-                Link("Terms", destination: Self.termsURL)
-                Link("Privacy", destination: Self.privacyURL)
+            HStack(spacing: 26) {
+                Link("Terms of Service", destination: Self.termsURL)
+                Link("Privacy Policy", destination: Self.privacyURL)
             }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(.white.opacity(0.65))
-            .tint(.white.opacity(0.65))
+            .font(.system(size: 12, weight: .medium))
+            .tint(Self.lavender.opacity(0.6))
             .padding(.bottom, 10)
         }
         .padding(.top, 10)
-    }
-
-    private var buttonTitle: String {
-        guard let selected else { return "CONTINUE" }
-        if trialText(selected) != nil { return "START FREE TRIAL" }
-        return selected.type == .autoRenewable ? "SUBSCRIBE" : "BUY"
     }
 
     // MARK: - Actions
@@ -281,15 +355,26 @@ struct NativePaywallView: View {
                   subscription.introductoryOffer?.paymentMode == .freeTrial else { continue }
             if await subscription.isEligibleForIntroOffer { eligible.insert(product.id) }
         }
-        products = loaded
-        trialEligible = eligible
-        selectedId = loaded.first?.id
+
+        var built = Self.plans(from: loaded, trialEligible: eligible, kind: kind)
+        if built.isEmpty {
+            log("paywall_products_missing")
+            if Self.isDevelopmentBuild {
+                built = Self.samplePlans(kind)
+                message = "Sample plans: the development build can't load the real ones."
+            }
+        }
+        plans = built
+        selectedId = built.first?.id
         isLoading = false
-        if loaded.isEmpty { log("paywall_products_missing") }
     }
 
     private func buy() {
-        guard let product = selected, !isBusy else { return }
+        guard let plan = selected, !isBusy else { return }
+        guard let product = plan.product else {
+            message = "Sample plans can't be bought. Use a TestFlight or App Store build."
+            return
+        }
         message = nil
         log("purchase_started", product: product)
         Task {
@@ -297,7 +382,7 @@ struct NativePaywallView: View {
                 switch try await store.purchase(product) {
                 case .purchased:
                     didPurchase = true
-                    log("purchase_completed", product: product, extra: ["trial": .bool(trialEligible.contains(product.id))])
+                    log("purchase_completed", product: product, extra: ["trial": .bool(plan.hasTrial)])
                     message = kind == .pro ? "You're Pro. Enjoy!" : "Boost is on. Enjoy!"
                     try? await Task.sleep(nanoseconds: 900_000_000)
                     onClose()
@@ -354,11 +439,81 @@ struct NativePaywallView: View {
         onClose()
     }
 
+    // MARK: - Plans from products
+
+    private static var isDevelopmentBuild: Bool {
+        (Bundle.main.bundleIdentifier ?? "").contains("xtooldev")
+    }
+
+    /// Shortest period first, a one-off purchase last; in front of them all, the yearly plan's
+    /// free trial when the player can still have it.
+    private static func plans(from products: [Product], trialEligible: Set<String>, kind: PaywallKind) -> [Plan] {
+        let sorted = products.sorted { days($0) < days($1) }
+        var result: [Plan] = sorted.map { product in
+            let trial = trialLength(product, eligible: trialEligible)
+            let price = priceText(product)
+            let detail: String
+            if product.subscription == nil {
+                detail = "One payment. No subscription."
+            } else if let trial {
+                detail = "Starts with a \(trial.replacingOccurrences(of: " ", with: "-").trimmingSuffixS()) free trial. Renews \(renewsWord(product)) until canceled."
+            } else {
+                detail = "Renews \(renewsWord(product)) until canceled."
+            }
+            return Plan(id: product.id, product: product, pill: planName(product), price: price, detail: detail, hasTrial: trial != nil)
+        }
+        if let yearly = sorted.last(where: { $0.subscription?.subscriptionPeriod.unit == .year }),
+           let trial = trialLength(yearly, eligible: trialEligible) {
+            let price = priceText(yearly)
+            result.insert(
+                Plan(
+                    id: yearly.id + "#trial",
+                    product: yearly,
+                    pill: "Free trial",
+                    price: price,
+                    detail: "\(trial) free, then \(price). Renews \(renewsWord(yearly)) until canceled.",
+                    hasTrial: true
+                ),
+                at: 0
+            )
+        }
+        return result
+    }
+
+    /// What the development build shows in place of the plans it can't load, to judge the layout.
+    private static func samplePlans(_ kind: PaywallKind) -> [Plan] {
+        switch kind {
+        case .pro:
+            return [
+                Plan(id: "sample.trial", product: nil, pill: "Free trial", price: "$29.99/year", detail: "7 days free, then $29.99/year. Renews yearly until canceled.", hasTrial: true),
+                Plan(id: "sample.monthly", product: nil, pill: "Monthly", price: "$9.49/month", detail: "Starts with a 3-day free trial. Renews monthly until canceled.", hasTrial: true),
+                Plan(id: "sample.yearly", product: nil, pill: "Yearly", price: "$29.99/year", detail: "Starts with a 7-day free trial. Renews yearly until canceled.", hasTrial: true),
+            ]
+        case .boost:
+            return [
+                Plan(id: "sample.weekly", product: nil, pill: "Weekly", price: "$1.99/week", detail: "Renews weekly until canceled.", hasTrial: false),
+                Plan(id: "sample.monthly", product: nil, pill: "Monthly", price: "$4.99/month", detail: "Renews monthly until canceled.", hasTrial: false),
+            ]
+        }
+    }
+
     // MARK: - Wording
 
-    private func trialText(_ product: Product) -> String? {
-        guard trialEligible.contains(product.id), let offer = product.subscription?.introductoryOffer else { return nil }
-        return "\(Self.periodLength(offer.period)) free"
+    /// "7 days", when this product has a free trial the player can still take.
+    private static func trialLength(_ product: Product, eligible: Set<String>) -> String? {
+        guard eligible.contains(product.id), let offer = product.subscription?.introductoryOffer else { return nil }
+        return periodLength(offer.period)
+    }
+
+    private static func days(_ product: Product) -> Int {
+        guard let period = product.subscription?.subscriptionPeriod else { return .max }
+        switch period.unit {
+        case .day: return period.value
+        case .week: return period.value * 7
+        case .month: return period.value * 30
+        case .year: return period.value * 365
+        @unknown default: return .max - 1
+        }
     }
 
     private static func planName(_ product: Product) -> String {
@@ -372,9 +527,22 @@ struct NativePaywallView: View {
         }
     }
 
+    /// "yearly", "monthly"... for "Renews yearly until canceled."
+    private static func renewsWord(_ product: Product) -> String {
+        guard let period = product.subscription?.subscriptionPeriod else { return "" }
+        let single = period.value == 1 || (period.unit == .day && period.value == 7)
+        guard single else { return "every \(periodLength(period))" }
+        switch period.unit {
+        case .year: return "yearly"
+        case .month: return "monthly"
+        case .week, .day: return "weekly"
+        @unknown default: return "automatically"
+        }
+    }
+
     private static func priceText(_ product: Product) -> String {
         guard let period = product.subscription?.subscriptionPeriod else { return "\(product.displayPrice) once" }
-        return "\(product.displayPrice) / \(periodUnit(period))"
+        return "\(product.displayPrice)/\(periodUnit(period))"
     }
 
     private static func periodUnit(_ period: Product.SubscriptionPeriod) -> String {
@@ -401,14 +569,11 @@ struct NativePaywallView: View {
         }
         return value == 1 ? "1 \(unit)" : "\(value) \(unit)s"
     }
+}
 
-    /// The wording Apple requires next to a subscription's buy button.
-    private static func renewalText(_ product: Product, trial: String?) -> String {
-        guard product.subscription != nil else {
-            return "One payment of \(product.displayPrice). No subscription."
-        }
-        let price = priceText(product)
-        let start = trial.map { "\($0), then \(price)." } ?? "\(price)."
-        return "\(start) Renews automatically until cancelled. Cancel any time in your App Store account settings, at least 24 hours before the period ends."
+private extension String {
+    /// "7-days" -> "7-day", for "a 7-day free trial".
+    func trimmingSuffixS() -> String {
+        hasSuffix("s") ? String(dropLast()) : self
     }
 }
