@@ -403,8 +403,7 @@ struct NativePaywallView: View {
             }
         }
         plans = built
-        // Yearly is offered first, as the better deal.
-        selectedId = (built.first { $0.pill == "Yearly" } ?? built.first)?.id
+        selectedId = built.first?.id
         isLoading = false
     }
 
@@ -484,17 +483,11 @@ struct NativePaywallView: View {
         (Bundle.main.bundleIdentifier ?? "").contains("xtooldev")
     }
 
-    /// Shortest period first. Pro offers two plans, monthly and yearly, whatever else is listed.
+    /// Shortest period first, a one-off purchase last; in front of them all, the yearly plan's
+    /// free trial when the player can still have it.
     private static func plans(from products: [Product], trialEligible: Set<String>, kind: PaywallKind) -> [Plan] {
-        var sorted = products.sorted { days($0) < days($1) }
-        if kind == .pro {
-            let monthly = sorted.first {
-                $0.subscription?.subscriptionPeriod.unit == .month && $0.subscription?.subscriptionPeriod.value == 1
-            }
-            let yearly = sorted.first { $0.subscription?.subscriptionPeriod.unit == .year }
-            sorted = [monthly, yearly].compactMap { $0 }
-        }
-        let result: [Plan] = sorted.map { product in
+        let sorted = products.sorted { days($0) < days($1) }
+        var result: [Plan] = sorted.map { product in
             let trial = trialLength(product, eligible: trialEligible)
             let price = priceText(product)
             let detail: String
@@ -507,6 +500,21 @@ struct NativePaywallView: View {
             }
             return Plan(id: product.id, product: product, pill: planName(product), price: price, detail: detail, hasTrial: trial != nil)
         }
+        if let yearly = sorted.last(where: { $0.subscription?.subscriptionPeriod.unit == .year }),
+           let trial = trialLength(yearly, eligible: trialEligible) {
+            let price = priceText(yearly)
+            result.insert(
+                Plan(
+                    id: yearly.id + "#trial",
+                    product: yearly,
+                    pill: "Free trial",
+                    price: price,
+                    detail: "\(trial) free, then \(price). Renews \(renewsWord(yearly)) until canceled.",
+                    hasTrial: true
+                ),
+                at: 0
+            )
+        }
         return result
     }
 
@@ -515,6 +523,7 @@ struct NativePaywallView: View {
         switch kind {
         case .pro:
             return [
+                Plan(id: "sample.trial", product: nil, pill: "Free trial", price: "$29.99/year", detail: "7 days free, then $29.99/year. Renews yearly until canceled.", hasTrial: true),
                 Plan(id: "sample.monthly", product: nil, pill: "Monthly", price: "$9.49/month", detail: "Starts with a 3-day free trial. Renews monthly until canceled.", hasTrial: true),
                 Plan(id: "sample.yearly", product: nil, pill: "Yearly", price: "$29.99/year", detail: "Starts with a 7-day free trial. Renews yearly until canceled.", hasTrial: true),
             ]
