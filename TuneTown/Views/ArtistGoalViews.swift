@@ -141,6 +141,99 @@ struct ArtistGoalCard: View {
     }
 }
 
+/// Asked from the "Get pack" button on Home: shows how far along the goal is and offers to go
+/// play toward it, or to pick another artist's pack.
+struct ArtistGoalGetPackSheet: View {
+    let goal: ArtistGoal
+    let onStart: () -> Void
+    let onChange: () -> Void
+    let onCancel: () -> Void
+
+    private var isFull: Bool { goal.coinsToGo == 0 }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ArtistGoalPack(imageUrl: goal.artistImageUrl, artistName: goal.artistName, height: 120)
+                .padding(.top, 26)
+
+            Text("Get the \(goal.artistName) pack?")
+                .font(.monumentExtended(size: 18))
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .padding(.top, 16)
+                .padding(.horizontal, 24)
+
+            Text("Play songs to earn coins. They fill this bar, and when it's full the pack is yours.")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(.white.opacity(0.7))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+                .padding(.horizontal, 28)
+
+            VStack(spacing: 8) {
+                ArtistGoalProgressBar(fraction: goal.fraction, height: 12)
+                HStack {
+                    Text("\(Int(goal.progress.rounded(.down))) of \(Int(goal.target.rounded())) coins")
+                        .foregroundColor(.white)
+                    Spacer()
+                    Text(isFull ? "Full" : "\(goal.coinsToGo) to go")
+                        .foregroundColor(.white.opacity(0.65))
+                }
+                .font(.system(size: 13, weight: .semibold))
+            }
+            .padding(.top, 18)
+            .padding(.horizontal, 28)
+            .accessibilityElement(children: .combine)
+
+            Spacer(minLength: 16)
+
+            VStack(spacing: 10) {
+                Button(action: onStart) {
+                    Text("START WORKING TOWARD IT")
+                        .font(.monumentExtended(size: 14))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 54)
+                        .background(
+                            LinearGradient(colors: [goalAccent, goalAccentLight], startPoint: .leading, endPoint: .trailing)
+                        )
+                        .clipShape(Capsule())
+                }
+
+                Button(action: onChange) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("Choose a different pack")
+                            .font(.system(size: 15, weight: .bold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(Capsule().fill(Color.white.opacity(0.1)))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1))
+                }
+
+                Button("Not now", action: onCancel)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.6))
+                    .frame(height: 36)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.07, green: 0.06, blue: 0.11).ignoresSafeArea())
+    }
+}
+
 /// A pack in the artist picker. The 3D model only exists while its row is on screen, so a long list
 /// doesn't keep dozens of them running.
 private struct ArtistGoalOptionPack: View {

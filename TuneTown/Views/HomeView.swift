@@ -20,6 +20,8 @@ struct HomeView: View {
     @State private var wallHeight: CGFloat = 500
     @State private var showRhythmGameSelection: Bool = false
     @State private var showGoalPicker: Bool = false
+    /// The "Get pack" question about the goal pack.
+    @State private var showGetPack: Bool = false
     @State private var showSongdle: Bool = false
     @State private var activeGame: HomeGame?
     /// A crate drop guess left unfinished (the app was closed mid-guess), resumed on launch.
@@ -150,6 +152,36 @@ struct HomeView: View {
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("Choose a different goal pack")
                                     .offset(x: -108, y: hoverAnimationY + 147)
+
+                                    // On the other side: ask whether to go and earn this pack.
+                                    Button(action: {
+                                        EventLogger.log("get_pack_tapped")
+                                        showGetPack = true
+                                    }) {
+                                        Text("Get pack")
+                                            .font(.system(size: 14, weight: .heavy))
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 14)
+                                            .frame(height: 36)
+                                            .background(
+                                                Capsule().fill(
+                                                    LinearGradient(
+                                                        colors: [
+                                                            Color(red: 127 / 255, green: 108 / 255, blue: 1),
+                                                            Color(red: 1, green: 0.43, blue: 0.78),
+                                                        ],
+                                                        startPoint: .leading,
+                                                        endPoint: .trailing
+                                                    )
+                                                )
+                                            )
+                                            .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
+                                            .frame(height: 48)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Get this pack")
+                                    .offset(x: 108, y: hoverAnimationY + 147)
                                 }
                                 
                                 // Zero Coins Tooltip
@@ -517,6 +549,34 @@ struct HomeView: View {
             CoinShopView(onBalanceChanged: { balance in
                 viewModel.inGameCurrency = Double(balance)
             })
+        }
+        .sheet(isPresented: $showGetPack) {
+            if let goal = viewModel.artistGoal {
+                ArtistGoalGetPackSheet(
+                    goal: goal,
+                    onStart: {
+                        EventLogger.log("get_pack_answered", ["choice": .string("start")])
+                        showGetPack = false
+                        // After this sheet has gone, or the next one can't come up.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                            showRhythmGameSelection = true
+                        }
+                    },
+                    onChange: {
+                        EventLogger.log("get_pack_answered", ["choice": .string("change")])
+                        showGetPack = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                            showGoalPicker = true
+                        }
+                    },
+                    onCancel: {
+                        EventLogger.log("get_pack_answered", ["choice": .string("not_now")])
+                        showGetPack = false
+                    }
+                )
+                .presentationDetents([.height(560), .large])
+                .presentationDragIndicator(.visible)
+            }
         }
         .sheet(isPresented: $showGoalPicker) {
             ArtistGoalPickerSheet(currentGoal: viewModel.artistGoal) { goal in
