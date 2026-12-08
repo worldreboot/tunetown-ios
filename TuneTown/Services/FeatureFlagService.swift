@@ -32,7 +32,20 @@ final class FeatureFlagService: ObservableObject {
     @Published private(set) var flags: [String: FeatureFlagEntry] = [:]
     @Published private(set) var hasLoaded = false
 
+    private var lastLoadedAt: Date?
+    private var isRefreshing = false
+
     private init() {}
+
+    /// The app came back to the front: flags switched on the server since they were last read
+    /// take effect without closing the app. Skipped when they were read in the last minute.
+    func refreshIfStale() async {
+        if let lastLoadedAt, Date().timeIntervalSince(lastLoadedAt) < 60 { return }
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        await load()
+    }
 
     func load() async {
         do {
@@ -41,6 +54,7 @@ final class FeatureFlagService: ObservableObject {
                 .execute()
                 .value
             flags = result
+            lastLoadedAt = Date()
         } catch {
             // Flags off is the safe default: features stay hidden when the call fails.
             print("⚠️ [FeatureFlagService] Could not load feature flags: \(error)")

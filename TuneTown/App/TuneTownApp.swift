@@ -43,6 +43,7 @@ struct TuneTownApp: App {
             // Back from the background: pick up renewals or purchases made elsewhere.
             if phase == .active {
                 EventLogger.shared.appBecameActive()
+                Task { await FeatureFlagService.shared.refreshIfStale() }
                 Task { await SubscriptionSyncService.shared.sync() }
                 // Coming back to the app: ask for a rating again if it's been a few days.
                 AppReviewPrompt.requestOnReturnIfDue()
