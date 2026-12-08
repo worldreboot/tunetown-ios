@@ -34,6 +34,8 @@ struct NativePaywallView: View {
     @State private var message: String?
     @State private var didPurchase = false
     @State private var floats = false
+    /// Artists the player collects, whose packs float around the paywall.
+    @State private var packArtists: [ArtistGoalOption] = []
 
     private static let termsURL = URL(string: "https://worldreboot.github.io/tune64-pages/terms.html")!
     private static let privacyURL = URL(string: "https://worldreboot.github.io/tune64-pages/privacy.html")!
@@ -107,6 +109,10 @@ struct NativePaywallView: View {
         }
         .preferredColorScheme(.dark)
         .task { await load() }
+        .task {
+            let options = (try? await ArtistGoalService.shared.fetchOptions()) ?? []
+            packArtists = Array(options.filter { !($0.artistImageUrl ?? "").isEmpty }.shuffled().prefix(12))
+        }
         .onAppear {
             log("paywall_shown")
             withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { floats = true }
@@ -135,13 +141,22 @@ struct NativePaywallView: View {
 
     // MARK: - Top
 
-    private func sticker(_ emoji: String, size: CGFloat, tilt: Double, drift: CGFloat) -> some View {
-        Text(emoji)
-            .font(.system(size: size))
-            .rotationEffect(.degrees(tilt))
-            .shadow(color: Self.check.opacity(0.55), radius: 10)
-            .offset(y: floats ? -drift : drift)
-            .accessibilityHidden(true)
+    /// One of the floating decorations: an artist's pack that pops over to another artist's every
+    /// few seconds. Until the player's artists are known (or when they have none), the emoji.
+    @ViewBuilder
+    private func sticker(_ emoji: String, size: CGFloat, tilt: Double, drift: CGFloat, slot: Int) -> some View {
+        Group {
+            if packArtists.isEmpty {
+                Text(emoji)
+                    .font(.system(size: size))
+            } else {
+                PaywallFloatingPack(artists: packArtists, slot: slot, width: size * 1.08)
+            }
+        }
+        .rotationEffect(.degrees(tilt))
+        .shadow(color: Self.check.opacity(0.55), radius: 10)
+        .offset(y: floats ? -drift : drift)
+        .accessibilityHidden(true)
     }
 
     private var hero: some View {
@@ -160,7 +175,7 @@ struct NativePaywallView: View {
 
             HStack {
                 Spacer()
-                sticker("🎧", size: 50, tilt: 14, drift: 5)
+                sticker("🎧", size: 50, tilt: 14, drift: 5, slot: 0)
                     .padding(.trailing, 14)
                     .offset(y: 34)
             }
@@ -194,11 +209,11 @@ struct NativePaywallView: View {
             }
 
             HStack {
-                sticker("💿", size: 50, tilt: -10, drift: -4)
+                sticker("💿", size: 50, tilt: -10, drift: -4, slot: 1)
                 Spacer()
                 VStack(spacing: 22) {
-                    sticker("🪙", size: 50, tilt: 8, drift: 4)
-                    sticker("🎵", size: 40, tilt: -6, drift: -5)
+                    sticker("🪙", size: 50, tilt: 8, drift: 4, slot: 2)
+                    sticker("🎵", size: 40, tilt: -6, drift: -5, slot: 3)
                         .offset(y: 18)
                 }
             }
@@ -267,7 +282,7 @@ struct NativePaywallView: View {
             .padding(.trailing, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            sticker("🎤", size: 46, tilt: -8, drift: 4)
+            sticker("🎤", size: 46, tilt: -8, drift: 4, slot: 4)
                 .padding(.leading, 12)
                 .offset(y: -6)
         }
@@ -571,6 +586,56 @@ struct NativePaywallView: View {
         @unknown default: (value, unit) = (period.value, "period")
         }
         return value == 1 ? "1 \(unit)" : "\(value) \(unit)s"
+    }
+}
+
+/// A small 3D pack beside the paywall's content. Every few seconds it shrinks away and pops back
+/// as another artist's pack; each slot starts on a different artist and keeps its own time.
+private struct PaywallFloatingPack: View {
+    let artists: [ArtistGoalOption]
+    let slot: Int
+    let width: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var step = 0
+    @State private var isShown = false
+
+    private var artist: ArtistGoalOption { artists[(slot + step) % artists.count] }
+
+    var body: some View {
+        SceneKitPackView(
+            configuration: Pack3DConfiguration(
+                imageUrl: artist.artistImageUrl,
+                prizeImageUrl: artist.artistImageUrl,
+                title: "tune64",
+                artistName: artist.artistName,
+                showsPackLabels: true,
+                cardPreviews: []
+            ),
+            phase: .idle,
+            tilt: CGPoint(x: -0.12, y: 0.08),
+            isThumbnail: true
+        )
+        .frame(width: width, height: width * 1.37)
+        .scaleEffect(isShown ? 1 : 0.01)
+        .opacity(isShown ? 1 : 0)
+        .allowsHitTesting(false)
+        .task {
+            // Staggered, so the packs don't all pop at once.
+            try? await Task.sleep(nanoseconds: UInt64(0.15 * Double(slot) * 1_000_000_000))
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.55)) { isShown = true }
+            guard artists.count > 1, !reduceMotion else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64((3.4 + 0.65 * Double(slot)) * 1_000_000_000))
+                if Task.isCancelled { return }
+                withAnimation(.easeIn(duration: 0.18)) { isShown = false }
+                try? await Task.sleep(nanoseconds: 240_000_000)
+                step += 1
+                // A moment for the next artist's picture to be on the pack before it shows.
+                try? await Task.sleep(nanoseconds: 260_000_000)
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.55)) { isShown = true }
+            }
+        }
     }
 }
 
