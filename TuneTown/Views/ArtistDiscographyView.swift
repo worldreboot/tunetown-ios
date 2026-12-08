@@ -9,7 +9,6 @@ struct ArtistDiscographyView: View {
     let artistSpotifyId: String?
     let trackId: String? // For highlighting and scrolling to a specific track
     let isFromCollectPage: Bool // Whether accessed from crate collect page
-    let freeDailyDropsRemainingText: String?
     
     @Environment(\.dismiss) private var dismiss
     @Environment(\.hideTabBar) private var hideTabBar
@@ -18,8 +17,6 @@ struct ArtistDiscographyView: View {
     @State private var errorMessage: String?
     @State private var groupedRows: [GridRowItem] = []
     @State private var tabBarHideTimer: Timer? // Timer to continuously ensure tab bar stays hidden
-    @State private var showFreeDailyDropsModal = false
-    @State private var hasShownFreeDailyDropsModal = false
     
     // Consolidated animation state using enum
     enum AnimationPhase: Equatable {
@@ -67,18 +64,6 @@ struct ArtistDiscographyView: View {
                 flyingCardOverlay(track: track, data: discographyData!)
             }
 
-            if showFreeDailyDropsModal, let freeDailyDropsRemainingText {
-                FreeDailyDropsRemainingModal(
-                    message: freeDailyDropsRemainingText,
-                    onDismiss: {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            showFreeDailyDropsModal = false
-                        }
-                    }
-                )
-                .transition(.opacity)
-                .zIndex(2000)
-            }
         }
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarHidden(isFromCollectPage) // Hide nav bar when from collect page
@@ -301,7 +286,6 @@ struct ArtistDiscographyView: View {
                     // 3. The Overlay vanishes, the Grid Cell appears (opacity 0->1)
                     // Because they are visually identical and aligned, the user sees no flicker
                     animationPhase = .complete(track.id)
-                    showFreeDailyDropsModalAfterDropIfNeeded()
                 }
             )
             .allowsHitTesting(false)
@@ -309,21 +293,6 @@ struct ArtistDiscographyView: View {
         }
     }
 
-    private func showFreeDailyDropsModalAfterDropIfNeeded() {
-        guard isFromCollectPage,
-              freeDailyDropsRemainingText != nil,
-              !hasShownFreeDailyDropsModal else {
-            return
-        }
-
-        hasShownFreeDailyDropsModal = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                showFreeDailyDropsModal = true
-            }
-        }
-    }
-    
     private func artistHeaderView(data: DiscographyData) -> some View {
         VStack(spacing: 20) { // Increased from 16 to 20 to accommodate badge protrusion
             ZStack {
@@ -1795,74 +1764,6 @@ private struct FlyingCardView: View {
     }
 }
 
-private struct FreeDailyDropsRemainingModal: View {
-    let message: String
-    let onDismiss: () -> Void
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.72)
-                .ignoresSafeArea()
-                .onTapGesture(perform: onDismiss)
-
-            VStack(spacing: 18) {
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.98, green: 0.90, blue: 0.18),
-                                    Color(red: 0.24, green: 0.70, blue: 1.0)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 56, height: 56)
-
-                    Image(systemName: "calendar")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundColor(.black)
-                }
-
-                VStack(spacing: 8) {
-                    Text("Daily drops")
-                        .font(.monumentExtended(size: 18))
-                        .foregroundColor(.white)
-
-                    Text(message)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.9))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.82)
-                }
-
-                Button(action: onDismiss) {
-                    Text("OK")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.black)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(Color.white)
-                        .clipShape(Capsule())
-                }
-            }
-            .padding(24)
-            .frame(maxWidth: 330)
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color(red: 24/255, green: 24/255, blue: 28/255))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
-                    )
-            )
-            .padding(.horizontal, 24)
-        }
-    }
-}
-
 private struct TrackCardView: View {
     let track: TrackData
     let artistName: String
@@ -1935,8 +1836,7 @@ private struct LazyCardDetailsView: View {
             artistId: nil,
             artistSpotifyId: nil,
             trackId: nil,
-            isFromCollectPage: false,
-            freeDailyDropsRemainingText: nil
+            isFromCollectPage: false
         )
     }
 }

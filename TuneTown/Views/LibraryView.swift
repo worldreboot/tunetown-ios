@@ -301,8 +301,7 @@ struct LibraryView: View {
                                     artistId: artist.artistId,
                                     artistSpotifyId: artist.artistId,
                                     trackId: nil,
-                                    isFromCollectPage: false,
-                                    freeDailyDropsRemainingText: nil
+                                    isFromCollectPage: false
                                 )
                             ) {
                                 ArtistCardView(

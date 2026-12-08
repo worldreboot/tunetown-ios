@@ -155,18 +155,6 @@ class CrateDetailsViewModel: ObservableObject {
     /// False for the debug pack opener, which isn't a real crate.
     var isRealCrate: Bool { !isDebugPackOpening }
 
-    var freeDailyDropsRemainingText: String? {
-        guard latestOpenWasPro == false,
-              let dailyDropLimit,
-              let dailyDropsOpenedToday else {
-            return nil
-        }
-
-        let remaining = max(0, dailyDropLimit - dailyDropsOpenedToday)
-        let noun = remaining == 1 ? "drop" : "drops"
-        return "\(remaining) daily \(noun) left today"
-    }
-
     // --- Deterministic Animation Properties ---
     private var spinStartTime: TimeInterval = 0
     private var landingStartOffset: CGFloat = 0
@@ -5288,8 +5276,7 @@ struct ResultView: View {
                         artistId: viewModel.artistId,
                         artistSpotifyId: viewModel.artistSpotifyId,
                         trackId: trackId,
-                        isFromCollectPage: true,
-                        freeDailyDropsRemainingText: viewModel.freeDailyDropsRemainingText
+                        isFromCollectPage: true
                     )
                 ) {
                     Text("COLLECT")
