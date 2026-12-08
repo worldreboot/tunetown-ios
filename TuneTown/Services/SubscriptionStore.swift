@@ -51,8 +51,6 @@ enum NativePaywalls {
                 "com.liglius.tunetown.pro.yearly",
                 "com.liglius.tunetown.pro.annual",
                 "com.liglius.tunetown.pro.monthly",
-                "com.liglius.tunetown.pro.weekly",
-                "com.liglius.tunetown.lifetime",
             ]
         case .boost:
             return ["com.liglius.tunetown.boost.monthly", "com.liglius.tunetown.boost.weekly"]
