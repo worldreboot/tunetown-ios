@@ -2,6 +2,8 @@ import SwiftUI
 import Supabase
 
 struct HomeView: View {
+    /// The boost multiplier badge above the coins. Off for now.
+    private static let showsBoostIndicator = false
     var onSettingsPress: (() -> Void)? = nil
     private let isAlbumdleEnabled = false
     
@@ -298,6 +300,8 @@ struct HomeView: View {
                             
                             // Currency and Boost Display
                             VStack(spacing: 12) {
+                                // Hidden for now; set to true to show the boost multiplier again.
+                                if Self.showsBoostIndicator {
                                 BoostIndicator(multiplier: viewModel.coinMultiplier) {
                                     // Trigger Superwall paywall for boost trigger
                                     SuperwallManager.shared.forcePresentPaywall(placement: "boost_trigger") {
@@ -306,6 +310,7 @@ struct HomeView: View {
                                             await viewModel.loadProfile()
                                         }
                                     }
+                                }
                                 }
                                 
                                 HStack(spacing: 10) {
