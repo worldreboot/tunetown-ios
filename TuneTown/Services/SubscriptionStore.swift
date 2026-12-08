@@ -48,7 +48,6 @@ enum NativePaywalls {
         switch kind {
         case .pro:
             return [
-                "com.liglius.tunetown.pro.yearly",
                 "com.liglius.tunetown.pro.annual",
                 "com.liglius.tunetown.pro.monthly",
                 "com.liglius.tunetown.pro.weekly",

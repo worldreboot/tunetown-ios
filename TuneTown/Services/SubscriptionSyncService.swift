@@ -23,7 +23,6 @@ final class SubscriptionSyncService {
         "com.liglius.tunetown.lifetime",
         "com.liglius.tunetown.pro.monthly",
         "com.liglius.tunetown.pro.weekly",
-        "com.liglius.tunetown.pro.yearly",
         "com.liglius.tunetown.pro.annual",
         "com.liglius.tunetown.boost.weekly",
         "com.liglius.tunetown.boost.monthly",
