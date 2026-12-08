@@ -187,6 +187,52 @@ struct ArtistGoalPickerSheet: View {
     @State private var isLoading = true
     @State private var savingArtistId: String?
     @State private var errorMessage: String?
+    @State private var searchText = ""
+    @FocusState private var searchIsFocused: Bool
+
+    /// The options whose name contains what was typed, ignoring case and accents.
+    private var shownOptions: [ArtistGoalOption] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return options }
+        return options.filter {
+            $0.artistName.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.gray)
+            TextField("", text: $searchText, prompt: Text("Search your artists").foregroundColor(.gray))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(.white)
+                .tint(goalAccent)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                .focused($searchIsFocused)
+                .onSubmit { searchIsFocused = false }
+            if !searchText.isEmpty {
+                Button(action: { searchText = "" }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundColor(.gray)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .frame(height: 44)
+        .background(Color(red: 42 / 255, green: 42 / 255, blue: 42 / 255))
+        .cornerRadius(12)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 4)
+    }
 
     var body: some View {
         // Laid out like the Artist Shop: handle, close button, title, then a list of packs.
@@ -243,10 +289,21 @@ struct ArtistGoalPickerSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding()
             } else {
+                searchField
+
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        ForEach(options) { option in
+                        ForEach(shownOptions) { option in
                             optionRow(option)
+                        }
+
+                        if shownOptions.isEmpty {
+                            Text("No artist you collect matches \"\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))\".")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(.gray)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 28)
+                                .padding(.horizontal, 12)
                         }
 
                         if let errorMessage {
@@ -258,6 +315,7 @@ struct ArtistGoalPickerSheet: View {
                     }
                     .padding()
                 }
+                .scrollDismissesKeyboard(.immediately)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
