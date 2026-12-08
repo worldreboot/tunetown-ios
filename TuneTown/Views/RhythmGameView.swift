@@ -1,11 +1,30 @@
 import SwiftUI
 import AVFoundation
 
-/// What a rhythm run is for: one of the player's cards (coins, leaderboard), or a capture fight
-/// over the chorus window of a song they don't own yet (see Views/Collector/Capture).
+/// What a rhythm run is for: one of the player's cards (coins, leaderboard), a capture fight
+/// over the chorus window of a song they don't own yet (see Views/Collector/Capture), or free
+/// play: a song the server picked for a player with no cards yet (coins, no leaderboard entry).
 enum RhythmRunContext {
     case drop(OpenedDrop)
     case capture(CaptureFightContext)
+    case freePlay(FreePlaySong)
+}
+
+/// A song from pick_free_play_song, playable by a player who has no cards yet.
+struct FreePlaySong: Decodable, Equatable {
+    let trackId: String
+    let title: String
+    let artistName: String
+    let coverUrl: String?
+    let byGoalArtist: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case trackId = "track_id"
+        case title
+        case artistName = "artist_name"
+        case coverUrl = "cover_url"
+        case byGoalArtist = "by_goal_artist"
+    }
 }
 
 struct RhythmGameView: View {
@@ -56,6 +75,12 @@ struct RhythmGameView: View {
         self.preloadedChart = preloadedChart
     }
 
+    /// Free play: a whole song with no card behind it, paid like a card run.
+    init(freePlay song: FreePlaySong) {
+        self.context = .freePlay(song)
+        self.preloadedChart = nil
+    }
+
     /// A capture fight: plays only the encounter's chorus window and reports the verdict.
     init(capture fight: CaptureFightContext, onCaptureFinished: @escaping @MainActor (CaptureFightResult) -> Void) {
         self.context = .capture(fight)
@@ -73,6 +98,7 @@ struct RhythmGameView: View {
         switch context {
         case let .drop(drop): return drop.trackName
         case let .capture(fight): return fight.title
+        case let .freePlay(song): return song.title
         }
     }
 
@@ -80,6 +106,7 @@ struct RhythmGameView: View {
         switch context {
         case let .drop(drop): return drop.artistName
         case let .capture(fight): return fight.artistName
+        case let .freePlay(song): return song.artistName
         }
     }
 
@@ -87,6 +114,7 @@ struct RhythmGameView: View {
         switch context {
         case let .drop(drop): return drop.imageUrl
         case let .capture(fight): return fight.imageUrl
+        case let .freePlay(song): return song.coverUrl
         }
     }
     
@@ -561,6 +589,9 @@ struct RhythmGameView: View {
                 chart = try await RhythmGameService.shared.getBeatChart(dropId: drop.id)
             case let .capture(fight):
                 chart = try await CaptureService.chart(trackId: fight.trackId)
+            case let .freePlay(song):
+                // Same chart call as a capture: by song id, allowed while free play is open.
+                chart = try await CaptureService.chart(trackId: song.trackId)
             }
             if isPlayable(chart), chart.beats.isProcessing != true {
                 return chart
@@ -680,6 +711,9 @@ struct RhythmGameView: View {
                 let encounterId = fight.encounterId
                 runIdTask = Task { await CaptureService.startRun(encounterId: encounterId) }
             }
+        case let .freePlay(song):
+            let trackId = song.trackId
+            runIdTask = Task { await RhythmGameService.shared.startFreePlayRun(trackId: trackId) }
         }
 
         // The song starts 0.1 s after "GO!". The countdown's sleeps always finish a little late,
@@ -737,6 +771,10 @@ struct RhythmGameView: View {
             props["drop_id"] = .number(Double(drop.id))
         case .capture:
             props["mode"] = .string("capture")
+        case let .freePlay(song):
+            props["mode"] = .string("free_play")
+            props["track_id"] = .string(song.trackId)
+            props["by_goal_artist"] = .bool(song.byGoalArtist)
         }
         return props
     }
@@ -842,8 +880,18 @@ struct RhythmGameView: View {
             await submitCaptureFight(summary, fight: fight)
             return
         }
-        guard case let .drop(drop) = context else { return }
-        let dropId = drop.id
+        let dropId: Int
+        var freePlayTrackId: String?
+        switch context {
+        case let .drop(drop):
+            dropId = drop.id
+        case let .freePlay(song):
+            // The server reads the song from free_play_track_id; there's no card id.
+            dropId = 0
+            freePlayTrackId = song.trackId
+        case .capture:
+            return
+        }
         let replayEvents = summary.events.sorted { lhs, rhs in
             if abs(lhs.noteTimeSeconds - rhs.noteTimeSeconds) > 0.0005 {
                 return lhs.noteTimeSeconds < rhs.noteTimeSeconds
@@ -864,7 +912,6 @@ struct RhythmGameView: View {
         guard !replayEvents.isEmpty else { return }
 
         var payload: [String: AnyCodable] = [
-            "drop_id": AnyCodable(dropId),
             "perfect": AnyCodable(summary.perfect),
             "great": AnyCodable(summary.great),
             "good": AnyCodable(summary.good),
@@ -875,6 +922,11 @@ struct RhythmGameView: View {
             "supports_goals": AnyCodable(true)
         ]
 
+        if let freePlayTrackId {
+            payload["free_play_track_id"] = AnyCodable(freePlayTrackId)
+        } else {
+            payload["drop_id"] = AnyCodable(dropId)
+        }
         if let durationMs = summary.durationMs {
             payload["duration_ms"] = AnyCodable(durationMs)
         }
@@ -908,7 +960,8 @@ struct RhythmGameView: View {
                 runId: runId,
                 attestationKeyId: keyId,
                 attestationAssertion: assertion,
-                signedBodyData: signedBodyData
+                signedBodyData: signedBodyData,
+                freePlayTrackId: freePlayTrackId
             )
             
             if let balance = response.newBalance {
