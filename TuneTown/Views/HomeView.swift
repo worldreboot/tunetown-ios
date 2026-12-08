@@ -128,6 +128,26 @@ struct HomeView: View {
                                     .accessibilityLabel("How opening a pack works")
                                     .offset(x: 128, y: hoverAnimationY - 4)
 
+                                    // Beside the pack: aim the goal at another artist's pack.
+                                    Button(action: {
+                                        showGoalPicker = true
+                                    }) {
+                                        Image(systemName: "arrow.left.arrow.right")
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .frame(width: 40, height: 40)
+                                            .background(
+                                                Circle()
+                                                    .fill(Color.white.opacity(0.14))
+                                                    .overlay(Circle().stroke(Color.white.opacity(0.3), lineWidth: 1))
+                                            )
+                                            .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
+                                            .frame(width: 48, height: 48)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Choose a different goal pack")
+                                    .offset(x: -108, y: hoverAnimationY + 147)
                                 }
                                 
                                 // Zero Coins Tooltip
