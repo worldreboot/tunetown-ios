@@ -189,6 +189,49 @@ struct ArtistGoalPickerSheet: View {
     @State private var errorMessage: String?
     @State private var searchText = ""
     @FocusState private var searchIsFocused: Bool
+    /// Artists from the whole catalogue matching the search (with the goal_any_artist flag on).
+    @State private var catalogueResults: [ArtistCrate] = []
+    @State private var isSearchingCatalogue = false
+    @State private var searchTask: Task<Void, Never>?
+    @ObservedObject private var featureFlags = FeatureFlagService.shared
+
+    private var searchesCatalogue: Bool { featureFlags.isOn(AppFlag.goalAnyArtist) }
+
+    private var trimmedSearch: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Catalogue matches that aren't already listed among the player's own artists.
+    private var otherArtists: [ArtistCrate] {
+        guard searchesCatalogue else { return [] }
+        let ownIds = Set(options.map(\.artistSpotifyId))
+        let ownNames = Set(shownOptions.map { $0.artistName.lowercased() })
+        return catalogueResults.filter { artist in
+            if let canonical = artist.canonicalArtistId, ownIds.contains(canonical) { return false }
+            return !ownNames.contains(artist.artistName.lowercased())
+        }
+    }
+
+    private func searchChanged() {
+        searchTask?.cancel()
+        errorMessage = nil
+        let query = trimmedSearch
+        guard searchesCatalogue, query.count >= 2 else {
+            catalogueResults = []
+            isSearchingCatalogue = false
+            return
+        }
+        isSearchingCatalogue = true
+        searchTask = Task {
+            // Wait for a pause in typing before asking the server.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            if Task.isCancelled { return }
+            let found = (try? await ArtistSearchService.shared.searchArtists(query: query)) ?? []
+            if Task.isCancelled { return }
+            catalogueResults = found
+            isSearchingCatalogue = false
+        }
+    }
 
     /// The options whose name contains what was typed, ignoring case and accents.
     private var shownOptions: [ArtistGoalOption] {
@@ -204,7 +247,7 @@ struct ArtistGoalPickerSheet: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(.gray)
-            TextField("", text: $searchText, prompt: Text("Search your artists").foregroundColor(.gray))
+            TextField("", text: $searchText, prompt: Text(searchesCatalogue ? "Search any artist" : "Search your artists").foregroundColor(.gray))
                 .font(.system(size: 16, weight: .medium))
                 .foregroundColor(.white)
                 .tint(goalAccent)
@@ -276,7 +319,7 @@ struct ArtistGoalPickerSheet: View {
                 ProgressView()
                     .progressViewStyle(CircularProgressViewStyle(tint: goalAccent))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if options.isEmpty {
+            } else if options.isEmpty && !searchesCatalogue {
                 VStack(spacing: 12) {
                     Image(systemName: "music.note")
                         .font(.system(size: 48))
@@ -297,7 +340,38 @@ struct ArtistGoalPickerSheet: View {
                             optionRow(option)
                         }
 
-                        if shownOptions.isEmpty {
+                        if !otherArtists.isEmpty {
+                            if !shownOptions.isEmpty {
+                                Text("More artists")
+                                    .font(.monumentExtended(size: 12))
+                                    .foregroundColor(.gray)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.top, 8)
+                            }
+                            ForEach(otherArtists) { artist in
+                                catalogueRow(artist)
+                            }
+                        }
+
+                        if isSearchingCatalogue && otherArtists.isEmpty {
+                            ProgressView()
+                                .tint(.white)
+                                .padding(.top, 20)
+                        } else if shownOptions.isEmpty && otherArtists.isEmpty && trimmedSearch.isEmpty {
+                            Text("Search for an artist to work toward their pack.")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(.gray)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 28)
+                                .padding(.horizontal, 12)
+                        } else if shownOptions.isEmpty && otherArtists.isEmpty && searchesCatalogue {
+                            Text("No artist found for \"\(trimmedSearch)\".")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(.gray)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 28)
+                                .padding(.horizontal, 12)
+                        } else if shownOptions.isEmpty && otherArtists.isEmpty {
                             Text("No artist you collect matches \"\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))\".")
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundColor(.gray)
@@ -318,6 +392,8 @@ struct ArtistGoalPickerSheet: View {
                 .scrollDismissesKeyboard(.immediately)
             }
         }
+        .onChange(of: searchText) { _ in searchChanged() }
+        .onDisappear { searchTask?.cancel() }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
@@ -369,6 +445,59 @@ struct ArtistGoalPickerSheet: View {
         .disabled(savingArtistId != nil || isCurrent)
     }
 
+    /// An artist from the whole catalogue, shown like the player's own.
+    private func catalogueRow(_ artist: ArtistCrate) -> some View {
+        let rowId = "search-\(artist.id)"
+        return Button {
+            Task { await choose(artist, rowId: rowId) }
+        } label: {
+            HStack(spacing: 14) {
+                ArtistGoalOptionPack(
+                    option: ArtistGoalOption(
+                        artistSpotifyId: rowId,
+                        artistName: artist.artistName,
+                        artistImageUrl: artist.imageUrl,
+                        cardCount: 0
+                    )
+                )
+
+                Text(artist.artistName)
+                    .font(.monumentExtended(size: 18))
+                    .fontWeight(.semibold)
+                    .foregroundColor(.white)
+                    .lineLimit(2)
+
+                Spacer()
+
+                if savingArtistId == rowId {
+                    ProgressView().tint(.white)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color(red: 42 / 255, green: 42 / 255, blue: 42 / 255))
+            .cornerRadius(12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(savingArtistId != nil)
+    }
+
+    private func choose(_ artist: ArtistCrate, rowId: String) async {
+        savingArtistId = rowId
+        errorMessage = nil
+        searchIsFocused = false
+        defer { savingArtistId = nil }
+        do {
+            let goal = try await ArtistGoalService.shared.setGoal(searchResult: artist)
+            onChosen(goal)
+            dismiss()
+        } catch {
+            print("⚠️ [ArtistGoal] Failed to set goal from search: \(error)")
+            errorMessage = "Couldn't switch to \(artist.artistName). Please try again."
+        }
+    }
+
     private func loadOptions() async {
         do {
             options = try await ArtistGoalService.shared.fetchOptions()
@@ -376,6 +505,7 @@ struct ArtistGoalPickerSheet: View {
             print("⚠️ [ArtistGoal] Failed to load options: \(error)")
             options = []
         }
+        if !featureFlags.hasLoaded { await featureFlags.load() }
         isLoading = false
     }
 

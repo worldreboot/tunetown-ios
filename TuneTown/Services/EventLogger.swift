@@ -9,6 +9,8 @@ enum AppFlag: String {
     case appEvents = "app_events"
     /// Our own paywall screens and purchases, in place of Superwall's.
     case nativePaywalls = "native_paywalls"
+    /// The goal picker searches every artist, not only the ones the player collects.
+    case goalAnyArtist = "goal_any_artist"
 }
 
 /// Records what the player does (opened the app, saw a paywall, started a purchase...) in our own

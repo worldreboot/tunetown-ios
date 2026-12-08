@@ -166,4 +166,41 @@ final class ArtistGoalService {
         }
         return goal
     }
+
+    private struct SetAnyArtistRequest: Encodable {
+        let provider: String
+        let providerArtistId: String
+        let artistName: String
+        let imageUrl: String?
+    }
+
+    private struct SetAnyArtistResponse: Decodable {
+        let status: String
+        let code: String?
+        let goal: ArtistGoal?
+    }
+
+    /// The server didn't set the goal; `code` says why ("feature_disabled", "artist_mapping_failed"...).
+    struct GoalRefused: Error {
+        let code: String
+    }
+
+    /// Works toward the pack of an artist from the artist search, whether or not the player has
+    /// anything of theirs yet (`artist-goal-set` makes sure the artist has a pack first).
+    func setGoal(searchResult artist: ArtistCrate) async throws -> ArtistGoal {
+        let response: SetAnyArtistResponse = try await EdgeFunctionClient.call(
+            "artist-goal-set",
+            body: SetAnyArtistRequest(
+                provider: artist.provider ?? "deezer",
+                providerArtistId: artist.providerArtistId ?? String(artist.id),
+                artistName: artist.artistName,
+                imageUrl: artist.imageUrl
+            )
+        )
+        guard response.status == "set", let goal = response.goal else {
+            throw GoalRefused(code: response.code ?? "goal_not_set")
+        }
+        NotificationCenter.default.post(name: .artistGoalDidChange, object: goal)
+        return goal
+    }
 }
