@@ -87,11 +87,12 @@ struct FallingCoinsBackground: View {
     var speed: Double = 1
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
+    // No scenePhase here: this is shown from a UIKit-presented screen, where SwiftUI reports the
+    // scene as in the background and the coins would never move.
     @State private var start = Date()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { tick in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { tick in
             let elapsed = reduceMotion ? 0 : max(0, tick.date.timeIntervalSince(start)) * speed
             Canvas { context, size in
                 FallingCoinSplashView.drawCoins(in: context, size: size, elapsed: elapsed, fadesCentre: false)
