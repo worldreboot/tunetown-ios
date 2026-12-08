@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Opening a crate: the dealt cards come out of the torn pack face down and land in a grid. The
+/// Opening a crate: the dealt cards wait face down in a stack where the torn pack was, the player
+/// pulls them out one tap at a time, and they then spread into a grid. The
 /// player can peek at facts about a card (its year, album or cover, like Crate Digging), keeps one,
 /// names its song if the drop guess is on, then sees the rest of the pack turn over.
 ///
@@ -24,20 +25,30 @@ struct CardGridPickerView: View {
     @State private var revealRest = false
     @State private var showContinue = false
     @State private var hasPlayedIntro = false
+    /// How many cards have been pulled out of the stack onto the pile.
+    @State private var pulled = 0
+    /// The cards are in the grid, ready to pick from (straight away when they don't fly out).
+    @State private var spread = false
+    /// The stack has risen out of the torn pack.
+    @State private var stackUp = false
+    @State private var showRays = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private let pullHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private let landHaptic = UIImpactFeedbackGenerator(style: .soft)
     private let selectionHaptic = UISelectionFeedbackGenerator()
     // The grid of the original pack opening: two cards a row.
     private let gridPadding: CGFloat = 8
     private let cardMargin: CGFloat = 4
     private let gridTopPadding: CGFloat = 12
     private let headerHeight: CGFloat = 96
-    /// Seconds between one card leaving the pack and the next.
-    private let dealStagger: Double = 0.14
     /// Cards fly out of the pack only when shown over it, and not when a finished guess is resumed.
     private var fliesOut: Bool { emergesFromPack && !viewModel.guessRevealPending }
 
     private var count: Int { max(viewModel.ringCardCount, 1) }
     private var rowCount: Int { (count + 1) / 2 }
+    /// The cards are still being pulled out of the pack, one tap each.
+    private var isPulling: Bool { fliesOut && !spread }
     private var hasPicked: Bool { viewModel.pickedRingIndex != nil }
     private var peekState: CratePeekState? { viewModel.peekState?.enabled == true ? viewModel.peekState : nil }
 
@@ -47,12 +58,37 @@ struct CardGridPickerView: View {
             let cardHeight = cardWidth * 1.5
             // The torn pack's mouth, in the scrolling grid's coordinates (the grid starts under the
             // header and runs to the bottom of the screen, so the mouth is inside it).
-            let mouth = CGPoint(
-                x: geometry.size.width / 2,
-                y: geometry.size.height - max(86, geometry.safeAreaInsets.bottom + 70) - headerHeight
+            let layout = PullLayout(
+                mouth: CGPoint(
+                    x: geometry.size.width / 2,
+                    y: geometry.size.height - max(86, geometry.safeAreaInsets.bottom + 70)
+                ),
+                stack: CGPoint(
+                    x: geometry.size.width / 2,
+                    y: geometry.size.height - 96 - cardHeight * PullLayout.stackScale / 2
+                ),
+                pile: CGPoint(
+                    x: geometry.size.width / 2,
+                    y: headerHeight + 20 + cardHeight * PullLayout.pileScale / 2
+                )
             )
 
             ZStack {
+                // Light rays behind the stack while the cards are pulled. An overlay, because the
+                // rays are wider than the screen and would otherwise widen this stack.
+                Color.clear
+                    .overlay(
+                        ZStack {
+                            if showRays {
+                                PackRays()
+                                    .offset(y: layout.stack.y - geometry.size.height / 2)
+                                    .transition(.opacity)
+                            }
+                        }
+                        .animation(.easeOut(duration: 0.5), value: showRays)
+                    )
+                    .allowsHitTesting(false)
+
                 VStack(spacing: 0) {
                     header
                         .padding(.top, 14)
@@ -70,7 +106,7 @@ struct CardGridPickerView: View {
                                             index: index,
                                             width: cardWidth,
                                             height: cardHeight,
-                                            mouth: mouth,
+                                            layout: layout,
                                             gridWidth: geometry.size.width
                                         )
                                     }
@@ -85,6 +121,7 @@ struct CardGridPickerView: View {
                         // Room to scroll the last row clear of the panel.
                         .padding(.bottom, 210)
                     }
+                    .accessibilityHidden(isPulling)
                 }
 
                 VStack(spacing: 0) {
@@ -109,11 +146,13 @@ struct CardGridPickerView: View {
                         )
                 }
                 // Comes in once the cards are out, so it doesn't cover the pack's mouth.
-                .opacity(dealt ? 1 : 0)
-                .animation(
-                    .easeOut(duration: 0.35).delay(fliesOut ? Double(count) * dealStagger + 0.45 : 0),
-                    value: dealt
-                )
+                .opacity(spread ? 1 : 0)
+                .animation(.easeOut(duration: 0.35).delay(fliesOut ? 0.5 : 0), value: spread)
+
+                if isPulling {
+                    pullStage(layout: layout, size: geometry.size, cardWidth: cardWidth, cardHeight: cardHeight)
+                        .zIndex(5)
+                }
 
                 if showPickedCard, let winner = viewModel.winnerDrop {
                     pickedOverlay(winner)
@@ -128,7 +167,7 @@ struct CardGridPickerView: View {
         }
     }
 
-    private func cell(index: Int, width: CGFloat, height: CGFloat, mouth: CGPoint, gridWidth: CGFloat) -> some View {
+    private func cell(index: Int, width: CGFloat, height: CGFloat, layout: PullLayout, gridWidth: CGFloat) -> some View {
         let isSelected = selectedIndex == index && !hasPicked
         // Where this card's slot is in the grid, to know how far it is from the pack's mouth.
         let row = index / 2
@@ -140,11 +179,15 @@ struct CardGridPickerView: View {
             x: gridWidth / 2 + side * (cellWidth + cardMargin * 2) / 2,
             y: gridTopPadding + CGFloat(row) * (cellHeight + cardMargin * 2) + cellHeight / 2
         )
+        // The grid starts under the header, so the pile is that much higher in its coordinates.
+        let pile = layout.pilePoint(index)
         return OutOfPackCard(
             index: index,
             animates: fliesOut,
-            staggerDelay: dealStagger,
-            fromOffset: CGSize(width: mouth.x - slot.x, height: mouth.y - slot.y)
+            released: spread,
+            fromOffset: CGSize(width: pile.x - slot.x, height: pile.y - headerHeight - slot.y),
+            fromScale: PullLayout.pileScale,
+            fromRotation: PullLayout.pileTurn(index)
         ) {
             gridCard(index: index, width: width, height: height)
                 .frame(width: width, height: height)
@@ -200,11 +243,85 @@ struct CardGridPickerView: View {
         .opacity(revealRest && !isPicked ? 0.85 : 1)
     }
 
+    // MARK: - Pulling the cards out
+
+    /// The cards as they leave the pack: a face-down stack where the pack's mouth was. Each tap
+    /// pulls the top card up, spinning, onto a pile. Once all are out they spread into the grid.
+    private func pullStage(layout: PullLayout, size: CGSize, cardWidth: CGFloat, cardHeight: CGFloat) -> some View {
+        let left = count - pulled
+        return ZStack {
+            if stackUp {
+                PullFlash()
+            }
+
+            ForEach(0..<count, id: \.self) { index in
+                pullCard(index: index, layout: layout, size: size, cardWidth: cardWidth, cardHeight: cardHeight)
+            }
+
+            VStack(spacing: 4) {
+                Text("TAP TO PULL A CARD")
+                    .font(.monumentExtended(size: 13))
+                    .foregroundColor(.white)
+                Text(left == 1 ? "1 card left" : "\(left) cards left")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.65))
+            }
+            .offset(y: layout.stack.y + cardHeight * PullLayout.stackScale / 2 + 44 - size.height / 2)
+            .opacity(stackUp && left > 0 ? 1 : 0)
+            .animation(.easeOut(duration: 0.25), value: stackUp)
+            .animation(.easeOut(duration: 0.25), value: left > 0)
+        }
+        .frame(width: size.width, height: size.height)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: pullNext)
+        .accessibilityElement()
+        .accessibilityLabel("Stack of face-down cards, \(left) left")
+        .accessibilityHint("Pulls out the next card")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, pullNext)
+    }
+
+    private func pullCard(index: Int, layout: PullLayout, size: CGSize, cardWidth: CGFloat, cardHeight: CGFloat) -> some View {
+        let isPulled = index < pulled
+        let point: CGPoint = isPulled ? layout.pilePoint(index) : stackUp ? layout.stackPoint(index) : layout.mouth
+        let scale: CGFloat = isPulled ? PullLayout.pileScale : stackUp ? PullLayout.stackScale : 0.3
+        let turn: Double = isPulled ? PullLayout.pileTurn(index) : PullLayout.stackTurn(index)
+        return CardBackView(artistName: artistName, artistImageUrl: artistImageUrl, width: cardWidth)
+            .frame(width: cardWidth, height: cardHeight)
+            .scaleEffect(scale)
+            // One full turn on the way up, as if flicked out of the stack.
+            .rotation3DEffect(.degrees(isPulled && !reduceMotion ? 360 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+            .rotationEffect(.degrees(turn))
+            .offset(x: point.x - size.width / 2, y: point.y - size.height / 2)
+            .opacity(stackUp || isPulled ? 1 : 0)
+            // The next card to pull is on top of the stack; the last one pulled is on top of the pile.
+            .zIndex(isPulled ? Double(100 + index) : Double(50 - index))
+            .animation(.spring(response: 0.55, dampingFraction: 0.78), value: isPulled)
+            .animation(.spring(response: 0.5, dampingFraction: 0.72).delay(Double(count - 1 - index) * 0.03), value: stackUp)
+    }
+
+    private func pullNext() {
+        guard stackUp, !spread, pulled < count else { return }
+        pulled += 1
+        pullHaptic.impactOccurred(intensity: 0.7)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+            landHaptic.impactOccurred(intensity: 0.8)
+        }
+        if pulled == count {
+            // Let the last card land, then lay them all out to pick from.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
+                guard !spread else { return }
+                spread = true
+                showRays = false
+            }
+        }
+    }
+
     // MARK: - Header and panel
 
     private var header: some View {
         VStack(spacing: 8) {
-            Text(revealRest ? "THE REST OF THE PACK" : "PICK A CARD")
+            Text(revealRest ? "THE REST OF THE PACK" : isPulling ? (count == 1 ? "1 CARD INSIDE" : "\(count) CARDS INSIDE") : "PICK A CARD")
                 .font(.monumentExtended(size: 20))
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
@@ -219,6 +336,7 @@ struct CardGridPickerView: View {
 
     private var headerHint: String {
         if revealRest { return "You kept the highlighted card." }
+        if isPulling { return "Pull them out one by one, then keep one." }
         let guesses = FeatureFlagService.shared.isOn(.soundcheck)
         switch (peekState != nil, guesses) {
         case (true, true):
@@ -417,7 +535,7 @@ struct CardGridPickerView: View {
     // MARK: - Actions
 
     private func tap(_ index: Int) {
-        guard dealt, !hasPicked, !viewModel.isPickingCard else { return }
+        guard spread, !hasPicked, !viewModel.isPickingCard else { return }
         selectionHaptic.selectionChanged()
         viewModel.peekError = nil
         selectedIndex = selectedIndex == index ? nil : index
@@ -475,19 +593,23 @@ struct CardGridPickerView: View {
         if viewModel.guessRevealPending {
             // A resumed drop guess: the card is already chosen, so reveal it.
             dealt = true
+            spread = true
             revealGuessedCard()
             return
         }
         let flies = fliesOut
         dealt = true
-        guard flies else { return }
-        // A light tap as each card leaves the pack.
-        let taps = UIImpactFeedbackGenerator(style: .light)
-        taps.prepare()
-        for index in 0..<count {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(index) * dealStagger + 0.08) {
-                taps.impactOccurred(intensity: 0.5)
-            }
+        guard flies else {
+            spread = true
+            return
+        }
+        // The stack rises out of the torn pack, then waits to be tapped.
+        pullHaptic.prepare()
+        landHaptic.prepare()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            stackUp = true
+            showRays = true
+            UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.6)
         }
     }
 
@@ -579,52 +701,125 @@ private struct FlipCard<Front: View, Back: View>: View {
     }
 }
 
-/// Brings its card out of the torn pack: it starts small at the pack's mouth (`fromOffset` away from
-/// its place), then flies to its place in the grid, one card after another, `staggerDelay` apart.
+/// Where the face-down cards sit while they are pulled out of the pack, in the screen's
+/// coordinates: the pack's mouth they rise from, the stack they wait in and the pile they land on.
+private struct PullLayout {
+    let mouth: CGPoint
+    let stack: CGPoint
+    let pile: CGPoint
+
+    /// Sizes of a card in the stack and on the pile, as a share of its size in the grid.
+    static let stackScale: CGFloat = 0.56
+    static let pileScale: CGFloat = 0.7
+
+    private static let pileTurns: [Double] = [-7, 5, -3, 8, -5, 3, -8, 6]
+    private static let pileShifts: [CGFloat] = [-6, 8, -3, 5, -8, 4, 7, -5]
+    private static let stackTurns: [Double] = [0, -4, 3, -2, 5, -3, 2, -5]
+
+    /// Each card lands a little askew, so the pile looks hand-dropped.
+    static func pileTurn(_ index: Int) -> Double { pileTurns[index % pileTurns.count] }
+    static func stackTurn(_ index: Int) -> Double { stackTurns[index % stackTurns.count] }
+
+    func pilePoint(_ index: Int) -> CGPoint {
+        let shifts = Self.pileShifts
+        return CGPoint(
+            x: pile.x + shifts[index % shifts.count],
+            y: pile.y + shifts[(index + 3) % shifts.count] * 0.5
+        )
+    }
+
+    /// The first card to pull is on top; the ones under it show a sliver below.
+    func stackPoint(_ index: Int) -> CGPoint {
+        CGPoint(x: stack.x, y: stack.y + CGFloat(min(index, 6)) * 2.5)
+    }
+}
+
+/// Slowly turning light rays with a glow at the centre, behind the stack of cards.
+private struct PackRays: View {
+    @State private var turning = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let gradient: Gradient = {
+        let ray = Color(red: 0.66, green: 0.6, blue: 1).opacity(0.26)
+        let rays = 12
+        var stops: [Gradient.Stop] = []
+        for index in 0..<rays {
+            let start = Double(index) / Double(rays)
+            let width = 1 / Double(rays)
+            stops.append(.init(color: .clear, location: start))
+            stops.append(.init(color: ray, location: start + width * 0.2))
+            stops.append(.init(color: ray, location: start + width * 0.45))
+            stops.append(.init(color: .clear, location: start + width * 0.65))
+        }
+        stops.append(.init(color: .clear, location: 1))
+        return Gradient(stops: stops)
+    }()
+
+    var body: some View {
+        ZStack {
+            AngularGradient(gradient: Self.gradient, center: .center)
+                .mask(
+                    RadialGradient(
+                        colors: [.white, .white.opacity(0.55), .clear],
+                        center: .center,
+                        startRadius: 0,
+                        endRadius: 420
+                    )
+                )
+                .rotationEffect(.degrees(turning ? 360 : 0))
+                .animation(reduceMotion ? nil : .linear(duration: 44).repeatForever(autoreverses: false), value: turning)
+
+            RadialGradient(
+                colors: [Color.white.opacity(0.34), Color(red: 0.5, green: 0.42, blue: 1).opacity(0.16), .clear],
+                center: .center,
+                startRadius: 0,
+                endRadius: 190
+            )
+        }
+        .frame(width: 840, height: 840)
+        .onAppear { turning = true }
+    }
+}
+
+/// A short flash as the stack comes out of the pack.
+private struct PullFlash: View {
+    @State private var faded = false
+
+    var body: some View {
+        Color.white
+            .opacity(faded ? 0 : 0.32)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.45)) { faded = true }
+            }
+    }
+}
+
+/// A card of the grid that was pulled out of the pack. Until `released` it is hidden and held in
+/// its pose on the pile (the pulling stage draws the cards then); once released it flies from the
+/// pile to its place in the grid, one card just after another.
 private struct OutOfPackCard<Content: View>: View {
     let index: Int
     let animates: Bool
-    let staggerDelay: Double
+    let released: Bool
     let fromOffset: CGSize
+    let fromScale: CGFloat
+    let fromRotation: Double
     @ViewBuilder let content: () -> Content
 
-    @State private var offset: CGSize = .zero
-    @State private var scale: CGFloat = 1
-    @State private var opacity: Double = 1
-    @State private var rotation: Double = 0
-    @State private var hasAnimated = false
-
     var body: some View {
+        let held = animates && !released
         content()
-            .scaleEffect(scale)
-            .rotationEffect(.degrees(rotation))
-            .offset(offset)
-            .opacity(opacity)
-            .onAppear(perform: deal)
-    }
-
-    private func deal() {
-        guard animates, !hasAnimated else { return }
-        hasAnimated = true
-
-        // Start inside the pack, without animating into that pose.
-        var still = Transaction()
-        still.disablesAnimations = true
-        withTransaction(still) {
-            offset = fromOffset
-            scale = 0.3
-            opacity = 0
-            rotation = index % 2 == 0 ? -14 : 14
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 + Double(index) * staggerDelay) {
-            withAnimation(.easeOut(duration: 0.12)) { opacity = 1 }
-            withAnimation(.spring(response: 0.6, dampingFraction: 0.76)) {
-                offset = .zero
-                scale = 1
-                rotation = 0
-            }
-        }
+            .scaleEffect(held ? fromScale : 1)
+            .rotationEffect(.degrees(held ? fromRotation : 0))
+            .offset(held ? fromOffset : .zero)
+            .animation(
+                animates ? .spring(response: 0.6, dampingFraction: 0.8).delay(Double(index) * 0.05) : nil,
+                value: released
+            )
+            // Not animated: the card takes over from the pulling stage's copy in the same frame.
+            .opacity(held ? 0 : 1)
     }
 }
 
