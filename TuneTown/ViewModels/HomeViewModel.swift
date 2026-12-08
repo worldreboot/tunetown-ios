@@ -361,6 +361,11 @@ class HomeViewModel: ObservableObject {
         // Crates are bought with coins, not money, so this is a plain event with no revenue.
         // Real-money revenue is logged by CoinStoreService when a coin purchase is credited.
         let totalPrice = crate.price * quantity
+        EventLogger.log("pack_bought", [
+            "crate_id": .number(Double(crateId)),
+            "quantity": .number(Double(quantity)),
+            "coins": .number(Double(totalPrice)),
+        ])
         AppsFlyerService.shared.logEvent("crate_purchased", withValues: [
             "crate_id": crateId,
             "artist_name": crate.artistName,

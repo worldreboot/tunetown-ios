@@ -49,6 +49,11 @@ enum AppleSignIn {
             )
         }
 
+        EventLogger.log("signed_in", [
+            "new_account": .bool(Date().timeIntervalSince(session.user.createdAt) < 120),
+            "from": .string("prompt"),
+        ])
+
         // Same as the main sign-in screen: reset first so a previous account's id is not reused.
         SuperwallManager.shared.identifyUser(supabaseUserId: session.user.id.uuidString, resetFirst: true)
         return session

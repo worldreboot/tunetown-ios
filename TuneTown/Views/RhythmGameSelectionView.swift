@@ -131,6 +131,7 @@ struct RhythmGameSelectionView: View {
                                             onPress: {
                                                 print("🎮 [RhythmGameSelectionView] Drop tapped: \(drop.trackName) (ID: \(drop.id))")
                                                 selectedDrop = drop
+                                                EventLogger.log("song_chosen", ["drop_id": .number(Double(drop.id))])
                                                 Task {
                                                     await loadChartForDrop(drop)
                                                 }

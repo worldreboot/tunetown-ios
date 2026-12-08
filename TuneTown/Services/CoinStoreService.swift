@@ -125,6 +125,7 @@ final class CoinStoreService: ObservableObject {
 
         purchasingProductId = product.id
         defer { purchasingProductId = nil }
+        EventLogger.log("coin_purchase_started", ["product": .string(product.id)])
 
         // appAccountToken ties the purchase to this account; the server rejects a mismatch.
         let result = try await product.purchase(options: [.appAccountToken(userId)])
@@ -136,6 +137,7 @@ final class CoinStoreService: ObservableObject {
             // Ask to Buy or a payment that needs action. Transaction.updates delivers it later.
             return .pending
         case .userCancelled:
+            EventLogger.log("coin_purchase_cancelled", ["product": .string(product.id)])
             return .cancelled
         @unknown default:
             return .cancelled
@@ -194,6 +196,12 @@ final class CoinStoreService: ObservableObject {
                 body: RedeemRequest(signedTransaction: verification.jwsRepresentation)
             )
             await transaction.finish()
+            if response.credited {
+                EventLogger.log("coin_purchase_completed", [
+                    "product": .string(transaction.productID),
+                    "coins": .number(Double(response.coins)),
+                ])
+            }
 
             if transaction.productID == Self.starterPackId {
                 ownsStarterPack = true

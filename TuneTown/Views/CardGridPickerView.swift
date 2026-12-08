@@ -308,6 +308,7 @@ struct CardGridPickerView: View {
             landHaptic.impactOccurred(intensity: 0.8)
         }
         if pulled == count {
+            EventLogger.log("cards_pulled_out", ["cards": .number(Double(count))])
             // Let the last card land, then lay them all out to pick from.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) {
                 guard !spread else { return }

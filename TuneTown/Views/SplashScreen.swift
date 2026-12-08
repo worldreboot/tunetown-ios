@@ -447,6 +447,10 @@ struct SplashScreen: View {
                         try await signInWithSupabase(idTokenString: idTokenString, nonce: currentNonce)
                     }
                     debugAuth("Supabase signInWithIdToken finished")
+                    EventLogger.log("signed_in", [
+                        "new_account": .bool(Date().timeIntervalSince(session.user.createdAt) < 120),
+                        "from": .string("splash"),
+                    ])
                     
                     // Identify user with Superwall for webhook mapping
                     // Reset first to clear any cached user ID (important after account deletion/switching)

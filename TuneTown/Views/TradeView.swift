@@ -924,6 +924,7 @@ struct TradeView: View {
                 .rpc("create_trade_listing", params: params)
                 .execute()
                 .value
+            EventLogger.log("trade_listing_created")
             
             await MainActor.run {
                 isPublishing = false
@@ -1011,6 +1012,7 @@ struct TradeView: View {
                 .rpc("create_trade_offer", params: offerParams)
                 .execute()
                 .value
+            EventLogger.log("trade_offer_sent")
             
             // If there's a message, insert it as a separate trade_interaction
             let trimmedMessage = offerMessage.trimmingCharacters(in: .whitespaces)

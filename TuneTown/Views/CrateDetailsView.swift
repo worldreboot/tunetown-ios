@@ -595,6 +595,7 @@ class CrateDetailsViewModel: ObservableObject {
             self.dealId = dealId
             self.ringCardCount = cardCount
             self.peekState = response.peek
+            EventLogger.log("pack_opening_started", ["cards": .number(Double(cardCount))])
             return true
         } catch {
             handleCrateOpenError(error)
@@ -614,6 +615,10 @@ class CrateDetailsViewModel: ObservableObject {
         do {
             let response = try await CrateService.shared.peekCard(dealId: dealId, index: index, attribute: attribute)
             if response.status == "ok", let state = response.state {
+                EventLogger.log("peek_used", [
+                    "attribute": .string(attribute),
+                    "coins": .number(peekState?.nextPeekCost ?? 0),
+                ])
                 peekState = state
             } else {
                 peekError = response.message ?? "Couldn't peek. Try again."
@@ -645,6 +650,7 @@ class CrateDetailsViewModel: ObservableObject {
             if pickResponse.isGuessing {
                 // The crate is spent but the card isn't revealed: the guess decides its rarity.
                 // The ring waits (returns false) and reveals once the guess has finished.
+                EventLogger.log("card_picked", ["guess": .bool(true)])
                 await startDropGuess(pickResponse)
                 return false
             }
@@ -674,6 +680,11 @@ class CrateDetailsViewModel: ObservableObject {
             collectedTrackId = winnerDrop?.id
             hasFinalizedOpening = true
             pickedRingIndex = picked
+            EventLogger.log("card_picked", ["guess": .bool(false)])
+            EventLogger.log("card_kept", [
+                "rarity": .string(winnerDrop?.rarityTier ?? ""),
+                "guess": .bool(false),
+            ])
 
             let urls = drops.compactMap { $0.imageUrl }.compactMap { URL(string: $0) }
             Task { await ImagePrefetcher.shared.prefetch(urls) }
@@ -705,6 +716,7 @@ class CrateDetailsViewModel: ObservableObject {
         if guess.isFinished {
             completeDropGuess(guess)
         } else {
+            EventLogger.log("guess_started")
             withAnimation(.easeInOut(duration: 0.3)) {
                 activeGuess = guess
             }
@@ -789,6 +801,12 @@ class CrateDetailsViewModel: ObservableObject {
         }
         hasFinalizedOpening = true
         pickedRingIndex = picked
+        var guessProps: [String: EventLogger.Value] = ["status": .string(guess.status)]
+        if let solvedStage = guess.solvedStage {
+            guessProps["solved_stage"] = .number(Double(solvedStage))
+        }
+        EventLogger.log("guess_finished", guessProps)
+        EventLogger.log("card_kept", ["rarity": .string(card.rarity.lowercased()), "guess": .bool(true)])
         guessResultLine = guess.resultLine
         guessRevealPending = true
 
@@ -811,6 +829,7 @@ class CrateDetailsViewModel: ObservableObject {
 
     private func handleFailedCrateResponse(_ response: CrateOpenResponse) -> Bool {
         if response.code == "daily_lootbox_limit_reached" {
+            EventLogger.log("daily_limit_reached")
             SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
                 Task { @MainActor in
                     self.shouldDismiss = true
@@ -858,6 +877,7 @@ class CrateDetailsViewModel: ObservableObject {
                 hasFinalizedOpening = false
                 if openResponse.code == "daily_lootbox_limit_reached" {
                     await MainActor.run {
+                        EventLogger.log("daily_limit_reached")
                         SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
                             Task { @MainActor in
                                 self.shouldDismiss = true
@@ -965,6 +985,7 @@ class CrateDetailsViewModel: ObservableObject {
 
         if isDailyLimitError {
             print("✅ Daily lootbox limit error detected - forcing paywall presentation")
+            EventLogger.log("daily_limit_reached")
             SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
                 Task { @MainActor in
                     self.shouldDismiss = true
@@ -1396,6 +1417,10 @@ struct CrateDetailsView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                         dismiss()
                         // The player collected the card and came back: the pack was opened.
+                        EventLogger.log("crate_opened", [
+                            "tutorial": .bool(onTutorialFinished != nil),
+                            "collected": .bool(true),
+                        ])
                         if onTutorialFinished == nil { showFirstCratePaywallIfNeeded() }
                     }
                 }
@@ -1430,6 +1455,12 @@ struct CrateDetailsView: View {
     private func close(opened: Bool) {
         if opened {
             EventLogger.log("crate_opened", ["tutorial": .bool(onTutorialFinished != nil)])
+        } else {
+            // Left without opening it. Once dealt, the cards wait for next time.
+            EventLogger.log("pack_opening_left", [
+                "dealt": .bool(viewModel.ringCardCount > 0),
+                "tutorial": .bool(onTutorialFinished != nil),
+            ])
         }
         if let onTutorialFinished {
             onTutorialFinished(opened)

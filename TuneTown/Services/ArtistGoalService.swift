@@ -145,6 +145,7 @@ final class ArtistGoalService {
             .rpc("get_artist_goal")
             .execute()
             .value
+        if let goal { noteGoalsCompleted(goal.goalsCompleted) }
         return goal
     }
 
@@ -162,9 +163,20 @@ final class ArtistGoalService {
             .execute()
             .value
         if let goal {
+            EventLogger.log("goal_chosen", ["source": .string("collection")])
             NotificationCenter.default.post(name: .artistGoalDidChange, object: goal)
         }
         return goal
+    }
+
+    /// Records a finished goal: the server's count of them went up since this device last looked.
+    private func noteGoalsCompleted(_ completed: Int) {
+        let key = "TuneTown_GoalsCompletedSeen"
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: key) != nil, completed > defaults.integer(forKey: key) {
+            EventLogger.log("goal_completed", ["total": .number(Double(completed))])
+        }
+        defaults.set(completed, forKey: key)
     }
 
     private struct SetAnyArtistRequest: Encodable {
@@ -200,6 +212,7 @@ final class ArtistGoalService {
         guard response.status == "set", let goal = response.goal else {
             throw GoalRefused(code: response.code ?? "goal_not_set")
         }
+        EventLogger.log("goal_chosen", ["source": .string("search")])
         NotificationCenter.default.post(name: .artistGoalDidChange, object: goal)
         return goal
     }

@@ -234,6 +234,10 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: selectedTab) { tab in
+            let names = ["home", "library", "trade", "inbox", "profile"]
+            EventLogger.log("tab_viewed", ["tab": .string(names.indices.contains(tab) ? names[tab] : "home")])
+        }
         .environment(\.hideTabBar, { shouldHide in
             withAnimation(.easeInOut(duration: 0.25)) {
                 shouldHideTabBar = shouldHide

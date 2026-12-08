@@ -374,6 +374,7 @@ struct HomeView: View {
                             if isAlbumdleEnabled {
                                 Button(action: {
                                     showSongdle = true
+                                    EventLogger.log("feature_opened", ["feature": .string("songdle")])
                                 }) {
                                     HStack {
                                         Image(systemName: "rectangle.grid.2x2.fill")
@@ -402,6 +403,7 @@ struct HomeView: View {
                         // Collector features that are switched on (feature_flags).
                         HomeGamesSection(flags: featureFlags) { game in
                             activeGame = game
+                            EventLogger.log("feature_opened", ["feature": .string(game.rawValue)])
                         }
                         
                         // Leaderboards Buttons

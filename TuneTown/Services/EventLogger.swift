@@ -70,6 +70,8 @@ final class EventLogger {
     private var queue: [Event] = []
     private var isFlushing = false
     private var flushTimer: Timer?
+    /// When the app last came to the front, to say how long it stayed there.
+    private var activeSince: Date?
     private let fileURL: URL
     private let timestamps: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
@@ -123,6 +125,7 @@ final class EventLogger {
             log("app_open", ["first_open": .bool(last == 0)])
         }
         UserDefaults.standard.set(now, forKey: Self.lastActiveKey)
+        if activeSince == nil { activeSince = Date() }
 
         if flushTimer == nil {
             flushTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
@@ -134,6 +137,10 @@ final class EventLogger {
 
     /// The app left the screen: send what is waiting while there is still time.
     func appWentToBackground() {
+        if let activeSince {
+            log("app_background", ["seconds": .number(Date().timeIntervalSince(activeSince).rounded())])
+            self.activeSince = nil
+        }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastActiveKey)
         flushTimer?.invalidate()
         flushTimer = nil

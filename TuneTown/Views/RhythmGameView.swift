@@ -113,6 +113,10 @@ struct RhythmGameView: View {
             countdownTask?.cancel()
             countdownTask = nil
             AppDelegate.setOrientationLock(.portrait)
+            // Left while the song was still going.
+            if isRunning && !isFinished {
+                EventLogger.log("run_abandoned", runEventProps)
+            }
             GameState.shared.setPlaying(false)
             isPaused = false
             rendererReady = false
@@ -710,6 +714,7 @@ struct RhythmGameView: View {
             submissionErrorMessage = nil
             GameState.shared.setPlaying(true)
             session.startScheduled(at: startHostTime)
+            EventLogger.log("run_started", runEventProps)
 
             do {
                 try await Task.sleep(nanoseconds: 500_000_000)
@@ -723,8 +728,22 @@ struct RhythmGameView: View {
         }
     }
     
+    /// What kind of run this is, for the events.
+    private var runEventProps: [String: EventLogger.Value] {
+        var props: [String: EventLogger.Value] = ["tutorial": .bool(OnboardingService.isRunning)]
+        switch context {
+        case let .drop(drop):
+            props["mode"] = .string("drop")
+            props["drop_id"] = .number(Double(drop.id))
+        case .capture:
+            props["mode"] = .string("capture")
+        }
+        return props
+    }
+
     private func handleRunCompleted(_ summary: RhythmRunSummary) {
         guard !isFinished else { return }
+        EventLogger.log("run_completed", runEventProps)
         countdownTask?.cancel()
         countdownTask = nil
         isRunning = false
@@ -743,6 +762,7 @@ struct RhythmGameView: View {
     }
     
     private func replayGame() {
+        EventLogger.log("run_replayed", runEventProps)
         countdownTask?.cancel()
         countdownTask = nil
         session.restart()
