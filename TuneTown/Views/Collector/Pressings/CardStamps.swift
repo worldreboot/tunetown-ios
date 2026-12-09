@@ -137,56 +137,73 @@ struct CardStampOverlay: View {
 
     private var scale: CGFloat { max(0.45, min(cardWidth / 300, 1.4)) }
 
+    // The body is split into small pieces with explicit CGFloat values: written as one
+    // expression, Xcode's type checker gives up on it ("unable to type-check this expression
+    // in reasonable time").
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let ribbon = stamps.variantRibbon {
-                Text(ribbon)
-                    .font(.system(size: 13 * scale, weight: .black, design: .rounded))
-                    .tracking(1.2 * scale)
-                    .foregroundColor(.black)
-                    .lineLimit(1)
-                    .padding(.horizontal, 9 * scale)
-                    .padding(.vertical, 4 * scale)
-                    .background(Capsule().fill(stamps.variantColor))
-                    .overlay(Capsule().stroke(Color.black.opacity(0.35), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.4), radius: 3 * scale, y: 1)
-                    .padding(.leading, 14 * scale)
-                    .padding(.top, 14 * scale)
-                    .accessibilityLabel(stamps.variantLabel ?? ribbon.capitalized)
+                ribbonView(ribbon)
             }
-
             if let firstPressing = stamps.firstPressing {
-                VStack(spacing: 1 * scale) {
-                    Text("FIRST PRESSING")
-                        .font(.system(size: 8.5 * scale, weight: .heavy, design: .rounded))
-                        .tracking(1 * scale)
-                    Text(stamps.firstPressingSize.map { "#\(firstPressing)/\($0)" } ?? "#\(firstPressing)")
-                        .font(.system(size: 15 * scale, weight: .black, design: .rounded))
-                        .monospacedDigit()
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .foregroundColor(CollectorStyle.gold)
-                .padding(.horizontal, 8 * scale)
-                .padding(.vertical, 5 * scale)
-                .background(
-                    RoundedRectangle(cornerRadius: 6 * scale)
-                        .fill(Color.black.opacity(0.72))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6 * scale)
-                        .stroke(CollectorStyle.gold, style: StrokeStyle(lineWidth: 1.5 * scale, dash: [4 * scale, 2 * scale]))
-                )
-                .rotationEffect(.degrees(-8))
-                .padding(.trailing, 12 * scale)
-                .padding(.bottom, 2 * scale)
-                .frame(width: cardWidth, height: cardHeight * 0.6, alignment: .bottomTrailing)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(stamps.pressingText ?? "First pressing")
+                pressingStamp(firstPressing)
             }
         }
         .frame(width: cardWidth, height: cardHeight, alignment: .topLeading)
         .allowsHitTesting(false)
+    }
+
+    private func ribbonView(_ ribbon: String) -> some View {
+        let s: CGFloat = scale
+        let label: String = stamps.variantLabel ?? ribbon.capitalized
+        return Text(ribbon)
+            .font(.system(size: 13 * s, weight: .black, design: .rounded))
+            .tracking(1.2 * s)
+            .foregroundColor(.black)
+            .lineLimit(1)
+            .padding(.horizontal, 9 * s)
+            .padding(.vertical, 4 * s)
+            .background(Capsule().fill(stamps.variantColor))
+            .overlay(Capsule().stroke(Color.black.opacity(0.35), lineWidth: 1))
+            .shadow(color: .black.opacity(0.4), radius: 3 * s, y: 1)
+            .padding(.leading, 14 * s)
+            .padding(.top, 14 * s)
+            .accessibilityLabel(label)
+    }
+
+    private func pressingNumber(_ firstPressing: Int) -> String {
+        if let size = stamps.firstPressingSize { return "#\(firstPressing)/\(size)" }
+        return "#\(firstPressing)"
+    }
+
+    private func pressingStamp(_ firstPressing: Int) -> some View {
+        let s: CGFloat = scale
+        let corner: CGFloat = 6 * s
+        let dashed = StrokeStyle(lineWidth: 1.5 * s, dash: [4 * s, 2 * s])
+        let label: String = stamps.pressingText ?? "First pressing"
+        let stamp = VStack(spacing: 1 * s) {
+            Text("FIRST PRESSING")
+                .font(.system(size: 8.5 * s, weight: .heavy, design: .rounded))
+                .tracking(1 * s)
+            Text(pressingNumber(firstPressing))
+                .font(.system(size: 15 * s, weight: .black, design: .rounded))
+                .monospacedDigit()
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .foregroundColor(CollectorStyle.gold)
+        .padding(.horizontal, 8 * s)
+        .padding(.vertical, 5 * s)
+        .background(RoundedRectangle(cornerRadius: corner).fill(Color.black.opacity(0.72)))
+        .overlay(RoundedRectangle(cornerRadius: corner).stroke(CollectorStyle.gold, style: dashed))
+
+        return stamp
+            .rotationEffect(.degrees(-8))
+            .padding(.trailing, 12 * s)
+            .padding(.bottom, 2 * s)
+            .frame(width: cardWidth, height: cardHeight * 0.6, alignment: .bottomTrailing)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
     }
 }
 
