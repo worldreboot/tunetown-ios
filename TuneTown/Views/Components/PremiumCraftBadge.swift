@@ -59,27 +59,32 @@ struct PremiumCraftBadge: View {
         String(craftNumber).count
     }
     
-    // Adjust font size based on number of digits
     private var adjustedFontSize: CGFloat {
-        switch numberOfDigits {
-        case 3:
-            return fontSize * 0.75 // 25% smaller for 3-digit numbers
-        case 2:
-            return fontSize * 0.9 // 10% smaller for 2-digit numbers
-        default:
-            return fontSize // Full size for single digit
+        Self.textSize(craftNumber: craftNumber, fontSize: fontSize)
+    }
+
+    private var badgeWidth: CGFloat {
+        Self.width(craftNumber: craftNumber, fontSize: fontSize)
+    }
+
+    /// The number's font size: smaller the more digits it has, so thousands still fit.
+    static func textSize(craftNumber: Int, fontSize: CGFloat) -> CGFloat {
+        switch String(craftNumber).count {
+        case 1: return fontSize
+        case 2: return fontSize * 0.9
+        case 3: return fontSize * 0.75
+        default: return fontSize * 0.66
         }
     }
-    
-    // Adjust badge width for larger numbers
-    private var badgeWidth: CGFloat {
-        switch numberOfDigits {
-        case 3:
-            return fontSize * 4.0 // Wider for 3-digit numbers
-        case 2:
-            return fontSize * 3.5 // Slightly wider for 2-digit numbers
-        default:
-            return fontSize * 3.2 // Standard width for single digit
+
+    /// The badge's width: wider the more digits the number has.
+    static func width(craftNumber: Int, fontSize: CGFloat) -> CGFloat {
+        let digits = String(craftNumber).count
+        switch digits {
+        case 1: return fontSize * 3.2
+        case 2: return fontSize * 3.5
+        case 3: return fontSize * 4.0
+        default: return fontSize * (4.0 + 0.65 * CGFloat(digits - 3))
         }
     }
     

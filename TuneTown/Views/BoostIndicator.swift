@@ -5,7 +5,7 @@ struct BoostIndicator: View {
     var onTap: (() -> Void)? = nil
     
     private var isActive: Bool {
-        multiplier > 0.5
+        multiplier > 1.0
     }
     
     var body: some View {
@@ -71,17 +71,17 @@ struct BoostIndicator: View {
 
 #Preview {
     VStack(spacing: 20) {
-        BoostIndicator(multiplier: 6.0) {
-            print("Boost tapped (6x)")
-        }
         BoostIndicator(multiplier: 3.0) {
             print("Boost tapped (3x)")
         }
         BoostIndicator(multiplier: 2.0) {
             print("Boost tapped (2x)")
         }
-        BoostIndicator(multiplier: 0.5) {
-            print("Boost tapped (0.5x)")
+        BoostIndicator(multiplier: 1.5) {
+            print("Boost tapped (1.5x)")
+        }
+        BoostIndicator(multiplier: 1.0) {
+            print("Boost tapped (1x)")
         }
     }
     .padding()

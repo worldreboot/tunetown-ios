@@ -105,6 +105,11 @@ final class CoinStoreService: ObservableObject {
         await refreshStarterPackOwnership()
     }
 
+    /// Re-reads what this Apple ID owns, after Restore Purchases.
+    func refreshOwnership() async {
+        await refreshStarterPackOwnership()
+    }
+
     private func refreshStarterPackOwnership() async {
         if case .verified = await Transaction.latest(for: Self.starterPackId) {
             ownsStarterPack = true
@@ -120,6 +125,7 @@ final class CoinStoreService: ObservableObject {
 
         purchasingProductId = product.id
         defer { purchasingProductId = nil }
+        EventLogger.log("coin_purchase_started", ["product": .string(product.id)])
 
         // appAccountToken ties the purchase to this account; the server rejects a mismatch.
         let result = try await product.purchase(options: [.appAccountToken(userId)])
@@ -131,6 +137,7 @@ final class CoinStoreService: ObservableObject {
             // Ask to Buy or a payment that needs action. Transaction.updates delivers it later.
             return .pending
         case .userCancelled:
+            EventLogger.log("coin_purchase_cancelled", ["product": .string(product.id)])
             return .cancelled
         @unknown default:
             return .cancelled
@@ -141,6 +148,18 @@ final class CoinStoreService: ObservableObject {
 
     private func handle(_ verification: VerificationResult<Transaction>) async {
         let transaction = verification.unsafePayloadValue
+        // Subscription renewals and Ask to Buy approvals: Superwall finishes these; we only tell
+        // the server so Pro or Boost stays on without waiting for the webhook.
+        if SubscriptionSyncService.productIds.contains(transaction.productID) {
+            if NativePaywalls.isOn {
+                // Our own purchases: nobody else finishes them, so it is done here once the
+                // server has seen the transaction.
+                await SubscriptionStore.shared.settle(verification)
+            } else {
+                await SubscriptionSyncService.shared.sync(force: true)
+            }
+            return
+        }
         guard Self.coinsByProduct[transaction.productID] != nil else { return }
         guard let userId = try? await SupabaseManager.client.auth.session.user.id else { return }
         // Bought while signed in to a different account: leave it for that account to redeem.
@@ -177,6 +196,12 @@ final class CoinStoreService: ObservableObject {
                 body: RedeemRequest(signedTransaction: verification.jwsRepresentation)
             )
             await transaction.finish()
+            if response.credited {
+                EventLogger.log("coin_purchase_completed", [
+                    "product": .string(transaction.productID),
+                    "coins": .number(Double(response.coins)),
+                ])
+            }
 
             if transaction.productID == Self.starterPackId {
                 ownsStarterPack = true
@@ -189,6 +214,9 @@ final class CoinStoreService: ObservableObject {
                 )
             }
             print("✅ [CoinStore] \(transaction.productID): credited=\(response.credited) coins=\(response.coins)")
+            if response.credited {
+                logRevenue(for: transaction, coins: response.coins)
+            }
             return response.credited
                 ? .credited(coins: response.coins, balance: response.balance ?? 0)
                 : .alreadyCredited
@@ -205,6 +233,30 @@ final class CoinStoreService: ObservableObject {
             // Network or decoding trouble: keep the transaction unfinished so it's retried.
             throw CoinStoreError.redeemFailed(error.localizedDescription)
         }
+    }
+
+    // MARK: - Attribution
+
+    /// Reports a coin purchase to AppsFlyer as real revenue. Called only when the server credits
+    /// the transaction, which happens once per transaction, so a purchase is never counted twice.
+    private func logRevenue(for transaction: Transaction, coins: Int) {
+        // Sandbox and TestFlight purchases cost nothing.
+        guard transaction.environment == .production else { return }
+        guard let price = transaction.price, let currency = transaction.currency?.identifier else {
+            print("⚠️ [CoinStore] No price on transaction \(transaction.id); revenue not logged")
+            return
+        }
+        AppsFlyerService.shared.logPurchase(
+            revenue: NSDecimalNumber(decimal: price).doubleValue,
+            currency: currency,
+            transactionId: String(transaction.id),
+            additionalParameters: [
+                "af_content_id": transaction.productID,
+                "af_content_type": "coin_pack",
+                "af_quantity": 1,
+                "coins": coins
+            ]
+        )
     }
 
     // MARK: - Display helpers

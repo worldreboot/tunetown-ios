@@ -21,7 +21,7 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.0</string>
+	<string>1.2.0</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -51,7 +51,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSContactsUsageDescription</key>
-	<string>To help you find and invite friends to Tune64, and to unlock Pro features, Tune64 needs to access your contacts. This information will be securely uploaded to our servers to match with existing users and facilitate invitations. We will not share your contacts without your permission.</string>
+	<string>Tune64 lists your contacts so you can invite friends by text or email. Your contacts stay on your device.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Tune64 listens for a few seconds to recognise songs playing around you so you can collect them.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>We need access to save images to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

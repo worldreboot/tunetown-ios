@@ -285,6 +285,38 @@ struct CrateOpenRequest: Codable {
     let purchaseId: Int
 }
 
+/// crate-pick: keep the face-down card at `index` (0-based, in the order the deal laid them out).
+struct CratePickRequest: Codable {
+    let dealId: Int
+    let index: Int
+    /// True while the drop guess (`soundcheck` flag) is on: the server then answers "guessing" and
+    /// the card's rarity is decided by how fast the player names its song. Left out otherwise.
+    var guess: Bool? = nil
+}
+
+/// crate-pick's answer: today's opened response, or (drop guess on) status "guessing" with the
+/// guess to play and no card identity yet.
+struct CratePickResponse: Decodable {
+    let open: CrateOpenResponse
+    let guessId: DropGuessID?
+    let state: DropGuessState?
+
+    var isGuessing: Bool { open.status == "guessing" }
+
+    private enum CodingKeys: String, CodingKey {
+        case guessId
+        case state
+    }
+
+    init(from decoder: Decoder) throws {
+        open = try CrateOpenResponse(from: decoder)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guessId = try? container.decodeIfPresent(DropGuessID.self, forKey: .guessId)
+        // A state the app can't read is fetched again by id rather than failing the pick.
+        state = try? container.decodeIfPresent(DropGuessState.self, forKey: .state)
+    }
+}
+
 struct CrateOpenCard: Codable, Identifiable {
     let trackId: String
     let title: String
@@ -320,6 +352,112 @@ struct CrateOpenResponse: Codable {
     let dailyLimit: Int?
     let opensToday: Int?
     let isPro: Bool?
+    /// crate-deal: the face-down cards waiting to be picked, and how many there are.
+    let dealId: Int?
+    let cardCount: Int?
+    /// crate-pick: which of the dealt cards was kept. `cards` are in dealt order.
+    let pickedIndex: Int?
+    /// crate-deal: whether the player may peek at the face-down cards, and what they've uncovered.
+    let peek: CratePeekState?
+}
+
+/// One fact the player uncovered about a face-down card. `attribute` is "year", "album" or "bpm";
+/// `value` is "unknown" when the server doesn't know it (those peeks are free).
+struct CratePeek: Codable, Hashable {
+    let index: Int
+    let attribute: String
+    let value: String
+
+    var isUnknown: Bool { value == "unknown" }
+
+    /// An album peek comes as a blank for each letter, words kept apart ("____ _____"): the
+    /// title's shape, never the title.
+    private var isBlanks: Bool {
+        attribute == "album" && !isUnknown && !value.isEmpty && value.allSatisfy { $0 == "_" || $0 == " " }
+    }
+
+    /// The text on the card's sticker: "1998", "_ _ _ _   _ _ _ _ _", "120 BPM". The album's
+    /// blanks are spread out so the letters can be counted, with wider gaps between words.
+    var stickerText: String {
+        switch attribute {
+        case "year": return isUnknown ? "Year ?" : value
+        case "bpm": return isUnknown ? "BPM ?" : "\(value) BPM"
+        case "cover": return coverGrid == nil ? "Cover ?" : "Cover"
+        default:
+            if isUnknown { return "Album ?" }
+            guard isBlanks else { return value }
+            return value.split(separator: " ")
+                .map { $0.map { _ in "_" }.joined(separator: " ") }
+                .joined(separator: "    ")
+        }
+    }
+
+    /// A cover peek: a part of the cover as a square grid of colours, row by row from the top
+    /// left, each 0xRRGGBB. The server sends "8:" and then a six-digit hex colour for each cell.
+    var coverGrid: (side: Int, colors: [UInt32])? {
+        guard attribute == "cover" else { return nil }
+        let parts = value.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2, let side = Int(parts[0]), (2...32).contains(side) else { return nil }
+        let hex = Array(parts[1].utf8)
+        guard hex.count == side * side * 6 else { return nil }
+        var colors: [UInt32] = []
+        colors.reserveCapacity(side * side)
+        for cell in 0..<(side * side) {
+            guard let text = String(bytes: hex[(cell * 6)..<(cell * 6 + 6)], encoding: .utf8),
+                  let color = UInt32(text, radix: 16) else { return nil }
+            colors.append(color)
+        }
+        return (side, colors)
+    }
+
+    /// The same fact for VoiceOver: "Album: 2 words, 4, 5 letters".
+    var spokenText: String {
+        if attribute == "cover" {
+            return coverGrid == nil ? "Cover: unknown" : "Cover: a pixelated part of it is showing"
+        }
+        guard isBlanks else { return stickerText }
+        let lengths = value.split(separator: " ").map(\.count)
+        let words = lengths.count == 1 ? "1 word" : "\(lengths.count) words"
+        let letters = lengths.map(String.init).joined(separator: ", ")
+        return "Album: \(words), \(letters) letters"
+    }
+}
+
+/// Peeking at a dealt crate, as the server allows it: which facts can be peeked, the ones
+/// uncovered so far and what the next one costs. `enabled` is false while the feature is off.
+struct CratePeekState: Codable, Equatable {
+    let enabled: Bool
+    let attributes: [String]?
+    let peeks: [CratePeek]?
+    let freePeeks: Int?
+    let freePeeksLeft: Int?
+    let peekCost: Double?
+    let nextPeekCost: Double?
+    let balance: Double?
+
+    func peeks(at index: Int) -> [CratePeek] {
+        (peeks ?? []).filter { $0.index == index }
+    }
+
+    func peek(at index: Int, attribute: String) -> CratePeek? {
+        (peeks ?? []).first { $0.index == index && $0.attribute == attribute }
+    }
+}
+
+/// crate-peek: uncover one fact about the face-down card at `index`.
+struct CratePeekRequest: Codable {
+    let dealId: Int
+    let index: Int
+    let attribute: String
+}
+
+struct CratePeekResponse: Decodable {
+    let status: String
+    let peek: CratePeek?
+    let charged: Bool?
+    let state: CratePeekState?
+    let message: String?
+    let code: String?
 }
 
 struct PrepareCrateDropResponse: Codable {

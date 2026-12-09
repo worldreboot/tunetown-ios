@@ -18,7 +18,7 @@ class HomeViewModel: ObservableObject {
     @Published var avatarUploading = false
     @Published var hasActiveBoost: Bool = false
     @Published var isPro: Bool = false
-    @Published var coinMultiplier: Double = 0.5 // Default to free user multiplier
+    @Published var coinMultiplier: Double = 1.0 // Default to free user multiplier
     @Published var hasPlayedRhythmGame = false
     @Published var hasLoadedRhythmGameStatus = false
     
@@ -39,6 +39,9 @@ class HomeViewModel: ObservableObject {
     @Published var tradeProfileItems: [PlacedItem] = []
     @Published var isTradeProfileLoading = false
     
+    // Artist goal: the crate run coins are filling (nil until the first crate is opened)
+    @Published var artistGoal: ArtistGoal?
+
     // Top Artists
     @Published var topArtists: [TopArtist] = []
     @Published var isLoadingTopArtists = false
@@ -46,6 +49,12 @@ class HomeViewModel: ObservableObject {
     // Last.fm
     @Published var isLastfmConnected: Bool? = nil
     @Published var isCheckingLastfm = false
+
+    // Listening rewards: plays on Last.fm fill a meter toward a free crate
+    @Published var listeningStatus: ListeningStatus?
+    @Published var isListeningWorking = false
+    @Published var listeningPackToast: [ListeningPackGrant]?
+    @Published var listeningErrorMessage: String?
     
     // Tooltips
     @Published var isTooltipDismissed = false
@@ -137,15 +146,16 @@ class HomeViewModel: ObservableObject {
             hasActiveBoost = (try? await EntitlementService.shared.hasActiveBoost()) ?? false
             
             // Calculate coin multiplier based on pro and boost status
-            // Free users: 0.5x, Pro users: 3x, Boosted users: 2x, Pro + Boosted: 6x
+            // Must match rhythmRewardMultiplier in the rhythm-game-submit-run edge function,
+            // which is what actually pays out: Free 1x, Boost 1.5x, Pro 2x, Pro + Boost 3x.
             if isPro && hasActiveBoost {
-                coinMultiplier = 6.0
-            } else if isPro {
                 coinMultiplier = 3.0
-            } else if hasActiveBoost {
+            } else if isPro {
                 coinMultiplier = 2.0
+            } else if hasActiveBoost {
+                coinMultiplier = 1.5
             } else {
-                coinMultiplier = 0.5
+                coinMultiplier = 1.0
             }
         } catch {
             print("Error loading profile: \(error)")
@@ -221,6 +231,14 @@ class HomeViewModel: ObservableObject {
         }
     }
 
+    func loadArtistGoal() async {
+        do {
+            artistGoal = try await ArtistGoalService.shared.fetchGoal()
+        } catch {
+            print("Error loading artist goal: \(error)")
+        }
+    }
+
     func loadRhythmGameStatus() async {
         guard let userId = currentUserId else { return }
 
@@ -233,6 +251,46 @@ class HomeViewModel: ObservableObject {
         hasLoadedRhythmGameStatus = true
     }
     
+    /// Counts new Last.fm plays. If they earned crates, reloads the crates and shows a toast.
+    func syncListening() async {
+        guard ListeningRewards.isEnabled, currentUserId != nil else { return }
+        isListeningWorking = true
+        defer { isListeningWorking = false }
+
+        do {
+            let status = try await LastfmService.shared.sync()
+            applyListeningStatus(status)
+        } catch {
+            print("Error syncing listening: \(error)")
+            if listeningStatus == nil {
+                listeningStatus = try? await LastfmService.shared.fetchStatus()
+            }
+        }
+    }
+
+    /// Opens Last.fm sign-in and links the account.
+    func connectLastfm() async {
+        guard ListeningRewards.isEnabled else { return }
+        isListeningWorking = true
+        defer { isListeningWorking = false }
+
+        do {
+            listeningStatus = try await LastfmService.shared.connect()
+        } catch LastfmLinkError.cancelled {
+            // The player closed the page.
+        } catch {
+            listeningErrorMessage = (error as? LocalizedError)?.errorDescription ?? "Couldn't link Last.fm. Please try again."
+        }
+    }
+
+    func applyListeningStatus(_ status: ListeningStatus) {
+        listeningStatus = status
+        if let grants = status.packsGranted, !grants.isEmpty {
+            listeningPackToast = grants
+            Task { await loadCrates() }
+        }
+    }
+
     func checkLastfmConnection() async {
         guard let userId = currentUserId else { return }
         
@@ -300,21 +358,14 @@ class HomeViewModel: ObservableObject {
             throw NSError(domain: "HomeViewModel", code: -1, userInfo: [NSLocalizedDescriptionKey: "Purchase did not return a crate ID"])
         }
         
-        // Log purchase to AppsFlyer
+        // Crates are bought with coins, not money, so this is a plain event with no revenue.
+        // Real-money revenue is logged by CoinStoreService when a coin purchase is credited.
         let totalPrice = crate.price * quantity
-        AppsFlyerService.shared.logPurchase(
-            revenue: Double(totalPrice),
-            currency: "USD", // Assuming in-game currency is equivalent to USD cents
-            transactionId: "crate_\(crateId)_\(Date().timeIntervalSince1970)",
-            additionalParameters: [
-                "crate_id": crateId,
-                "artist_name": crate.artistName,
-                "quantity": quantity,
-                "price_per_crate": crate.price
-            ]
-        )
-        
-        // Log purchase event
+        EventLogger.log("pack_bought", [
+            "crate_id": .number(Double(crateId)),
+            "quantity": .number(Double(quantity)),
+            "coins": .number(Double(totalPrice)),
+        ])
         AppsFlyerService.shared.logEvent("crate_purchased", withValues: [
             "crate_id": crateId,
             "artist_name": crate.artistName,

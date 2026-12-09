@@ -92,6 +92,8 @@ enum CrateDetailsState: Equatable {
     case grid
     case spinning
     case packReveal
+    /// Face-down cards in a ring: the player spins it and picks the one they keep.
+    case cardRing
     case result
     case error(String)
 }
@@ -105,6 +107,7 @@ class CrateDetailsViewModel: ObservableObject {
     @Published var reelOffset: CGFloat = 0
     @Published var isSpinning: Bool = false
     @Published var isLanding: Bool = false // Replaces isDecelerating - deterministic time-based interpolation
+    @Published var hasLanded: Bool = false // True once the reel has stopped on the winning card
 
     // Track if data has been loaded to prevent re-opening crate
     private var hasLoadedData = false
@@ -126,17 +129,31 @@ class CrateDetailsViewModel: ObservableObject {
     @Published private(set) var dailyDropsOpenedToday: Int?
     @Published private(set) var latestOpenWasPro: Bool?
 
-    var freeDailyDropsRemainingText: String? {
-        guard latestOpenWasPro == false,
-              let dailyDropLimit,
-              let dailyDropsOpenedToday else {
-            return nil
-        }
+    // Card ring (crate-deal / crate-pick): the server deals face-down cards, the player picks one.
+    @Published private(set) var ringCardCount: Int = 0
+    @Published private(set) var pickedRingIndex: Int?
+    @Published private(set) var isPickingCard = false
+    private var dealId: Int?
 
-        let remaining = max(0, dailyDropLimit - dailyDropsOpenedToday)
-        let noun = remaining == 1 ? "drop" : "drops"
-        return "\(remaining) daily \(noun) left today"
-    }
+    // Peeking at the face-down cards before picking (`crate_peek` flag, decided by the server).
+    @Published private(set) var peekState: CratePeekState?
+    /// "index-attribute" of the peek being fetched.
+    @Published private(set) var peekingKey: String?
+    @Published var peekError: String?
+
+    // Drop guess (`soundcheck` flag): after the pick the player names the card's song, and how
+    // fast they do sets its rarity. While `activeGuess` is set the guess screen covers the flow.
+    @Published private(set) var activeGuess: DropGuessState?
+    /// "Named in 1s — Epic", shown with the card when the ring reveals it.
+    @Published private(set) var guessResultLine: String?
+    /// Set when a finished guess is waiting for the ring to reveal its card.
+    @Published private(set) var guessRevealPending = false
+
+    /// Real crates open with the card ring; the debug pack keeps the old grid and reel.
+    var usesCardRing: Bool { !isDebugPackOpening }
+
+    /// False for the debug pack opener, which isn't a real crate.
+    var isRealCrate: Bool { !isDebugPackOpening }
 
     // --- Deterministic Animation Properties ---
     private var spinStartTime: TimeInterval = 0
@@ -284,6 +301,13 @@ class CrateDetailsViewModel: ObservableObject {
         self.loadedPurchaseId = purchaseId
         self.loadedCrateId = crateId
         self.loadedCrate = crate
+
+        // A guess left unfinished (the app was closed mid-guess) comes first: its crate is already
+        // spent, so the player finishes it and gets that card before opening anything else.
+        if await resumePendingGuessIfAny() {
+            hasLoadedData = true
+            return
+        }
         await self.showDefaultOpeningFlow(crateId: crateId)
     }
 
@@ -341,6 +365,7 @@ class CrateDetailsViewModel: ObservableObject {
         // The reel data is already prepared and ready in memory
 
         isSpinning = true
+        hasLanded = false
 
         // Prepare hardware for lower latency
         hapticGenerator.prepare()
@@ -464,8 +489,28 @@ class CrateDetailsViewModel: ObservableObject {
         let generator = UINotificationFeedbackGenerator()
         generator.notificationOccurred(.success)
 
-        withAnimation {
-            state = .result
+        // Rare pulls add one heavy thump, epic pulls add three.
+        let revealLevel = RarityColors.revealLevel(for: winnerDrop?.rarityTier)
+        if revealLevel >= 2 {
+            let heavy = UIImpactFeedbackGenerator(style: .heavy)
+            heavy.prepare()
+            let beats = revealLevel >= 3 ? 3 : 1
+            for beat in 0..<beats {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14 + Double(beat) * 0.16) {
+                    heavy.impactOccurred(intensity: 1.0)
+                }
+            }
+        }
+
+        // Hold on the winning card for a moment (the marker and glow light up in its rarity
+        // color) before moving on to the result screen.
+        hasLanded = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 550_000_000)
+            guard let self, self.state == .spinning else { return }
+            withAnimation {
+                self.state = .result
+            }
         }
     }
 
@@ -477,6 +522,18 @@ class CrateDetailsViewModel: ObservableObject {
 
     func completePackReveal() {
         Task { @MainActor in
+            if usesCardRing {
+                var isDealt = ringCardCount > 0
+                if !isDealt {
+                    isDealt = await dealCardsForRing()
+                }
+                if isDealt {
+                    withAnimation(.easeInOut(duration: 0.35)) {
+                        state = .cardRing
+                    }
+                }
+                return
+            }
             if winnerDrop != nil {
                 await showLegacyReelOpeningFlow(crateId: loadedCrateId ?? loadedCrate?.crateId ?? 0)
             } else {
@@ -490,7 +547,298 @@ class CrateDetailsViewModel: ObservableObject {
             return winnerDrop != nil && !drops.isEmpty
         }
 
-        return await openCrateAfterReveal(advanceToReel: false)
+        return await dealCardsForRing()
+    }
+
+    // MARK: - Card Ring
+
+    /// Asks the server to deal this crate's face-down cards. Waits while the artist's discography
+    /// is still being prepared, like the old open flow.
+    private func dealCardsForRing() async -> Bool {
+        guard let purchaseId = loadedPurchaseId else {
+            state = .error("Invalid crate purchase. Please try again.")
+            return false
+        }
+        if dealId != nil { return true }
+
+        do {
+            var response = try await CrateService.shared.dealCrate(purchaseId: purchaseId)
+            var attempts = 0
+            while response.status == "processing" && attempts < 15 {
+                attempts += 1
+                let delayMs = max(1000, min(response.retryAfterMs ?? 2000, 10_000))
+                try await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
+
+                let statusResponse = try await CrateService.shared.crateOpenStatus(purchaseId: purchaseId)
+                if statusResponse.status == "ready" {
+                    response = try await CrateService.shared.dealCrate(purchaseId: purchaseId)
+                } else {
+                    response = statusResponse
+                }
+            }
+
+            applyArtistContext(rawArtistId: response.artistId, resolvedSpotifyId: response.artistSpotifyId)
+            updateDailyDropStatus(dailyLimit: response.dailyLimit, opensToday: response.opensToday, isPro: response.isPro)
+
+            if response.status == "failed" {
+                return handleFailedCrateResponse(response)
+            }
+            if response.status == "processing" {
+                state = .error("Discography sync is taking longer than expected. Please try again in a few moments.")
+                return false
+            }
+            guard let dealId = response.dealId, let cardCount = response.cardCount, cardCount > 0 else {
+                state = .error("Couldn't deal this crate. Please try again.")
+                return false
+            }
+
+            self.dealId = dealId
+            self.ringCardCount = cardCount
+            self.peekState = response.peek
+            EventLogger.log("pack_opening_started", ["cards": .number(Double(cardCount))])
+            return true
+        } catch {
+            handleCrateOpenError(error)
+            return false
+        }
+    }
+
+    /// True when the server lets the player peek at this deal's face-down cards.
+    var canPeek: Bool { peekState?.enabled == true && pickedRingIndex == nil }
+
+    /// Uncovers one fact about the face-down card at `index`.
+    func peekRingCard(at index: Int, attribute: String) async {
+        guard let dealId, canPeek, peekingKey == nil, !isPickingCard else { return }
+        peekingKey = "\(index)-\(attribute)"
+        peekError = nil
+        defer { peekingKey = nil }
+        do {
+            let response = try await CrateService.shared.peekCard(dealId: dealId, index: index, attribute: attribute)
+            if response.status == "ok", let state = response.state {
+                EventLogger.log("peek_used", [
+                    "attribute": .string(attribute),
+                    "coins": .number(peekState?.nextPeekCost ?? 0),
+                ])
+                peekState = state
+            } else {
+                peekError = response.message ?? "Couldn't peek. Try again."
+            }
+        } catch {
+            peekError = "Couldn't peek. Try again."
+        }
+    }
+
+    /// Keeps the face-down card at `index`. On success every card is face up in `drops`, in the
+    /// order dealt, and `winnerDrop` is the kept one.
+    func pickRingCard(at index: Int) async -> Bool {
+        guard let dealId, pickedRingIndex == nil, !isPickingCard, activeGuess == nil else { return false }
+        isPickingCard = true
+        defer { isPickingCard = false }
+
+        do {
+            let pickResponse = try await CrateService.shared.pickCard(
+                dealId: dealId,
+                index: index,
+                guess: FeatureFlagService.shared.isOn(.soundcheck)
+            )
+            let response = pickResponse.open
+            updateDailyDropStatus(dailyLimit: response.dailyLimit, opensToday: response.opensToday, isPro: response.isPro)
+
+            if response.status == "failed" {
+                return handleFailedCrateResponse(response)
+            }
+            if pickResponse.isGuessing {
+                // The crate is spent but the card isn't revealed: the guess decides its rarity.
+                // The ring waits (returns false) and reveals once the guess has finished.
+                EventLogger.log("card_picked", ["guess": .bool(true)])
+                await startDropGuess(pickResponse)
+                return false
+            }
+            guard let cards = response.cards, !cards.isEmpty else {
+                state = .error("No drops returned from crate.")
+                return false
+            }
+
+            let picked = response.pickedIndex ?? index
+            let crateArtistName = loadedCrate?.artistName ?? artistName ?? ""
+            drops = cards.enumerated().map { offset, card in
+                let rank = card.rarityScore ?? card.rank ?? 0.0
+                let isWinner = offset == picked
+                return CrateDropUI(
+                    id: card.trackId,
+                    trackName: card.title,
+                    artistName: card.artistName ?? crateArtistName,
+                    imageUrl: card.coverUrl,
+                    rarityTier: card.rarity?.lowercased() ?? getRarityFromRank(rank),
+                    backgroundColor: card.backgroundColor ?? "#23243A",
+                    borderColor: card.borderColor ?? "#7F6CFF",
+                    isWinner: isWinner,
+                    craftNumber: isWinner ? (card.craftNumber ?? response.craftNumber) : nil
+                )
+            }
+            winnerDrop = drops.indices.contains(picked) ? drops[picked] : drops.first(where: { $0.isWinner })
+            collectedTrackId = winnerDrop?.id
+            hasFinalizedOpening = true
+            pickedRingIndex = picked
+            EventLogger.log("card_picked", ["guess": .bool(false)])
+            EventLogger.log("card_kept", [
+                "rarity": .string(winnerDrop?.rarityTier ?? ""),
+                "guess": .bool(false),
+            ])
+
+            let urls = drops.compactMap { $0.imageUrl }.compactMap { URL(string: $0) }
+            Task { await ImagePrefetcher.shared.prefetch(urls) }
+            return true
+        } catch {
+            handleCrateOpenError(error)
+            return false
+        }
+    }
+
+    func finishCardRing() {
+        withAnimation {
+            state = .result
+        }
+    }
+
+    // MARK: - Drop Guess
+
+    private func startDropGuess(_ response: CratePickResponse) async {
+        var guess = response.state
+        if guess == nil, let guessId = response.guessId {
+            guess = try? await DropGuessService.state(guessId: guessId)
+        }
+        guard let guess else {
+            state = .error("Couldn't start naming this song. Open the crate again to carry on.")
+            return
+        }
+        _ = DropGuessResume.claim(guess.guessId)
+        if guess.isFinished {
+            completeDropGuess(guess)
+        } else {
+            EventLogger.log("guess_started")
+            withAnimation(.easeInOut(duration: 0.3)) {
+                activeGuess = guess
+            }
+        }
+    }
+
+    /// Opens the guess screen for an unfinished guess, if the player has one. True when it did.
+    private func resumePendingGuessIfAny() async -> Bool {
+        guard let pending = await DropGuessService.pendingIfEnabled(),
+              DropGuessResume.claim(pending.guessId) else {
+            return false
+        }
+        // The guess may be for another artist's crate: show that artist on the cards and result.
+        if let name = pending.artistName {
+            artistName = name
+        }
+        if pending.isFinished {
+            completeDropGuess(pending)
+        } else {
+            activeGuess = pending
+        }
+        return true
+    }
+
+    /// The guess has ended and the server has granted the card: lay out the crate's cards face up
+    /// as a normal pick would, so the ring reveals the kept one and the flow carries on to the
+    /// result as before.
+    func completeDropGuess(_ guess: DropGuessState) {
+        DropGuessResume.release(guess.guessId)
+        guard let card = guess.card else {
+            activeGuess = nil
+            state = .error("Your card is saved, but we couldn't show it. You'll find it in your collection.")
+            return
+        }
+
+        let crateArtistName = guess.artistName ?? card.artistName
+        let cards = guess.cards ?? []
+        let picked = cards.isEmpty ? 0 : min(max(guess.cardIndex ?? 0, 0), cards.count - 1)
+        let winner = CrateDropUI(
+            id: card.trackId,
+            trackName: card.title,
+            artistName: card.artistName,
+            imageUrl: card.coverUrl,
+            rarityTier: card.rarity.lowercased(),
+            backgroundColor: card.backgroundColor ?? "#23243A",
+            borderColor: card.borderColor ?? "#7F6CFF",
+            isWinner: true,
+            craftNumber: card.craftNumber
+        )
+
+        if cards.isEmpty {
+            drops = [winner]
+        } else {
+            drops = cards.enumerated().map { offset, item in
+                // The kept card comes from the grant itself: its rarity is the one the guess earned.
+                if offset == picked { return winner }
+                let rank = item.rarityScore ?? item.rank ?? 0.0
+                return CrateDropUI(
+                    id: item.trackId,
+                    trackName: item.title,
+                    artistName: item.artistName ?? crateArtistName,
+                    imageUrl: item.coverUrl,
+                    rarityTier: item.rarity?.lowercased() ?? getRarityFromRank(rank),
+                    backgroundColor: item.backgroundColor ?? "#23243A",
+                    borderColor: item.borderColor ?? "#7F6CFF",
+                    isWinner: false,
+                    craftNumber: nil
+                )
+            }
+        }
+
+        if ringCardCount != drops.count {
+            ringCardCount = drops.count
+        }
+        winnerDrop = drops[picked]
+        collectedTrackId = card.trackId
+        if let spotifyId = card.artistSpotifyId, !spotifyId.isEmpty, loadedCrate?.artistName != crateArtistName {
+            // A resumed guess from another artist's crate: point Collect at that artist.
+            artistId = nil
+            artistSpotifyId = nil
+            applyArtistContext(rawArtistId: spotifyId, resolvedSpotifyId: spotifyId)
+        }
+        hasFinalizedOpening = true
+        pickedRingIndex = picked
+        var guessProps: [String: EventLogger.Value] = ["status": .string(guess.status)]
+        if let solvedStage = guess.solvedStage {
+            guessProps["solved_stage"] = .number(Double(solvedStage))
+        }
+        EventLogger.log("guess_finished", guessProps)
+        EventLogger.log("card_kept", ["rarity": .string(card.rarity.lowercased()), "guess": .bool(true)])
+        guessResultLine = guess.resultLine
+        guessRevealPending = true
+
+        let urls = drops.compactMap { $0.imageUrl }.compactMap { URL(string: $0) }
+        Task { await ImagePrefetcher.shared.prefetch(urls) }
+
+        withAnimation(.easeInOut(duration: 0.3)) {
+            activeGuess = nil
+            // The card grid is already up when it was dealt out of the pack (state .packReveal).
+            if state != .cardRing && state != .packReveal {
+                state = .cardRing
+            }
+        }
+    }
+
+    /// The ring has started revealing the guessed card.
+    func consumeGuessReveal() {
+        guessRevealPending = false
+    }
+
+    private func handleFailedCrateResponse(_ response: CrateOpenResponse) -> Bool {
+        if response.code == "daily_lootbox_limit_reached" {
+            EventLogger.log("daily_limit_reached")
+            SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
+                Task { @MainActor in
+                    self.shouldDismiss = true
+                }
+            }
+            return false
+        }
+        state = .error(response.message ?? "Unable to open this crate.")
+        return false
     }
 
     private func openCrateAfterReveal(advanceToReel: Bool) async -> Bool {
@@ -529,6 +877,7 @@ class CrateDetailsViewModel: ObservableObject {
                 hasFinalizedOpening = false
                 if openResponse.code == "daily_lootbox_limit_reached" {
                     await MainActor.run {
+                        EventLogger.log("daily_limit_reached")
                         SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
                             Task { @MainActor in
                                 self.shouldDismiss = true
@@ -636,6 +985,7 @@ class CrateDetailsViewModel: ObservableObject {
 
         if isDailyLimitError {
             print("✅ Daily lootbox limit error detected - forcing paywall presentation")
+            EventLogger.log("daily_limit_reached")
             SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
                 Task { @MainActor in
                     self.shouldDismiss = true
@@ -946,10 +1296,22 @@ class CrateDetailsViewModel: ObservableObject {
 
 struct CrateDetailsView: View {
     let crate: PurchasedCrate
+    /// Set by the onboarding tutorial. The screen then shows tutorial captions and, instead of
+    /// closing itself, reports whether the pack was opened so the tutorial can move on.
+    var onTutorialFinished: ((_ opened: Bool) -> Void)? = nil
+    /// Onboarding tutorial: the guess is explained once before its first clip plays.
+    @State private var guessIntroSeen = false
+    /// The first time a pack is opened on this device, the steps are explained first.
+    @State private var showOpeningTutorial = false
     @StateObject private var viewModel = CrateDetailsViewModel()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.hideTabBar) private var hideTabBar
     @State private var notificationObserver: NSObjectProtocol?
+
+    /// The pack artist's catalogue id, when the pack carries a plain numeric one.
+    private var catalogueArtistId: String? {
+        PackOpeningTutorial.catalogueId(from: crate.artistSpotifyId)
+    }
 
     var body: some View {
         ZStack {
@@ -963,33 +1325,78 @@ struct CrateDetailsView: View {
                 GridView(viewModel: viewModel)
             case .spinning:
                 ReelView(viewModel: viewModel)
+            case .cardRing:
+                CardGridPickerView(viewModel: viewModel, artistName: viewModel.artistName ?? crate.artistName, artistImageUrl: crate.artistImage)
             case .packReveal:
                 Pack3DRevealView(
                     viewModel: viewModel,
                     packImageUrl: crate.artistImage,
                     packArtistName: crate.artistName,
-                    onClose: {
-                        dismiss()
-                        showFirstCratePaywallIfNeeded()
-                    }
+                    onClose: { close(opened: false) },
+                    isTutorial: onTutorialFinished != nil
                 )
             case .result:
                 ResultView(
                     viewModel: viewModel,
-                    onDismiss: {
-                        dismiss()
-                        showFirstCratePaywallIfNeeded()
-                    },
-                    parentDismiss: {
-                        dismiss()
-                        showFirstCratePaywallIfNeeded()
-                    }
+                    onDismiss: { close(opened: true) },
+                    parentDismiss: { close(opened: true) },
+                    isTutorial: onTutorialFinished != nil
                 )
             case .error(let message):
                 ErrorView(message: message, onDismiss: {
-                    dismiss()
+                    if let onTutorialFinished {
+                        onTutorialFinished(false)
+                    } else {
+                        dismiss()
+                    }
                 })
             }
+
+            // Drop guess: name the picked card's song before it is revealed.
+            if let guess = viewModel.activeGuess {
+                if onTutorialFinished != nil, !guessIntroSeen, guess.isPlaying {
+                    // The stage clock starts with the first clip, so nothing is lost by reading.
+                    DropGuessTutorialIntro(state: guess) {
+                        withAnimation(.easeInOut(duration: 0.25)) { guessIntroSeen = true }
+                    }
+                    .transition(.opacity)
+                    .zIndex(20)
+                } else {
+                    DropGuessView(state: guess) { finished in
+                        viewModel.completeDropGuess(finished)
+                    }
+                    .id(guess.guessId)
+                    .transition(.opacity)
+                    .zIndex(20)
+                }
+            }
+
+            if showOpeningTutorial {
+                PackOpeningTutorialView(
+                    artistName: crate.artistName,
+                    artistImage: crate.artistImage,
+                    catalogueArtistId: catalogueArtistId,
+                    includesGuess: FeatureFlagService.shared.isOn(.soundcheck)
+                ) {
+                    PackOpeningTutorial.markSeen()
+                    withAnimation(.easeInOut(duration: 0.3)) { showOpeningTutorial = false }
+                }
+                .transition(.opacity)
+                .zIndex(40)
+            }
+        }
+        .task {
+            // The onboarding tutorial walks through the opening itself, with captions.
+            if onTutorialFinished != nil {
+                PackOpeningTutorial.markSeen()
+                return
+            }
+            guard !PackOpeningTutorial.isSeen, !crate.isOpened else { return }
+            let onboarding = OnboardingService.shared
+            if !onboarding.isEnabled { await onboarding.loadConfig() }
+            guard onboarding.isEnabled, viewModel.activeGuess == nil else { return }
+            if case .result = viewModel.state { return }
+            showOpeningTutorial = true
         }
         .navigationBarHidden(true)
         .opacity(viewModel.shouldHideForNavigation ? 0 : 1) // Hide when being dismissed for navigation
@@ -1009,6 +1416,12 @@ struct CrateDetailsView: View {
                     // This ensures we go back to HomeView
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                         dismiss()
+                        // The player collected the card and came back: the pack was opened.
+                        EventLogger.log("crate_opened", [
+                            "tutorial": .bool(onTutorialFinished != nil),
+                            "collected": .bool(true),
+                        ])
+                        if onTutorialFinished == nil { showFirstCratePaywallIfNeeded() }
                     }
                 }
             }
@@ -1029,15 +1442,40 @@ struct CrateDetailsView: View {
         }
         .onChange(of: viewModel.shouldDismiss) { shouldDismiss in
             if shouldDismiss {
-                dismiss()
+                if let onTutorialFinished {
+                    onTutorialFinished(viewModel.winnerDrop != nil)
+                } else {
+                    dismiss()
+                }
             }
         }
     }
 
-    /// After the first crate the player has opened, show the "first_crate_opened" paywall once.
+    /// Leaves the screen. In the tutorial the paywall waits and the tutorial takes over.
+    private func close(opened: Bool) {
+        if opened {
+            EventLogger.log("crate_opened", ["tutorial": .bool(onTutorialFinished != nil)])
+        } else {
+            // Left without opening it. Once dealt, the cards wait for next time.
+            EventLogger.log("pack_opening_left", [
+                "dealt": .bool(viewModel.ringCardCount > 0),
+                "tutorial": .bool(onTutorialFinished != nil),
+            ])
+        }
+        if let onTutorialFinished {
+            onTutorialFinished(opened)
+            return
+        }
+        dismiss()
+        showFirstCratePaywallIfNeeded()
+    }
+
+    /// After a pack is opened, a player without Pro is offered it: once per launch when the
+    /// after-drop rule is on, otherwise only after the first pack ever ("first_crate_opened").
     /// It waits a moment so the dismiss animation finishes before the paywall appears.
     private func showFirstCratePaywallIfNeeded() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if MainActor.assumeIsolated({ NativePaywallPresenter.presentAfterDrop() }) { return }
             SuperwallManager.shared.registerFirstTime(placement: "first_crate_opened")
         }
     }
@@ -1226,6 +1664,7 @@ struct ReelView: View {
             ReelStrip(
                 drops: viewModel.reelDrops,
                 offset: viewModel.reelOffset,
+                landedRarity: viewModel.hasLanded ? viewModel.winnerDrop?.rarityTier : nil,
                 onSizeChange: { width in
                     viewModel.updateScreenWidth(width)
                 }
@@ -1237,8 +1676,8 @@ struct ReelView: View {
             // Stop Button - Extracted to prevent recalculation
             // Disable button during landing phase
             StopButton(action: { viewModel.stopSpin() })
-                .disabled(viewModel.isLanding)
-                .opacity(viewModel.isLanding ? 0.5 : 1.0)
+                .disabled(viewModel.isLanding || viewModel.hasLanded)
+                .opacity(viewModel.isLanding || viewModel.hasLanded ? 0.5 : 1.0)
         }
     }
 }
@@ -1249,7 +1688,14 @@ struct ReelView: View {
 struct ReelStrip: View {
     let drops: [CrateDropUI]
     let offset: CGFloat
+    /// The winning card's rarity once the reel has stopped on it; nil while it is still moving.
+    var landedRarity: String? = nil
     var onSizeChange: ((CGFloat) -> Void)? = nil
+
+    private var markerColor: Color {
+        guard let landedRarity else { return .white }
+        return RarityColors.swiftUIColor(for: landedRarity)
+    }
 
     var body: some View {
         ZStack {
@@ -1276,16 +1722,37 @@ struct ReelStrip: View {
             }
             .clipped()
 
-            // Yellow indicator overlay - centered horizontally, overlapping cards
-            VStack {
-                Rectangle()
-                    .fill(Color.yellow)
-                    .frame(width: 4, height: 240)
-                    .shadow(color: .black.opacity(0.5), radius: 2)
+            // Cards fade into the screen edges instead of being cut off
+            LinearGradient(
+                gradient: Gradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .clear, location: 0.14),
+                    .init(color: .clear, location: 0.86),
+                    .init(color: .black, location: 1)
+                ]),
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .allowsHitTesting(false)
+
+            // Center marker: white while spinning, the winner's rarity color once it lands
+            VStack(spacing: 0) {
+                Image(systemName: "arrowtriangle.down.fill")
+                    .font(.system(size: 14))
+                Capsule()
+                    .frame(width: 3, height: 232)
+                Image(systemName: "arrowtriangle.up.fill")
+                    .font(.system(size: 14))
             }
+            .foregroundColor(markerColor)
+            .shadow(color: markerColor.opacity(0.8), radius: landedRarity == nil ? 4 : 12)
+            .animation(.easeOut(duration: 0.3), value: landedRarity)
             .frame(maxWidth: .infinity)
             .allowsHitTesting(false) // Allow touches to pass through to cards
         }
+        .background(
+            RarityRevealGlow(rarityTier: landedRarity, isActive: landedRarity != nil, diameter: 380)
+        )
         .padding(.vertical, 25) // Increased padding to account for epic aura blur (25px) and scale expansion
     }
 }
@@ -1315,7 +1782,7 @@ struct StopButton: View {
     var body: some View {
         Button(action: action) {
             Text("STOP")
-                .font(.system(size: 18, weight: .bold))
+                .font(.monumentExtended(size: 18))
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 60)
@@ -1366,6 +1833,8 @@ struct Pack3DRevealView: View {
     let packImageUrl: String?
     let packArtistName: String
     let onClose: () -> Void
+    /// Onboarding tutorial: a caption explains each stage.
+    var isTutorial = false
 
     @State private var phase: Pack3DRevealPhase = .idle
     @State private var dragOffset: CGSize = .zero
@@ -1375,6 +1844,8 @@ struct Pack3DRevealView: View {
     @State private var isPreparingPack = false
     @State private var previewOrderSignature = ""
     @State private var previewOrder: [UUID] = []
+    /// The face-down cards have come out of the torn pack into the grid.
+    @State private var showCardGrid = false
 
     private var tilt: CGPoint {
         CGPoint(
@@ -1446,6 +1917,19 @@ struct Pack3DRevealView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
+            // Once the pack is open, a glow in the pulled card's rarity color hints at what's inside.
+            // It is drawn as an overlay because it is wider than the screen: placed straight into
+            // this stack it widened the stack, and everything else here (the card grid) was then
+            // laid out to that width and ran off both sides of the screen.
+            Color.clear
+                .overlay(
+                    RarityRevealGlow(
+                        rarityTier: viewModel.winnerDrop?.rarityTier,
+                        isActive: phase == .opening && viewModel.winnerDrop != nil
+                    )
+                )
+                .allowsHitTesting(false)
+
             let configuration = Pack3DConfiguration(
                 imageUrl: packImageUrl,
                 prizeImageUrl: nil,
@@ -1459,6 +1943,15 @@ struct Pack3DRevealView: View {
                 .onAppear {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.45)
                 }
+
+            if showCardGrid {
+                CardGridPickerView(
+                    viewModel: viewModel,
+                    artistName: viewModel.artistName ?? packArtistName,
+                    artistImageUrl: packImageUrl,
+                    emergesFromPack: true
+                )
+            }
 
             if canClose {
                 VStack {
@@ -1511,11 +2004,36 @@ struct Pack3DRevealView: View {
             }
         }
         .transition(.opacity)
+        .overlay(alignment: .top) {
+            if isTutorial, let tutorialText {
+                TutorialCaption(step: "Step 1 of 2", text: tutorialText)
+                    .padding(.top, 64)
+                    .transition(.opacity)
+                    .id(tutorialText)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: tutorialText)
         .onAppear {
             refreshPreviewOrder()
         }
         .onChange(of: viewModel.drops) { _ in
             refreshPreviewOrder()
+        }
+    }
+
+    /// What to do right now, for the onboarding tutorial. Nil once the cards are out: the card
+    /// picker has its own instructions and needs the space.
+    private var tutorialText: String? {
+        if showCardGrid { return nil }
+        switch phase {
+        case .idle:
+            return isPreparingPack
+                ? "Shuffling your cards..."
+                : "This is your pack. Tap it to start opening it."
+        case .tearPrompt, .tearing:
+            return "Swipe along the dotted line to tear the top off."
+        case .tornOff, .opening:
+            return "Here come your cards."
         }
     }
 
@@ -1573,6 +2091,11 @@ struct Pack3DRevealView: View {
                 .scaleEffect(tearZoomScale)
                 .offset(y: tearZoomOffsetY)
                 .animation(.spring(response: 0.42, dampingFraction: 0.82), value: isZoomedForTear)
+                // The stack of cards rises out of the pack, and the empty pack drops away.
+                .offset(y: showCardGrid ? geometry.size.height * 0.85 : 0)
+                .opacity(showCardGrid ? 0 : 1)
+                .animation(.easeIn(duration: 0.5).delay(0.18), value: showCardGrid)
+                .allowsHitTesting(!showCardGrid)
 
                 if phase == .tearPrompt {
                     Text("Trace the tear line")
@@ -1627,8 +2150,17 @@ struct Pack3DRevealView: View {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.85)
         Task { @MainActor in
             refreshPreviewOrder()
-            try? await Task.sleep(nanoseconds: 720_000_000)
-            beginOpening()
+            if viewModel.usesCardRing {
+                // Once the torn top has flown off, the face-down cards come out of the pack into
+                // the grid, where the player picks one.
+                try? await Task.sleep(nanoseconds: 380_000_000)
+                guard !hasCompleted else { return }
+                hasCompleted = true
+                showCardGrid = true
+            } else {
+                try? await Task.sleep(nanoseconds: 720_000_000)
+                beginOpening()
+            }
         }
     }
 
@@ -2037,32 +2569,83 @@ private struct FingerTraceDemo: View {
     }
 }
 
+/// Stops its scene while it isn't on screen, so packs in lists don't keep animating off screen.
+final class PackSCNView: SCNView {
+    /// Something covers the pack (a full screen game, say): it stops moving and stops drawing,
+    /// so it takes no frames from what is in front of it.
+    var isCovered = false {
+        didSet { if isCovered != oldValue { applyPause() } }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        applyPause()
+    }
+
+    private func applyPause() {
+        scene?.isPaused = window == nil || isCovered
+    }
+}
+
 struct SceneKitPackView: UIViewRepresentable {
     let configuration: Pack3DConfiguration
     let phase: Pack3DRevealPhase
     let tilt: CGPoint
+    /// A pack shown in a list or popup: it never opens, so it skips the cards inside and renders
+    /// more cheaply.
+    var isThumbnail = false
+    /// Another screen is in front of the pack: it stops animating and drawing until uncovered.
+    var isCovered = false
 
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(isThumbnail: isThumbnail)
     }
 
     func makeUIView(context: Context) -> SCNView {
-        let view = SCNView()
+        let view = PackSCNView()
         view.backgroundColor = .clear
         view.allowsCameraControl = false
         view.autoenablesDefaultLighting = false
-        view.antialiasingMode = .multisampling4X
+        view.antialiasingMode = isThumbnail ? .multisampling2X : .multisampling4X
         view.scene = context.coordinator.makeScene()
         context.coordinator.apply(configuration: configuration)
+        view.isCovered = isCovered
         return view
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.apply(configuration: configuration)
         context.coordinator.apply(phase: phase, tilt: tilt)
+        (view as? PackSCNView)?.isCovered = isCovered
+    }
+
+    static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {
+        view.scene?.isPaused = true
     }
 
     final class Coordinator {
+        private let isThumbnail: Bool
+        /// Textures that are the same for every pack (gloss, bands, edges), drawn once.
+        private static var sharedTextures: [String: UIImage] = [:]
+        /// This pack's label textures, by whether the top brand is included.
+        private var labelTextures: [String: UIImage] = [:]
+        private var currentLabelKey: String?
+        private var appliedLabelIncludesTopBrand: Bool?
+        private var appliedTornTopLabelKey: String?
+        private var surfaceIsTorn: Bool?
+        private var lastTilt: CGPoint?
+
+        init(isThumbnail: Bool = false) {
+            self.isThumbnail = isThumbnail
+        }
+
+        private func sharedTexture(_ key: String, _ make: () -> UIImage) -> UIImage {
+            if let texture = Self.sharedTextures[key] { return texture }
+            let texture = make()
+            Self.sharedTextures[key] = texture
+            return texture
+        }
+
         private let scene = SCNScene()
         private let packNode = SCNNode()
         private let prizeCardNode = SCNNode()
@@ -2137,6 +2720,8 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         func apply(configuration: Pack3DConfiguration) {
+            // SwiftUI calls this on every update (each finger movement while tilting or tearing).
+            guard configuration != currentConfiguration else { return }
             let tint = UIColor(red: 0.12, green: 0.12, blue: 0.15, alpha: 1)
             let textureKey = [
                 configuration.imageUrl ?? "__pack_fallback__",
@@ -2147,8 +2732,15 @@ struct SceneKitPackView: UIViewRepresentable {
                 configuration.cardPreviews.map { "\($0.id):\($0.imageUrl ?? "")" }.joined(separator: ",")
             ].joined(separator: "|")
             currentConfiguration = configuration
-            setPackLabels(configuration)
-            setTornTopLabel(configuration)
+            let labelKey = "\(configuration.title)|\(configuration.artistName)|\(configuration.showsPackLabels)"
+            if labelKey != currentLabelKey {
+                currentLabelKey = labelKey
+                labelTextures.removeAll()
+                let includesTopBrand = appliedLabelIncludesTopBrand ?? true
+                appliedLabelIncludesTopBrand = nil
+                setPackLabels(configuration, includesTopBrand: includesTopBrand)
+                setTornTopLabel(configuration)
+            }
             if currentTextureKey != textureKey {
                 currentTextureKey = textureKey
                 let fallback = fallbackImage(for: configuration, tint: tint)
@@ -2156,7 +2748,7 @@ struct SceneKitPackView: UIViewRepresentable {
                 setPrizeCardImages(previews: configuration.cardPreviews, images: [:], fallbackImage: nil, configuration: configuration)
 
                 let packImageUrl = configuration.imageUrl
-                let prizeImageUrl = configuration.prizeImageUrl
+                let prizeImageUrl = isThumbnail ? nil : configuration.prizeImageUrl
                 let hasPreviewImageUrl = configuration.cardPreviews.contains { $0.imageUrl?.isEmpty == false }
                 guard (packImageUrl?.isEmpty == false) || (prizeImageUrl?.isEmpty == false) || hasPreviewImageUrl else { return }
 
@@ -2217,14 +2809,17 @@ struct SceneKitPackView: UIViewRepresentable {
 
         func apply(phase: Pack3DRevealPhase, tilt: CGPoint) {
             if phase != currentPhase {
+                // Once the tear view is set up, tracing only moves the tilt and the gloss.
+                let wasTracing = currentPhase.isTraceActive
                 currentPhase = phase
+                lastTilt = nil
                 switch phase {
                 case .idle:
                     applyIdleAnimation()
                 case .tearPrompt:
-                    applyTearPromptAnimation(progress: 0)
+                    if wasTracing { updateTearProgress(0) } else { applyTearPromptAnimation(progress: 0) }
                 case let .tearing(progress):
-                    applyTearPromptAnimation(progress: progress)
+                    if wasTracing { updateTearProgress(progress) } else { applyTearPromptAnimation(progress: progress) }
                 case .tornOff:
                     applyTornOffAnimation()
                 case .opening:
@@ -2232,12 +2827,8 @@ struct SceneKitPackView: UIViewRepresentable {
                 }
             }
 
-            if case let .tearing(progress) = phase {
-                applyTearPromptAnimation(progress: progress)
-                return
-            }
-
-            guard phase == .idle else { return }
+            guard phase == .idle, tilt != lastTilt else { return }
+            lastTilt = tilt
             SCNTransaction.begin()
             SCNTransaction.animationDuration = 0.12
             packNode.eulerAngles = SCNVector3(
@@ -2260,7 +2851,9 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func buildPack() {
-            buildPrizeCard()
+            if !isThumbnail {
+                buildPrizeCard()
+            }
 
             frontImageNode.geometry = makeRectangleGeometry(width: packWidth, height: packHeight)
             frontImageNode.position = SCNVector3(0, 0, 0.001)
@@ -2269,7 +2862,7 @@ struct SceneKitPackView: UIViewRepresentable {
 
             buildWrapperOverlays()
             buildTornOpeningMask()
-            buildPackWipeSlices()
+            // The diagonal-wipe slices aren't built: no opening uses them any more.
 
             labelOverlayNode.geometry = makeRectangleGeometry(width: packWidth, height: packHeight)
             labelOverlayNode.position = SCNVector3(0, 0, 0.003)
@@ -2652,7 +3245,9 @@ struct SceneKitPackView: UIViewRepresentable {
             material.writesToDepthBuffer = false
             material.transparency = 1
             frontImageNode.geometry?.firstMaterial = material
-            setPackWipeSliceTexture(makePackCompositeTexture(from: texture ?? image, configuration: configuration))
+            if !packWipeSliceNodes.isEmpty {
+                setPackWipeSliceTexture(makePackCompositeTexture(from: texture ?? image, configuration: configuration))
+            }
 
             #if DEBUG
             if let texture {
@@ -2674,6 +3269,7 @@ struct SceneKitPackView: UIViewRepresentable {
             fallbackImage: UIImage?,
             configuration: Pack3DConfiguration
         ) {
+            guard !isThumbnail else { return }
             let fallbackTexture = makePrizeCardTexture(from: fallbackImage, configuration: configuration)
             let textures: [UIImage]
             if previews.isEmpty {
@@ -2748,6 +3344,8 @@ struct SceneKitPackView: UIViewRepresentable {
                 hostingController.view.layoutIfNeeded()
                 textures[id] = renderHostedCardTexture(hostingController.view, size: size)
                 hostingController.view.removeFromSuperview()
+                // One card per frame, so the pack keeps moving while they're drawn.
+                try? await Task.sleep(nanoseconds: 17_000_000)
             }
             return textures
         }
@@ -2807,11 +3405,17 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func setPackLabels(_ configuration: Pack3DConfiguration, includesTopBrand: Bool) {
-            let material = transparentTextureMaterial(makeLabelOverlayTexture(configuration, includesTopBrand: includesTopBrand))
-            labelOverlayNode.geometry?.firstMaterial = material
+            guard appliedLabelIncludesTopBrand != includesTopBrand else { return }
+            appliedLabelIncludesTopBrand = includesTopBrand
+            let key = "overlay|\(includesTopBrand)"
+            let texture = labelTextures[key] ?? makeLabelOverlayTexture(configuration, includesTopBrand: includesTopBrand)
+            labelTextures[key] = texture
+            labelOverlayNode.geometry?.firstMaterial = transparentTextureMaterial(texture)
         }
 
         private func setTornTopLabel(_ configuration: Pack3DConfiguration) {
+            guard appliedTornTopLabelKey != currentLabelKey else { return }
+            appliedTornTopLabelKey = currentLabelKey
             tornTopNode.geometry?.firstMaterial = bandMaterial(
                 image: makeTopBandTextureWithBrand(configuration)
             )
@@ -3063,7 +3667,7 @@ struct SceneKitPackView: UIViewRepresentable {
                 innerBorder.lineWidth = 3
                 innerBorder.stroke()
 
-                let rarityText = preview.rarityTier.uppercased()
+                let rarityText = RarityColors.displayName(for: preview.rarityTier).uppercased()
                 let rarityAttributes: [NSAttributedString.Key: Any] = [
                     .font: UIFont.systemFont(ofSize: 20, weight: .heavy),
                     .foregroundColor: border,
@@ -3126,16 +3730,7 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func rarityColor(_ rarity: String) -> UIColor {
-            switch rarity.lowercased() {
-            case "epic":
-                return UIColor(red: 0.74, green: 0.42, blue: 1, alpha: 1)
-            case "rare":
-                return UIColor(red: 1, green: 0.78, blue: 0.24, alpha: 1)
-            case "uncommon":
-                return UIColor(red: 0.62, green: 0.82, blue: 1, alpha: 1)
-            default:
-                return UIColor(red: 0.78, green: 0.55, blue: 0.32, alpha: 1)
-            }
+            RarityColors.uiColor(for: rarity)
         }
 
         private func drawAspectFill(_ image: UIImage, in rect: CGRect) {
@@ -3257,6 +3852,11 @@ struct SceneKitPackView: UIViewRepresentable {
             tornOpeningEdgeNode.isHidden = true
             tornOpeningEdgeNode.opacity = 0
 
+            updateTearProgress(progress)
+        }
+
+        /// The only part of the tear view that follows the finger: the pack's lean and the gloss.
+        private func updateTearProgress(_ progress: CGFloat) {
             let clampedProgress = max(0, min(1, progress))
             SCNTransaction.begin()
             SCNTransaction.animationDuration = 0.16
@@ -3459,6 +4059,8 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func setPackSurfaceGeometry(tornTop: Bool) {
+            guard surfaceIsTorn != tornTop else { return }
+            surfaceIsTorn = tornTop
             let surfaceGeometry = tornTop
                 ? makeTornRemainingPackGeometry(width: packWidth, height: packHeight)
                 : makeRectangleGeometry(width: packWidth, height: packHeight)
@@ -4011,6 +4613,10 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func makeTornEdgeTexture() -> UIImage {
+            sharedTexture("tornEdge") { drawTornEdgeTexture() }
+        }
+
+        private func drawTornEdgeTexture() -> UIImage {
             let size = CGSize(width: 700, height: 36)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
@@ -4052,6 +4658,10 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func makeTopTearEdgeTexture() -> UIImage {
+            sharedTexture("topTearEdge") { drawTopTearEdgeTexture() }
+        }
+
+        private func drawTopTearEdgeTexture() -> UIImage {
             let size = CGSize(width: 700, height: 36)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
@@ -4093,6 +4703,12 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func makeBandTexture(size: CGSize, baseColor: UIColor, topHighlight: Bool) -> UIImage {
+            sharedTexture("band|\(size.width)x\(size.height)|\(topHighlight)|\(baseColor)") {
+                drawBandTexture(size: size, baseColor: baseColor, topHighlight: topHighlight)
+            }
+        }
+
+        private func drawBandTexture(size: CGSize, baseColor: UIColor, topHighlight: Bool) -> UIImage {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.opaque = false
@@ -4144,6 +4760,10 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func makeEdgeTexture(isLeft: Bool) -> UIImage {
+            sharedTexture("edge|\(isLeft)") { drawEdgeTexture(isLeft: isLeft) }
+        }
+
+        private func drawEdgeTexture(isLeft: Bool) -> UIImage {
             let size = CGSize(width: 64, height: 1000)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
@@ -4359,6 +4979,10 @@ struct SceneKitPackView: UIViewRepresentable {
         }
 
         private func makeGlossTexture() -> UIImage {
+            sharedTexture("gloss") { drawGlossTexture() }
+        }
+
+        private func drawGlossTexture() -> UIImage {
             let size = CGSize(width: 768, height: 768)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
@@ -4464,20 +5088,104 @@ struct SceneKitPackView: UIViewRepresentable {
     }
 }
 
-private extension UIColor {
-    static func rarityPackTint(_ rarity: String) -> UIColor {
-        switch normalizeRarity(rarity) {
-        case "epic":
-            return UIColor(red: 0.96, green: 0.25, blue: 0.78, alpha: 1)
-        case "rare":
-            return UIColor(red: 1.0, green: 0.76, blue: 0.24, alpha: 1)
-        case "uncommon", "silver":
-            return UIColor(red: 0.72, green: 0.78, blue: 0.86, alpha: 1)
-        case "bronze":
-            return UIColor(red: 0.75, green: 0.46, blue: 0.24, alpha: 1)
-        default:
-            return UIColor(red: 0.42, green: 0.38, blue: 0.62, alpha: 1)
+/// A soft glow in the rarity's color, drawn behind a pack or card. Higher rarities glow brighter,
+/// and rare and epic also pulse.
+struct RarityRevealGlow: View {
+    let rarityTier: String?
+    let isActive: Bool
+    var diameter: CGFloat = 520
+
+    @State private var pulsing = false
+
+    private var level: Int { RarityColors.revealLevel(for: rarityTier) }
+
+    private var peakOpacity: Double {
+        switch level {
+        case 3: return 0.62
+        case 2: return 0.5
+        case 1: return 0.34
+        default: return 0.22
         }
+    }
+
+    var body: some View {
+        let color = RarityColors.swiftUIColor(for: rarityTier)
+
+        RadialGradient(
+            gradient: Gradient(stops: [
+                .init(color: color.opacity(peakOpacity), location: 0),
+                .init(color: color.opacity(peakOpacity * 0.35), location: 0.45),
+                .init(color: .clear, location: 1)
+            ]),
+            center: .center,
+            startRadius: 0,
+            endRadius: diameter / 2
+        )
+        .frame(width: diameter, height: diameter)
+        .scaleEffect(pulsing ? 1.08 : 0.94)
+        .opacity(isActive ? 1 : 0)
+        .animation(.easeOut(duration: 0.5), value: isActive)
+        .allowsHitTesting(false)
+        .onAppear {
+            guard level >= 2 else { return }
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                pulsing = true
+            }
+        }
+    }
+}
+
+/// A one-time burst of sparks in the rarity's color, shown for rare and epic pulls only.
+struct RarityBurst: View {
+    let rarityTier: String?
+
+    @State private var fired = false
+
+    private var level: Int { RarityColors.revealLevel(for: rarityTier) }
+    private var sparkCount: Int { level >= 3 ? 28 : 16 }
+
+    var body: some View {
+        let color = RarityColors.swiftUIColor(for: rarityTier)
+
+        ZStack {
+            if level >= 2 {
+                ForEach(0..<sparkCount, id: \.self) { index in
+                    RaritySpark(
+                        color: color,
+                        angle: Double(index) / Double(sparkCount) * 2 * Double.pi,
+                        distance: (index % 2 == 0 ? 210 : 150) + (level >= 3 ? 40 : 0),
+                        size: index % 3 == 0 ? 7 : 4,
+                        fired: fired
+                    )
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear {
+            guard level >= 2 else { return }
+            withAnimation(.easeOut(duration: level >= 3 ? 1.1 : 0.85).delay(0.18)) {
+                fired = true
+            }
+        }
+    }
+}
+
+private struct RaritySpark: View {
+    let color: Color
+    let angle: Double
+    let distance: CGFloat
+    let size: CGFloat
+    let fired: Bool
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: size, height: size)
+            .offset(
+                x: fired ? CGFloat(cos(angle)) * distance : 0,
+                y: fired ? CGFloat(sin(angle)) * distance : 0
+            )
+            .opacity(fired ? 0 : 1)
     }
 }
 
@@ -4500,7 +5208,10 @@ struct ResultView: View {
     @ObservedObject var viewModel: CrateDetailsViewModel
     let onDismiss: () -> Void
     let parentDismiss: () -> Void
+    /// Onboarding tutorial: one button, which leads on to playing the card.
+    var isTutorial = false
     @State private var scale: CGFloat = 0.5
+    @State private var rarityLabelVisible = false
     @State private var audioPlayer: AVPlayer? // Audio player for background preview playback
 
     var body: some View {
@@ -4508,11 +5219,27 @@ struct ResultView: View {
             Spacer()
 
             if let winner = viewModel.winnerDrop {
+                Text(RarityColors.displayName(for: winner.rarityTier).uppercased())
+                    .font(.monumentExtended(size: 16))
+                    .tracking(3)
+                    .foregroundColor(RarityColors.swiftUIColor(for: winner.rarityTier))
+                    .opacity(rarityLabelVisible ? 1 : 0)
+                    .padding(.bottom, 12)
+
                 ResultCardView(winner: winner, spotifyTrackId: viewModel.collectedTrackId)
                 .scaleEffect(scale)
+                .background(
+                    ZStack {
+                        RarityRevealGlow(rarityTier: winner.rarityTier, isActive: true)
+                        RarityBurst(rarityTier: winner.rarityTier)
+                    }
+                )
                 .onAppear {
                     withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) {
                         scale = 1.0
+                    }
+                    withAnimation(.easeOut(duration: 0.4).delay(0.25)) {
+                        rarityLabelVisible = true
                     }
 
                     // Start playing preview audio in background
@@ -4520,6 +5247,11 @@ struct ResultView: View {
                         Task {
                             await loadAndPlayPreview(trackId: trackId)
                         }
+                    }
+
+                    // The first card a player gets is a high point: ask for a rating (once).
+                    if viewModel.isRealCrate {
+                        AppReviewPrompt.requestAfterFirstCrateIfNeeded()
                     }
                 }
                 .onDisappear {
@@ -4530,8 +5262,48 @@ struct ResultView: View {
 
             Spacer()
 
+            if isTutorial {
+                TutorialCaption(
+                    step: "Step 1 of 2",
+                    text: viewModel.guessResultLine.map {
+                        "\($0). The faster you name the song, the rarer the card. It's yours to keep. Next, play it to earn coins."
+                    } ?? "This card is yours to keep. Next, play it to earn coins."
+                )
+                .padding(.bottom, 4)
+            }
+
+            // Most new players who left never tried the rhythm game: point them straight at it.
+            if !isTutorial {
+            Button {
+                stopAudio()
+                parentDismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    NotificationCenter.default.post(name: .openRhythmGame, object: nil)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 13, weight: .bold))
+                    Text("Play it to earn your next crate")
+                        .font(.system(size: 15, weight: .bold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Color.white.opacity(0.1))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24)
+                        .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                )
+                .cornerRadius(24)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, -8)
+            }
+
             // Navigation to artist discography page
-            if let artistName = viewModel.artistName,
+            if !isTutorial,
+               let artistName = viewModel.artistName,
                let trackId = viewModel.collectedTrackId {
                 NavigationLink(
                     destination: ArtistDiscographyView(
@@ -4539,12 +5311,11 @@ struct ResultView: View {
                         artistId: viewModel.artistId,
                         artistSpotifyId: viewModel.artistSpotifyId,
                         trackId: trackId,
-                        isFromCollectPage: true,
-                        freeDailyDropsRemainingText: viewModel.freeDailyDropsRemainingText
+                        isFromCollectPage: true
                     )
                 ) {
                     Text("COLLECT")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.monumentExtended(size: 18))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 60)
@@ -4560,9 +5331,12 @@ struct ResultView: View {
                 .padding(20)
             } else {
                 // Fallback to dismiss if navigation info is not available
-                Button(action: onDismiss) {
-                    Text("COLLECT")
-                        .font(.system(size: 18, weight: .bold))
+                Button(action: {
+                    stopAudio()
+                    onDismiss()
+                }) {
+                    Text(isTutorial ? "PLAY IT" : "COLLECT")
+                        .font(.monumentExtended(size: 18))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 60)

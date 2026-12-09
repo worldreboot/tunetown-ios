@@ -4,10 +4,13 @@ struct CrateItemView: View {
     let crate: PurchasedCrate
     let isUnboxing: Bool
     let onTap: (() -> Void)?
+    /// Another screen is in front: the 3D pack stops animating and drawing until uncovered.
+    let isCovered: Bool
     
-    init(crate: PurchasedCrate, isUnboxing: Bool, onTap: (() -> Void)? = nil) {
+    init(crate: PurchasedCrate, isUnboxing: Bool, isCovered: Bool = false, onTap: (() -> Void)? = nil) {
         self.crate = crate
         self.isUnboxing = isUnboxing
+        self.isCovered = isCovered
         self.onTap = onTap
     }
     
@@ -36,7 +39,9 @@ struct CrateItemView: View {
                     cardPreviews: []
                 ),
                 phase: .idle,
-                tilt: .zero
+                tilt: .zero,
+                isThumbnail: true,
+                isCovered: isCovered
             )
             .frame(width: 160, height: 220)
             .scaleEffect(1.12)

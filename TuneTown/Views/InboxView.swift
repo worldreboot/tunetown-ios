@@ -480,6 +480,7 @@ struct InboxView: View {
                     .rpc("accept_trade_offer", params: ["offer_id_in": AnyCodable(offer.id)])
                     .execute()
                     .value
+                EventLogger.log("trade_offer_accepted")
                 
                 await MainActor.run {
                     incomingOffers.removeAll { $0.id == offer.id }
@@ -510,6 +511,7 @@ struct InboxView: View {
                     .rpc("decline_trade_offer", params: ["offer_id_in": AnyCodable(offerId)])
                     .execute()
                     .value
+                EventLogger.log("trade_offer_declined")
                 
                 await MainActor.run {
                     incomingOffers.removeAll { $0.id == offerId }
@@ -544,6 +546,7 @@ struct InboxView: View {
                     .rpc("cancel_trade_offer", params: ["offer_id_in": AnyCodable(offerId)])
                     .execute()
                     .value
+                EventLogger.log("trade_offer_cancelled")
                 
                 await MainActor.run {
                     incomingOffers.removeAll { $0.id == offerId }

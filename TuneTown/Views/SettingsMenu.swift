@@ -5,6 +5,7 @@ import AppTrackingTransparency
 import UserNotifications
 import Contacts
 import Photos
+import StoreKit
 
 struct SettingsMenu: View {
     var onClose: () -> Void
@@ -44,11 +45,25 @@ struct SettingsMenu: View {
     @State private var isRequestingIDFA = false
     @State private var showTradeContentDebug = false
     @State private var showPackOpeningDebug = false
+    @State private var showCardEffectsTest = false
+    @State private var nativePaywallToggleTick = 0
+    @State private var showOnboardingPreview = false
+    
+    // Moderation and purchases
+    @State private var showBlockedUsers = false
+    @State private var isRestoringPurchases = false
+    @State private var restoreMessage: String?
     
     // Invite count
     @State private var inviteCount: Int = 0
     @State private var isLoadingInviteCount = false
     
+    // Last.fm (listening rewards)
+    @State private var listeningStatus: ListeningStatus?
+    @State private var isLinkingLastfm = false
+    @State private var showUnlinkLastfmAlert = false
+    @State private var lastfmMessage: String?
+
     // Subscription status
     @State private var isPro: Bool = false
     @State private var hasActiveBoost: Bool = false
@@ -455,37 +470,44 @@ struct SettingsMenu: View {
                             }
                             */
                             
+                            // LISTENING Section: link Last.fm to earn crates for the songs you play
+                            if ListeningRewards.isEnabled {
+                                SettingsSection(title: "LISTENING") {
+                                    SettingsItem(
+                                        icon: "headphones",
+                                        title: "Last.fm",
+                                        value: isLinkingLastfm
+                                            ? "Linking..."
+                                            : (listeningStatus?.connected == true ? (listeningStatus?.username ?? "Linked") : "Not linked"),
+                                        valueColor: listeningStatus?.connected == true
+                                            ? Color(red: 76/255, green: 217/255, blue: 100/255)
+                                            : Color(red: 160/255, green: 160/255, blue: 160/255),
+                                        action: {
+                                            if listeningStatus?.connected == true {
+                                                showUnlinkLastfmAlert = true
+                                            } else {
+                                                Task { await linkLastfm() }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
                             // FRIENDS Section
                             SettingsSection(title: "FRIENDS") {
                                 InviteCountView(userId: currentUserId ?? "")
                                 
                                 SettingsItem(
-                                    icon: "person.badge.plus",
-                                    title: "Invited Friends",
-                                    action: {
-                                        // Navigate to invited friends
-                                    }
-                                )
-                                
-                                SettingsItem(
-                                    icon: "ban",
+                                    icon: "nosign",
                                     title: "Blocked users",
                                     action: {
-                                        // Navigate to blocked users
+                                        showBlockedUsers = true
                                     }
                                 )
                             }
                             
                             // NEED HELP Section
                             SettingsSection(title: "NEED HELP") {
-                                SettingsItem(
-                                    icon: "questionmark.circle",
-                                    title: "FAQ",
-                                    action: {
-                                        // Navigate to FAQ
-                                    }
-                                )
-                                
                                 SettingsItem(
                                     icon: "envelope",
                                     title: "Contact Us",
@@ -500,30 +522,6 @@ struct SettingsMenu: View {
                             // FOLLOW US Section
                             SettingsSection(title: "FOLLOW US") {
                                 SettingsItem(
-                                    icon: "instagram-icon",
-                                    title: "Instagram",
-                                    action: {
-                                        // Handle Instagram
-                                    }
-                                )
-                                
-                                SettingsItem(
-                                    icon: "music.note",
-                                    title: "Tiktok",
-                                    action: {
-                                        // Handle TikTok
-                                    }
-                                )
-                                
-                                SettingsItem(
-                                    icon: "at",
-                                    title: "Twitter / X",
-                                    action: {
-                                        // Handle Twitter/X
-                                    }
-                                )
-                                
-                                SettingsItem(
                                     icon: "discord-icon",
                                     title: "Discord",
                                     action: {
@@ -536,6 +534,15 @@ struct SettingsMenu: View {
                             
                             // ACCOUNT Section
                             SettingsSection(title: "ACCOUNT") {
+                                SettingsItem(
+                                    icon: "arrow.clockwise",
+                                    title: isRestoringPurchases ? "Restoring…" : "Restore Purchases",
+                                    action: {
+                                        guard !isRestoringPurchases else { return }
+                                        Task { await restorePurchases() }
+                                    }
+                                )
+                                
                                 SettingsItem(
                                     icon: "info.circle",
                                     title: "Privacy Policy",
@@ -566,7 +573,55 @@ struct SettingsMenu: View {
                                 )
                             }
                             
-                            // DEBUG Section
+                            // Test screens that also show in the "Tune64 Dev" build, which is
+                            // compiled for release and so has no DEBUG section.
+                            if DevBuild.isDev {
+                                SettingsSection(title: "TEST SCREENS") {
+                                    SettingsItem(
+                                        icon: "sparkles",
+                                        title: "Card Effects",
+                                        action: {
+                                            showCardEffectsTest = true
+                                        }
+                                    )
+                                    SettingsItem(
+                                        icon: "hand.wave",
+                                        title: "Onboarding",
+                                        action: {
+                                            showOnboardingPreview = true
+                                        }
+                                    )
+                                    SettingsItem(
+                                        icon: "crown",
+                                        title: "Pro Paywall (ours)",
+                                        action: {
+                                            NativePaywallPresenter.present(placement: "test_pro")
+                                        }
+                                    )
+                                    SettingsItem(
+                                        icon: "bolt",
+                                        title: "Boost Paywall (ours)",
+                                        action: {
+                                            NativePaywallPresenter.present(placement: "boost_trigger")
+                                        }
+                                    )
+                                    SettingsItem(
+                                        icon: "switch.2",
+                                        title: UserDefaults.standard.bool(forKey: NativePaywalls.localOverrideKey)
+                                            ? "Our Paywalls Everywhere: ON"
+                                            : "Our Paywalls Everywhere: OFF",
+                                        action: {
+                                            let key = NativePaywalls.localOverrideKey
+                                            UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)
+                                            nativePaywallToggleTick += 1
+                                        }
+                                    )
+                                    .id(nativePaywallToggleTick)
+                                }
+                            }
+
+                            // DEBUG Section (development builds only)
+                            #if DEBUG
                             SettingsSection(title: "DEBUG") {
                                 SettingsItem(
                                     icon: "arrow.left.arrow.right",
@@ -649,6 +704,7 @@ struct SettingsMenu: View {
                                 }
                                 .padding(.horizontal, 16)
                             }
+                            #endif
                         }
                         .padding(.bottom, 20)
                     }
@@ -679,10 +735,12 @@ struct SettingsMenu: View {
                 loadInviteCount(userId: userId)
             }
             
+            #if DEBUG
             // Log auth token for stress testing (check Xcode console)
             Task {
                 await EdgeFunctionClient.logAccessToken()
             }
+            #endif
         }
         .sheet(isPresented: $showEditNameModal) {
             EditTextModal(
@@ -737,6 +795,39 @@ struct SettingsMenu: View {
         .fullScreenCover(isPresented: $showPackOpeningDebug) {
             PackOpeningDebugView()
         }
+        .fullScreenCover(isPresented: $showCardEffectsTest) {
+            CardEffectsTestView()
+        }
+        .fullScreenCover(isPresented: $showOnboardingPreview) {
+            OnboardingPreviewScreen(onClose: { showOnboardingPreview = false })
+        }
+        .sheet(isPresented: $showBlockedUsers) {
+            BlockedUsersView()
+        }
+        .alert("Restore Purchases", isPresented: Binding(
+            get: { restoreMessage != nil },
+            set: { if !$0 { restoreMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(restoreMessage ?? "")
+        }
+        .alert("Unlink Last.fm?", isPresented: $showUnlinkLastfmAlert) {
+            Button("Cancel", role: .cancel) {}
+            Button("Unlink", role: .destructive) {
+                Task { await unlinkLastfm() }
+            }
+        } message: {
+            Text("Songs you play won't earn crates until you link again. Your progress toward the next crate is kept.")
+        }
+        .alert("Last.fm", isPresented: Binding(
+            get: { lastfmMessage != nil },
+            set: { if !$0 { lastfmMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(lastfmMessage ?? "")
+        }
         .alert("Delete Account", isPresented: $showDeleteAccountAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
@@ -771,7 +862,54 @@ struct SettingsMenu: View {
                 await fetchProfile()
                 await fetchSubscriptionStatus()
             }
+            if ListeningRewards.isEnabled {
+                Task {
+                    listeningStatus = try? await LastfmService.shared.fetchStatus()
+                }
+            }
         }
+    }
+
+    // MARK: - Last.fm
+
+    private func linkLastfm() async {
+        isLinkingLastfm = true
+        defer { isLinkingLastfm = false }
+        do {
+            listeningStatus = try await LastfmService.shared.connect()
+            lastfmMessage = "Linked! Every \(listeningStatus?.playsPerPack ?? 25) songs you play from now on earns a free crate."
+        } catch LastfmLinkError.cancelled {
+            // The player closed the page.
+        } catch {
+            lastfmMessage = (error as? LocalizedError)?.errorDescription ?? "Couldn't link Last.fm. Please try again."
+        }
+    }
+
+    private func unlinkLastfm() async {
+        do {
+            listeningStatus = try await LastfmService.shared.disconnect()
+        } catch {
+            lastfmMessage = "Couldn't unlink Last.fm. Please try again."
+        }
+    }
+
+    // MARK: - Restore Purchases
+    
+    /// Re-syncs App Store transactions: the Starter Pack (non-consumable) and Pro / Boost subscriptions.
+    private func restorePurchases() async {
+        isRestoringPurchases = true
+        defer { isRestoringPurchases = false }
+        do {
+            try await AppStore.sync()
+        } catch {
+            // The user cancelled the App Store sign-in, or it failed.
+            restoreMessage = "Couldn't reach the App Store. Please try again."
+            return
+        }
+        await SuperwallManager.shared.restorePurchases()
+        await CoinStoreService.shared.refreshOwnership()
+        await fetchSubscriptionStatus()
+        restoreMessage = "Your purchases have been restored."
     }
     
     // MARK: - Data Fetching

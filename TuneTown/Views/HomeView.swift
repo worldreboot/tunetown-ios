@@ -2,17 +2,34 @@ import SwiftUI
 import Supabase
 
 struct HomeView: View {
+    /// The boost multiplier badge above the coins. Off for now.
+    private static let showsBoostIndicator = false
     var onSettingsPress: (() -> Void)? = nil
     private let isAlbumdleEnabled = false
     
     @StateObject private var viewModel = HomeViewModel()
     @State private var currentUserId: String?
     @State private var hoverAnimationY: CGFloat = 0
+    @State private var showGoalInfo = false
+    @ObservedObject private var gameState = GameState.shared
+    /// Home stays alive under full screen covers: its 3D packs pause while one is up.
+    private var packsAreCovered: Bool {
+        showRhythmGameSelection || showGoalInfo || gameState.isPlaying
+    }
     @State private var wallWidth: CGFloat = UIScreen.main.bounds.width - 30
     @State private var wallHeight: CGFloat = 500
     @State private var showRhythmGameSelection: Bool = false
+    @State private var showGoalPicker: Bool = false
+    /// The "Get pack" question about the goal pack.
+    @State private var showGetPack: Bool = false
     @State private var showSongdle: Bool = false
+    @State private var activeGame: HomeGame?
+    /// A crate drop guess left unfinished (the app was closed mid-guess), resumed on launch.
+    @State private var pendingDropGuess: DropGuessState?
+    @ObservedObject private var featureFlags = FeatureFlagService.shared
     @State private var showInviteShareOptions: Bool = false
+    /// Waits a moment on Home before sliding up the invite pop-up; cancelled on leaving Home.
+    @State private var invitePromptTask: Task<Void, Never>?
     @State private var referralInvitePreviews: [ReferralInvitePreview] = []
     
     var body: some View {
@@ -38,7 +55,7 @@ struct HomeView: View {
                                 // App Icon Tooltip (Above)
                                 if viewModel.shouldShowAppIconTooltip {
                                     TooltipView(
-                                        text: "Tap to play rhythm games and earn coins",
+                                        text: "Tap to play songs and earn free crates",
                                         color: Color(red: 1.0, green: 0.84, blue: 0.0),
                                         isDismissed: $viewModel.isAppIconTooltipDismissed,
                                         arrowDirection: .down,
@@ -55,24 +72,123 @@ struct HomeView: View {
                                     print("🎮 [HomeView] Rhythm game button tapped, setting showRhythmGameSelection = true")
                                     showRhythmGameSelection = true
                                 }) {
-                                    CachedAsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
-                                        image
-                                            .resizable()
-                                            .aspectRatio(contentMode: .fit)
-                                    } placeholder: {
-                                        Image(systemName: "music.note.circle.fill")
-                                            .resizable()
-                                            .aspectRatio(contentMode: .fit)
+                                    Group {
+                                        if let goal = viewModel.artistGoal {
+                                            // The pack the player's coins are working toward.
+                                            SceneKitPackView(
+                                                configuration: Pack3DConfiguration(
+                                                    imageUrl: goal.artistImageUrl ?? "",
+                                                    prizeImageUrl: goal.artistImageUrl ?? "",
+                                                    title: "tune64",
+                                                    artistName: goal.artistName,
+                                                    showsPackLabels: true,
+                                                    cardPreviews: []
+                                                ),
+                                                phase: .idle,
+                                                tilt: CGPoint(x: -0.12, y: 0.08),
+                                                isThumbnail: true,
+                                                // Home stays alive under the game: a pack still
+                                                // drawing there costs the game its frame rate.
+                                                isCovered: packsAreCovered
+                                            )
+                                            .id(goal.crateId)
+                                            .frame(width: 250, height: 342)
+                                            .allowsHitTesting(false)
+                                            .accessibilityLabel("\(goal.artistName) pack, your goal. Play songs to earn it.")
+                                        } else {
+                                            CachedAsyncImage(url: Bundle.main.url(forResource: "app-icon-transparent", withExtension: "png")) { image in
+                                                image
+                                                    .resizable()
+                                                    .aspectRatio(contentMode: .fit)
+                                            } placeholder: {
+                                                Image(systemName: "music.note.circle.fill")
+                                                    .resizable()
+                                                    .aspectRatio(contentMode: .fit)
+                                            }
+                                            .foregroundColor(.white)
+                                        }
                                     }
-                                    .frame(width: 200, height: 200)
-                                    .foregroundColor(.white)
+                                    .frame(
+                                        width: viewModel.artistGoal == nil ? 200 : 250,
+                                        height: viewModel.artistGoal == nil ? 200 : 342
+                                    )
+                                    .contentShape(Rectangle())
                                     .offset(y: hoverAnimationY)
+                                }
+
+                                // What the pack is, on its top right corner.
+                                if viewModel.artistGoal != nil {
+                                    Button(action: {
+                                        showGoalInfo = true
+                                    }) {
+                                        Image(systemName: "info.circle.fill")
+                                            .font(.system(size: 22, weight: .semibold))
+                                            .foregroundColor(.white.opacity(0.9))
+                                            .shadow(color: .black.opacity(0.6), radius: 4, y: 2)
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("How opening a pack works")
+                                    .offset(x: 128, y: hoverAnimationY - 4)
+
+                                    // Beside the pack: aim the goal at another artist's pack.
+                                    Button(action: {
+                                        showGoalPicker = true
+                                    }) {
+                                        Image(systemName: "arrow.left.arrow.right")
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .frame(width: 40, height: 40)
+                                            .background(
+                                                Circle()
+                                                    .fill(Color.white.opacity(0.14))
+                                                    .overlay(Circle().stroke(Color.white.opacity(0.3), lineWidth: 1))
+                                            )
+                                            .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
+                                            .frame(width: 48, height: 48)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Choose a different goal pack")
+                                    .offset(x: -108, y: hoverAnimationY + 147)
+
+                                    // Beside the pack: ask whether to go and earn it.
+                                    Button(action: {
+                                        EventLogger.log("get_pack_tapped")
+                                        showGetPack = true
+                                    }) {
+                                        Text("Get pack")
+                                            .font(.system(size: 14, weight: .heavy))
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 14)
+                                            .frame(height: 36)
+                                            .background(
+                                                Capsule().fill(
+                                                    LinearGradient(
+                                                        colors: [
+                                                            Color(red: 127 / 255, green: 108 / 255, blue: 1),
+                                                            Color(red: 1, green: 0.43, blue: 0.78),
+                                                        ],
+                                                        startPoint: .leading,
+                                                        endPoint: .trailing
+                                                    )
+                                                )
+                                            )
+                                            .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
+                                            .frame(height: 48)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Get this pack")
+                                    // Beside the pack's lower right, under the info button.
+                                    .offset(x: 118, y: hoverAnimationY + 60)
                                 }
                                 
                                 // Zero Coins Tooltip
-                                if (viewModel.inGameCurrency ?? 0.0) == 0.0 && !viewModel.isTooltipDismissed {
+                                if (viewModel.inGameCurrency ?? 0.0) == 0.0 && !viewModel.isTooltipDismissed && viewModel.artistGoal == nil {
                                     TooltipView(
-                                        text: "Play drops to earn coins!",
+                                        text: "Play your songs to earn free crates!",
                                         color: Color(red: 1.0, green: 0.84, blue: 0.0),
                                         isDismissed: $viewModel.isTooltipDismissed
                                     )
@@ -80,8 +196,25 @@ struct HomeView: View {
                                 }
                             }
                         }
-                        .frame(height: 240)
-                        .padding(.bottom, -30) // Reduce gap between app icon and crates
+                        .frame(height: viewModel.artistGoal == nil ? 240 : 372)
+                        .fullScreenCover(isPresented: $showGoalInfo) {
+                            // How a pack is opened, with the goal artist's pack as the example.
+                            if let goal = viewModel.artistGoal {
+                                PackOpeningTutorialView(
+                                    artistName: goal.artistName,
+                                    artistImage: goal.artistImageUrl,
+                                    catalogueArtistId: PackOpeningTutorial.catalogueId(from: goal.artistSpotifyId),
+                                    includesGuess: FeatureFlagService.shared.isOn(.soundcheck),
+                                    doneTitle: "GOT IT"
+                                ) {
+                                    showGoalInfo = false
+                                }
+                            }
+                        }
+                        // The 3D pack fills only the middle of its view: the goal's name and bar
+                        // are pulled up into the empty space under it.
+                        .padding(.bottom, viewModel.artistGoal == nil ? -30 : -96)
+                        .zIndex(1)
                         .onAppear {
                             // Start the hovering animation - continuous loop
                             // Use a slight delay to ensure the view is fully rendered
@@ -98,6 +231,38 @@ struct HomeView: View {
                             // Reset animation when view disappears
                             hoverAnimationY = 0
                         }
+
+                        // The goal, under its pack: whose pack it is and how full the bar is.
+                        if let goal = viewModel.artistGoal {
+                            VStack(spacing: 8) {
+                                Button(action: { showGoalPicker = true }) {
+                                    HStack(spacing: 5) {
+                                        Text("\(goal.artistName) pack")
+                                            .font(.system(size: 16, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .lineLimit(1)
+                                        Image(systemName: "chevron.down")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundColor(.white.opacity(0.55))
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("\(goal.artistName) pack. Change goal artist")
+
+                                ArtistGoalProgressBar(fraction: goal.fraction, height: 10)
+                                    .frame(width: 230)
+                                    .accessibilityLabel("Goal progress")
+                                    .accessibilityValue("\(Int(goal.fraction * 100)) percent")
+
+                                Text("Play songs to fill it.")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.65))
+                            }
+                            .padding(.bottom, 20)
+                            // In front of the pack's view, whose tap area now reaches over these.
+                            .zIndex(2)
+                        }
                         
                         // Featured Crates Section
                         if !viewModel.purchasedCrates.isEmpty {
@@ -113,12 +278,14 @@ struct HomeView: View {
                                 }
                                 
                                 ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 16) {
+                                    // Lazy so only the 3D packs in view are built and animated.
+                                    LazyHStack(spacing: 16) {
                                         ForEach(viewModel.purchasedCrates) { crate in
                                             NavigationLink(destination: CrateDetailsView(crate: crate)) {
                                                 CrateItemView(
                                                     crate: crate,
-                                                    isUnboxing: false
+                                                    isUnboxing: false,
+                                                    isCovered: packsAreCovered
                                                     // NavigationLink handles the tap - CrateDetailsView will handle unboxing
                                                 )
                                             }
@@ -130,7 +297,29 @@ struct HomeView: View {
                             }
                             .padding(.bottom, 16)
                         }
-                        
+
+                        // Artist goal: run coins fill a meter toward this artist's crate.
+                        // With a goal, the pack and its bar are at the top of the page instead.
+                        if viewModel.artistGoal == nil {
+                            ArtistGoalCard(
+                                goal: nil,
+                                onPlay: { showRhythmGameSelection = true },
+                                onChangeArtist: { showGoalPicker = true }
+                            )
+                            .padding(.horizontal, 16)
+                        }
+
+                        // Listening rewards: Last.fm plays fill a meter toward a free crate.
+                        if ListeningRewards.isEnabled {
+                            ListeningRewardsCard(
+                                status: viewModel.listeningStatus,
+                                isWorking: viewModel.isListeningWorking,
+                                onConnect: { Task { await viewModel.connectLastfm() } },
+                                onRefresh: { Task { await viewModel.syncListening() } }
+                            )
+                            .padding(.horizontal, 16)
+                        }
+
                         // Currency Display and Get Songs Button
                         VStack(spacing: 16) {
                             // 100 Coins Tooltip
@@ -144,6 +333,8 @@ struct HomeView: View {
                             
                             // Currency and Boost Display
                             VStack(spacing: 12) {
+                                // Hidden for now; set to true to show the boost multiplier again.
+                                if Self.showsBoostIndicator {
                                 BoostIndicator(multiplier: viewModel.coinMultiplier) {
                                     // Trigger Superwall paywall for boost trigger
                                     SuperwallManager.shared.forcePresentPaywall(placement: "boost_trigger") {
@@ -152,6 +343,7 @@ struct HomeView: View {
                                             await viewModel.loadProfile()
                                         }
                                     }
+                                }
                                 }
                                 
                                 HStack(spacing: 10) {
@@ -217,17 +409,10 @@ struct HomeView: View {
                             
                             rhythmGameButton
                             
-                            if !viewModel.isPro {
-                                InviteProUnlockBanner(referredProfiles: referralInvitePreviews) {
-                                    showInviteShareOptions = true
-                                }
-                                .padding(.top, 4)
-                                .padding(.bottom, 4)
-                            }
-
                             if isAlbumdleEnabled {
                                 Button(action: {
                                     showSongdle = true
+                                    EventLogger.log("feature_opened", ["feature": .string("songdle")])
                                 }) {
                                     HStack {
                                         Image(systemName: "rectangle.grid.2x2.fill")
@@ -252,6 +437,12 @@ struct HomeView: View {
                             }
                         }
                         .padding(.vertical, 20)
+
+                        // Collector features that are switched on (feature_flags).
+                        HomeGamesSection(flags: featureFlags) { game in
+                            activeGame = game
+                            EventLogger.log("feature_opened", ["feature": .string(game.rawValue)])
+                        }
                         
                         // Leaderboards Buttons
                         VStack(spacing: 12) {
@@ -332,9 +523,18 @@ struct HomeView: View {
             }
             .navigationBarHidden(true)
             .onAppear {
-                Task {
+                let loading = Task {
                     await loadInitialData()
                 }
+                invitePromptTask?.cancel()
+                invitePromptTask = Task {
+                    await loading.value
+                    await showInvitePromptIfDue()
+                }
+            }
+            .onDisappear {
+                invitePromptTask?.cancel()
+                invitePromptTask = nil
             }
             .onChange(of: viewModel.inGameCurrency) { _ in
                 viewModel.resetTooltips()
@@ -351,6 +551,102 @@ struct HomeView: View {
                 viewModel.inGameCurrency = Double(balance)
             })
         }
+        .sheet(isPresented: $showGetPack) {
+            if let goal = viewModel.artistGoal {
+                ArtistGoalGetPackSheet(
+                    goal: goal,
+                    onStart: {
+                        EventLogger.log("get_pack_answered", ["choice": .string("start")])
+                        showGetPack = false
+                        // After this sheet has gone, or the next one can't come up.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                            showRhythmGameSelection = true
+                        }
+                    },
+                    onChange: {
+                        EventLogger.log("get_pack_answered", ["choice": .string("change")])
+                        showGetPack = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                            showGoalPicker = true
+                        }
+                    },
+                    onCancel: {
+                        EventLogger.log("get_pack_answered", ["choice": .string("not_now")])
+                        showGetPack = false
+                    }
+                )
+                .presentationDetents([.height(560), .large])
+                .presentationDragIndicator(.visible)
+            }
+        }
+        .sheet(isPresented: $showGoalPicker) {
+            ArtistGoalPickerSheet(currentGoal: viewModel.artistGoal) { goal in
+                viewModel.artistGoal = goal
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .artistGoalDidChange)) { note in
+            guard let goal = note.object as? ArtistGoal else { return }
+            viewModel.artistGoal = goal
+            // A run that completed the goal granted a crate: show it.
+            if (goal.cratesGranted ?? 0) > 0 {
+                Task { await viewModel.loadCrates() }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .listeningStatusDidChange)) { note in
+            // Linked or unlinked in Settings. Syncs (synced != nil) are handled by syncListening.
+            guard let status = note.object as? ListeningStatus, status.synced == nil else { return }
+            viewModel.listeningStatus = status
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            // Songs played while away may have earned a crate.
+            if viewModel.listeningStatus?.connected == true {
+                Task { await viewModel.syncListening() }
+            }
+        }
+        .alert(
+            "Last.fm",
+            isPresented: Binding(
+                get: { viewModel.listeningErrorMessage != nil },
+                set: { if !$0 { viewModel.listeningErrorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.listeningErrorMessage ?? "")
+        }
+        .overlay(alignment: .top) {
+            if let grants = viewModel.listeningPackToast {
+                ListeningPackToast(grants: grants)
+                    .padding(.top, 12)
+                    .padding(.horizontal, 16)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .onTapGesture { viewModel.listeningPackToast = nil }
+                    .task {
+                        try? await Task.sleep(nanoseconds: 4_000_000_000)
+                        withAnimation { viewModel.listeningPackToast = nil }
+                    }
+            }
+        }
+        .animation(.spring(), value: viewModel.listeningPackToast != nil)
+        .onReceive(NotificationCenter.default.publisher(for: .openRhythmGame)) { _ in
+            showRhythmGameSelection = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .pressingsOpenArtistCrate)) { note in
+            // Release Radar's "Open crate": close it, then show that crate's purchase sheet as Get
+            // Songs does, once the cover has gone.
+            guard let crate = note.object as? ArtistCrate else { return }
+            activeGame = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                viewModel.selectedCrate = crate
+                viewModel.purchaseQuantity = 1
+                viewModel.shouldReopenShopAfterConfirm = false
+                viewModel.isConfirmModalVisible = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .subscriptionAccessDidChange)) { _ in
+            // A purchase or renewal was just applied on the server: refresh the Pro/Boost badge.
+            Task { await viewModel.loadProfile() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .coinBalanceDidChange)) { note in
             // Coins credited outside the shop (Ask to Buy approval, a retried purchase).
             if let balance = note.userInfo?["balance"] as? Int {
@@ -359,6 +655,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showInviteShareOptions) {
             InviteShareOptionsModal(
+                referredProfiles: referralInvitePreviews,
                 onShareInvite: {
                     shareInvite()
                 },
@@ -412,6 +709,29 @@ struct HomeView: View {
                 }
             }
         }
+        .fullScreenCover(item: $activeGame, onDismiss: {
+            // A collector screen may have granted cards or moved coins.
+            Task {
+                await viewModel.loadProfile()
+                await viewModel.loadCrates()
+            }
+        }) { game in
+            HomeGameCover(game: game) { activeGame = nil }
+        }
+        .task {
+            if !featureFlags.hasLoaded {
+                await featureFlags.load()
+            }
+            // Its crate is already spent, so finish naming the song and hand over the card.
+            if let pending = await DropGuessService.pendingIfEnabled(), DropGuessResume.claim(pending.guessId) {
+                pendingDropGuess = pending
+            }
+        }
+        .fullScreenCover(item: $pendingDropGuess, onDismiss: {
+            Task { await viewModel.loadCrates() }
+        }) { guess in
+            DropGuessResumeView(state: guess) { pendingDropGuess = nil }
+        }
         .onChange(of: showRhythmGameSelection) { newValue in
             // Refresh currency when returning from rhythm game (user may have earned coins)
             if !newValue {
@@ -420,6 +740,8 @@ struct HomeView: View {
                     Task {
                         await viewModel.loadProfile()
                         await viewModel.loadRhythmGameStatus()
+                        await viewModel.loadArtistGoal()
+                        await viewModel.loadCrates()
                     }
                 }
             }
@@ -504,7 +826,7 @@ struct HomeView: View {
                 .cornerRadius(25)
                 .shadow(color: Color(red: 0.24, green: 0.70, blue: 1.0).opacity(0.28), radius: 14, x: 0, y: 8)
                 
-                Text("Earn coins")
+                Text("Earn crates")
                     .font(.system(size: 10, weight: .heavy, design: .rounded))
                     .foregroundColor(.black)
                     .padding(.vertical, 5)
@@ -539,8 +861,12 @@ struct HomeView: View {
             async let topArtistsTask = viewModel.loadTopArtists()
             async let lastfmTask = viewModel.checkLastfmConnection()
             async let rhythmStatusTask = viewModel.loadRhythmGameStatus()
+            async let goalTask = viewModel.loadArtistGoal()
+            async let listeningTask = viewModel.syncListening()
             async let referralPreviewsTask = loadReferralInvitePreviews(for: session.user.id.uuidString)
-            
+
+            await goalTask
+            await listeningTask
             await profileTask
             await dropsTask
             await cratesTask
@@ -554,6 +880,25 @@ struct HomeView: View {
         } catch {
             print("Error loading initial data: \(error)")
         }
+    }
+
+    /// Slides the invite pop-up up by itself now and then, for players without Pro who have opened
+    /// at least one crate. Waits so Home (and any paywall or rating prompt) comes first.
+    private func showInvitePromptIfDue() async {
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        guard !Task.isCancelled,
+              !OnboardingService.shared.finishedThisLaunch,
+              let userId = currentUserId,
+              viewModel.userProfile != nil,
+              !viewModel.isPro,
+              !viewModel.openedDrops.isEmpty,
+              !showInviteShareOptions,
+              InvitePrompt.isDue(for: userId),
+              InvitePrompt.isScreenFree else {
+            return
+        }
+        InvitePrompt.noteShown(for: userId)
+        showInviteShareOptions = true
     }
 
     private func loadReferralInvitePreviews(for userId: String) async {

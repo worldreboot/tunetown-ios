@@ -311,6 +311,34 @@ class CrateService {
         )
     }
 
+    /// Deals the face-down cards for one crate in this purchase. Which cards they are stays on the
+    /// server until `pickCard`. Status is "dealt", "processing" (artist still syncing) or "failed".
+    func dealCrate(purchaseId: Int) async throws -> CrateOpenResponse {
+        try await EdgeFunctionClient.call(
+            "crate-deal",
+            body: CrateOpenRequest(purchaseId: purchaseId)
+        )
+    }
+
+    /// Keeps the face-down card at `index` and opens the crate. Status "opened" returns every card
+    /// face up in dealt order, the kept one marked `isDrop`. With `guess` (the drop guess is on) the
+    /// server may instead answer "guessing": the player names the song to set the card's rarity.
+    func pickCard(dealId: Int, index: Int, guess: Bool) async throws -> CratePickResponse {
+        try await EdgeFunctionClient.call(
+            "crate-pick",
+            body: CratePickRequest(dealId: dealId, index: index, guess: guess ? true : nil)
+        )
+    }
+
+    /// Uncovers one fact ("year", "album" or "bpm") about a face-down card of a dealt crate. The
+    /// server decides what it costs and never says which song the card is.
+    func peekCard(dealId: Int, index: Int, attribute: String) async throws -> CratePeekResponse {
+        try await EdgeFunctionClient.call(
+            "crate-peek",
+            body: CratePeekRequest(dealId: dealId, index: index, attribute: attribute)
+        )
+    }
+
     func crateOpenStatus(purchaseId: Int) async throws -> CrateOpenResponse {
         try await EdgeFunctionClient.call(
             "crate-open-status",
@@ -318,17 +346,28 @@ class CrateService {
         )
     }
 
-    /// The chance of each rarity per drop for a crate, from the same drop table the server rolls on.
-    /// Rows come back with chances that add up to 1.
-    func fetchCrateOdds(crateId: Int) async throws -> [CrateRarityOdds] {
+    /// The chance of each rarity per drop for an artist's crate, from the same drop table the server
+    /// rolls on. Rows come back with chances that add up to 1, and none while the artist's
+    /// discography is still being prepared.
+    ///
+    /// Asks by artist, not crate row: crates on the purchase screen come from the artist search,
+    /// which has no crate row yet (its `id` is the Deezer artist ID).
+    /// `artistId` is `ArtistCrate.artistSpotifyId`: a Spotify ID, a Deezer ID or "deezer_<id>".
+    func fetchArtistOdds(artistId: String) async throws -> [CrateRarityOdds] {
         let rows: [CrateRarityOdds] = try await SupabaseManager.client
-            .rpc("get_crate_odds", params: ["p_crate_id": AnyCodable(crateId)])
+            .rpc("get_artist_odds", params: ["p_artist_id": AnyCodable(artistId)])
             .execute()
             .value
+        // Drop tables use their own rarity names (e.g. "legendary"). Fold them into the four tiers
+        // the cards show, so the odds read "Epic" like the card does, summing any that share a tier.
         let order = ["common", "uncommon", "rare", "epic"]
-        return rows.sorted {
-            (order.firstIndex(of: normalizeRarity($0.rarity)) ?? 99) < (order.firstIndex(of: normalizeRarity($1.rarity)) ?? 99)
+        var chanceByTier: [String: Double] = [:]
+        for row in rows {
+            chanceByTier[normalizeRarity(row.rarity), default: 0] += row.chance
         }
+        return chanceByTier
+            .map { CrateRarityOdds(rarity: $0.key, chance: $0.value) }
+            .sorted { (order.firstIndex(of: $0.rarity) ?? 99) < (order.firstIndex(of: $1.rarity) ?? 99) }
     }
 }
 

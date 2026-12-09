@@ -12,7 +12,8 @@ class RhythmGameService {
     }
     
     struct BeatChartResponse: Codable {
-        let dropId: Int
+        // Nil for a chart fetched by track id (a capture fight on a song the player does not own).
+        let dropId: Int?
         let trackId: String
         let trackTitle: String?
         let artistName: String?
@@ -177,6 +178,8 @@ class RhythmGameService {
         let newBalance: Double?
         /// True when today's rhythm coin limit cut this run's reward short.
         let dailyCapReached: Bool?
+        /// The artist goal this run's coins went to (instead of the wallet), if any.
+        let goal: ArtistGoal?
 
         enum CodingKeys: String, CodingKey {
             case coinsAwarded = "coins_awarded"
@@ -187,6 +190,7 @@ class RhythmGameService {
             case maxCombo = "max_combo"
             case newBalance = "new_balance"
             case dailyCapReached = "daily_cap_reached"
+            case goal
         }
     }
     
@@ -209,6 +213,7 @@ class RhythmGameService {
         attestationKeyId: String? = nil,
         attestationAssertion: String? = nil,
         signedBodyData: Data? = nil,
+        freePlayTrackId: String? = nil,
         isRetry: Bool = false
     ) async throws -> SubmitRunResponse {
         let notesJudged = perfect + great + good + miss
@@ -217,15 +222,22 @@ class RhythmGameService {
         print("🏆 [RhythmGameService] Total notes judged: \(notesJudged), maxCombo: \(maxCombo), duration: \(durationMs ?? 0)ms")
         
         var body: [String: AnyCodable] = [
-            "drop_id": AnyCodable(dropId),
             "perfect": AnyCodable(perfect),
             "great": AnyCodable(great),
             "good": AnyCodable(good),
             "miss": AnyCodable(miss),
             "max_combo": AnyCodable(maxCombo),
-            "accuracy": AnyCodable(Double(accuracy) / 100.0) // DEPRECATED: Server calculates its own, kept for backwards compatibility
+            "accuracy": AnyCodable(Double(accuracy) / 100.0), // DEPRECATED: Server calculates its own, kept for backwards compatibility
+            // Run coins fill the artist goal instead of the wallet (see ArtistGoal).
+            "supports_goals": AnyCodable(true)
         ]
         
+        // A free-play run names its song instead of a card (see FreePlaySong).
+        if let freePlayTrackId {
+            body["free_play_track_id"] = AnyCodable(freePlayTrackId)
+        } else {
+            body["drop_id"] = AnyCodable(dropId)
+        }
         if let duration = durationMs {
             body["duration_ms"] = AnyCodable(duration)
         }
@@ -333,6 +345,7 @@ class RhythmGameService {
                                     attestationKeyId: newKeyId,
                                     attestationAssertion: newAssertion,
                                     signedBodyData: newSignedBodyData,
+                                    freePlayTrackId: freePlayTrackId,
                                     isRetry: true
                                 )
                             } catch {
@@ -477,6 +490,8 @@ class RhythmGameService {
             return "This run took too long to submit. Play again to earn coins."
         case "run_token_too_fast", "run_token_not_found", "run_token_invalid", "run_token_required":
             return "This run couldn't be verified. Play again to earn coins."
+        case "replay_data_required", "not_enough_notes":
+            return "Hit a few more notes to earn coins."
         default:
             return nil
         }
@@ -488,6 +503,35 @@ class RhythmGameService {
     /// server can check the run took as long as the song and is submitted only once.
     /// Returns nil if the call fails; the run can still be submitted while the server accepts
     /// runs without a token.
+    /// A song for a player with no cards yet, by their goal pack's artist when possible.
+    /// Nil when free play isn't open to them (the free_play flag is off, or they own cards).
+    func pickFreePlaySong() async -> FreePlaySong? {
+        do {
+            let song: FreePlaySong? = try await SupabaseManager.client
+                .rpc("pick_free_play_song")
+                .execute()
+                .value
+            return song
+        } catch {
+            print("⚠️ [RhythmGameService] Failed to pick a free-play song: \(error)")
+            return nil
+        }
+    }
+
+    /// Starts a free-play run on the server, like startRun(dropId:). Nil if it failed.
+    func startFreePlayRun(trackId: String) async -> String? {
+        do {
+            let runId: String = try await SupabaseManager.client
+                .rpc("start_free_play_run", params: ["p_track_id": AnyCodable(trackId)])
+                .execute()
+                .value
+            return runId
+        } catch {
+            print("⚠️ [RhythmGameService] Failed to start free-play run: \(error)")
+            return nil
+        }
+    }
+
     func startRun(dropId: Int) async -> String? {
         do {
             let runId: String = try await SupabaseManager.client

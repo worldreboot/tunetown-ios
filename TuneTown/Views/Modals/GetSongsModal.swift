@@ -153,7 +153,8 @@ struct ArtistCratePackView: View {
                 cardPreviews: []
             ),
             phase: .idle,
-            tilt: CGPoint(x: -0.12, y: 0.08)
+            tilt: CGPoint(x: -0.12, y: 0.08),
+            isThumbnail: true
         )
         .frame(width: width, height: height)
         .scaleEffect(1.08)

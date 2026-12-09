@@ -55,6 +55,29 @@ final class RhythmTimingAndInputTests: XCTestCase {
         XCTAssertEqual(songTime, 2.0, accuracy: 0.003)
     }
 
+    func testRebasedClockContinuesFromPausedPositionAfterReschedule() {
+        let renderHostTime = RhythmHostClock.now()
+        var clock = RhythmAudioClock(calibration: calibration, systemOutputLatencySeconds: 0)
+        _ = clock.songTime(
+            playerTime: AVAudioTime(sampleTime: 480_000, atRate: 48_000),
+            renderHostTime: renderHostTime,
+            nowHostTime: renderHostTime
+        )
+        XCTAssertEqual(clock.rawSongPosition, 10.0, accuracy: 0.003)
+
+        // Engine restarted after an interruption: the rescheduled player's
+        // sampleTime starts again at 0 but the song resumes at 10 s.
+        clock.rebase(toSongPosition: clock.rawSongPosition)
+        let laterHostTime = renderHostTime + RhythmHostClock.ticks(forSeconds: 5)
+        let songTime = clock.songTime(
+            playerTime: AVAudioTime(sampleTime: 24_000, atRate: 48_000),
+            renderHostTime: laterHostTime,
+            nowHostTime: laterHostTime
+        )
+
+        XCTAssertEqual(songTime, 10.5, accuracy: 0.003)
+    }
+
     func testInputTimestampUsesRenderAnchorSampleTime() {
         let renderHostTime = RhythmHostClock.now()
         let nowHostTime = renderHostTime + RhythmHostClock.ticks(forSeconds: 0.100)

@@ -140,6 +140,12 @@ class TextProcessor {
                 )
             }
             
+            // Already at the smallest size and it still doesn't fit: stop and use the fallback.
+            // Without this the size stays clamped at the minimum and the loop never ends, which
+            // froze the app on small cards with a long one-word artist name ("PinkPantheress"
+            // on a 100 pt card in the crate-dig grid).
+            if currentFontSize <= absoluteMinFontSize { break }
+
             // Reduce font size more aggressively
             currentFontSize = max(absoluteMinFontSize, currentFontSize - 2)
         }
@@ -147,7 +153,18 @@ class TextProcessor {
         // Fallback: Use minimum size
         let words = text.split(separator: " ").map(String.init)
         let lines = Array(words.chunked(into: maxLines).map { $0.joined(separator: " ") })
-        let finalLines = Array(lines.prefix(maxLines))
+        var finalLines = Array(lines.prefix(maxLines))
+        // Lines still too wide at the smallest size are cut with "…" (unless that's not allowed).
+        if !preventEllipsis {
+            finalLines = finalLines.map { line in
+                guard TextUtilities.estimateTextWidth(text: line, fontSize: absoluteMinFontSize) > maxWidth else { return line }
+                var cut = line
+                while !cut.isEmpty && TextUtilities.estimateTextWidth(text: "\(cut)…", fontSize: absoluteMinFontSize) > maxWidth {
+                    cut = String(cut.dropLast())
+                }
+                return cut + "…"
+            }
+        }
         let lineHeight = absoluteMinFontSize * 1.2
         
         return ProcessedText(

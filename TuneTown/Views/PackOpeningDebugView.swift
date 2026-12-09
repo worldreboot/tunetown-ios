@@ -35,6 +35,9 @@ struct PackOpeningDebugView: View {
             case .spinning:
                 ReelView(viewModel: viewModel)
 
+            case .cardRing:
+                CardGridPickerView(viewModel: viewModel, artistName: currentArtist?.name ?? "Test Pack")
+
             case .result:
                 ResultView(
                     viewModel: viewModel,

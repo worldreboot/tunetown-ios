@@ -86,9 +86,9 @@ struct RarityBackgroundColors {
         let normalized = normalizeRarity(rarity)
         switch normalized {
         case "epic": return epic
-        case "rare", "silver": return silver
-        case "bronze": return bronze
-        default: return gold
+        case "rare": return gold
+        case "uncommon": return silver
+        default: return bronze
         }
     }
 }
@@ -115,7 +115,7 @@ struct RarityTextColors {
         let normalized = normalizeRarity(rarity)
         switch normalized {
         case "epic": return "#FFFFFF"  // White for artist
-        case "rare": return "#FFED4E"  // Lighter gold
+        case "rare": return "#EBD08A"  // Muted pale gold, between the title gradient's two stops
         case "uncommon": return "#E0E0E0"  // Lighter silver
         case "common": return "#E6A066"  // Lighter bronze
         default: return "#E6A066"
@@ -123,3 +123,38 @@ struct RarityTextColors {
     }
 }
 
+// MARK: - Shared rarity palette helpers
+
+extension RarityColors {
+    /// The tier's color for SwiftUI views (dots, labels, glows).
+    static func swiftUIColor(for rarity: String?) -> Color {
+        Color(hex: color(for: rarity ?? "common")) ?? .white
+    }
+
+    /// The tier's color for UIKit and SceneKit drawing.
+    static func uiColor(for rarity: String?) -> UIColor {
+        let hex = color(for: rarity ?? "common").trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard hex.count == 6, let value = UInt64(hex, radix: 16) else { return .white }
+        return UIColor(
+            red: CGFloat((value & 0xFF0000) >> 16) / 255,
+            green: CGFloat((value & 0x00FF00) >> 8) / 255,
+            blue: CGFloat(value & 0x0000FF) / 255,
+            alpha: 1
+        )
+    }
+
+    /// "Common", "Uncommon", "Rare" or "Epic" (legendary and the other aliases show as Epic).
+    static func displayName(for rarity: String?) -> String {
+        normalizeRarity(rarity).capitalized
+    }
+
+    /// How big the reveal should feel: 0 common, 1 uncommon, 2 rare, 3 epic.
+    static func revealLevel(for rarity: String?) -> Int {
+        switch normalizeRarity(rarity) {
+        case "epic": return 3
+        case "rare": return 2
+        case "uncommon": return 1
+        default: return 0
+        }
+    }
+}

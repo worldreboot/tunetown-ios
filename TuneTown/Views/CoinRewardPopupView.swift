@@ -47,16 +47,19 @@ struct CoinRewardPopupView: View {
     let newBalance: Double
     /// Shows a note that today's rhythm coin limit was reached.
     let dailyCapReached: Bool
+    /// The artist goal the coins went to. When set, the goal bar replaces the wallet balance.
+    let goal: ArtistGoal?
     let onDismiss: () -> Void
 
     @State private var displayedBalance: Double
     @State private var animationProgress: Double = 0.0
 
-    init(coinsAwarded: Double, previousBalance: Double, newBalance: Double, dailyCapReached: Bool = false, onDismiss: @escaping () -> Void) {
+    init(coinsAwarded: Double, previousBalance: Double, newBalance: Double, dailyCapReached: Bool = false, goal: ArtistGoal? = nil, onDismiss: @escaping () -> Void) {
         self.coinsAwarded = coinsAwarded
         self.previousBalance = previousBalance
         self.newBalance = newBalance
         self.dailyCapReached = dailyCapReached
+        self.goal = goal
         self.onDismiss = onDismiss
         _displayedBalance = State(initialValue: previousBalance)
     }
@@ -99,7 +102,7 @@ struct CoinRewardPopupView: View {
                     .animation(.easeInOut(duration: 0.3).repeatCount(3, autoreverses: true), value: animationProgress)
 
                     // Title
-                    Text("Coins Earned!")
+                    Text(goal == nil ? "Coins Earned!" : "Goal Progress!")
                         .font(isCompactLandscape ? .headline : .title2)
                         .fontWeight(.bold)
                         .foregroundColor(.white)
@@ -130,6 +133,9 @@ struct CoinRewardPopupView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
+                    if let goal {
+                        ArtistGoalRunSummary(goal: goal)
+                    } else {
                     // Balance animation
                     VStack(spacing: isCompactLandscape ? 5 : 8) {
                         Text("Balance")
@@ -154,6 +160,7 @@ struct CoinRewardPopupView: View {
                             .frame(width: balanceIconSize, height: balanceIconSize)
                         }
                     }
+                    }
 
                     // Dismiss button
                     Button(action: onDismiss) {
@@ -173,6 +180,11 @@ struct CoinRewardPopupView: View {
                         .fill(Color(red: 0.1, green: 0.1, blue: 0.15))
                         .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
                 )
+
+                // The coins just earned, falling past the popup.
+                if coinsAwarded > 0 {
+                    CoinShowerView(count: Int(coinsAwarded.rounded()))
+                }
             }
         }
         .onAppear {

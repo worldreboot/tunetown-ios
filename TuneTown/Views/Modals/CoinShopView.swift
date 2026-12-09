@@ -91,9 +91,7 @@ struct CoinShopView: View {
                 .foregroundColor(gold)
                 .tracking(2)
             HStack(spacing: 8) {
-                Image(systemName: "circle.circle.fill")
-                    .font(.system(size: 30))
-                    .foregroundColor(gold)
+                coinPile(for: product)
                 Text("\(CoinStoreService.coins(for: product).formatted())")
                     .font(.monumentExtended(size: 32))
                     .foregroundColor(.white)
@@ -114,10 +112,8 @@ struct CoinShopView: View {
     }
 
     private func coinPackRow(_ product: Product, badge: String?) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "circle.circle.fill")
-                .font(.system(size: 26))
-                .foregroundColor(gold)
+        HStack(spacing: 8) {
+            coinPile(for: product)
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(CoinStoreService.coins(for: product).formatted()) coins")
                     .font(.monumentExtended(size: 16))
@@ -132,14 +128,22 @@ struct CoinShopView: View {
                         .cornerRadius(6)
                 }
             }
-            Spacer()
+            Spacer(minLength: 0)
             buyButton(product, title: product.displayPrice, prominent: false)
-                .frame(width: 110)
+                .frame(width: 92)
         }
         .padding(16)
         .background(Color.white.opacity(0.06))
         .cornerRadius(16)
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.1), lineWidth: 1))
+    }
+
+    private func coinPile(for product: Product) -> some View {
+        Image("coin-pile-\(CoinStoreService.coins(for: product))")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 52, height: 52)
+            .accessibilityHidden(true)
     }
 
     private func buyButton(_ product: Product, title: String, prominent: Bool) -> some View {

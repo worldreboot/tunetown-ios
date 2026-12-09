@@ -11,6 +11,9 @@ struct RhythmGameSelectionView: View {
     @State private var showGame = false
     @State private var chartData: RhythmGameService.BeatChartResponse?
     @State private var searchQuery = ""
+    /// A song to play for free when the player has no cards yet (free_play flag).
+    @State private var freePlaySong: FreePlaySong?
+    @State private var isPickingFreePlay = false
     
     // Filtered drops based on search query
     private var filteredDrops: [OpenedDrop] {
@@ -54,6 +57,8 @@ struct RhythmGameSelectionView: View {
                     .background(Color.blue)
                     .cornerRadius(8)
                 }
+            } else if drops.isEmpty, let song = freePlaySong {
+                freePlayOffer(song)
             } else if drops.isEmpty {
                 VStack(spacing: 20) {
                     Image(systemName: "music.note.list")
@@ -62,7 +67,7 @@ struct RhythmGameSelectionView: View {
                     Text("No drops available")
                         .font(.headline)
                         .foregroundColor(.white)
-                    Text("Open some crates to get drops you can play to earn coins!")
+                    Text("Open some crates to get songs you can play to earn free crates!")
                         .font(.caption)
                         .foregroundColor(.gray)
                         .multilineTextAlignment(.center)
@@ -131,6 +136,7 @@ struct RhythmGameSelectionView: View {
                                             onPress: {
                                                 print("🎮 [RhythmGameSelectionView] Drop tapped: \(drop.trackName) (ID: \(drop.id))")
                                                 selectedDrop = drop
+                                                EventLogger.log("song_chosen", ["drop_id": .number(Double(drop.id))])
                                                 Task {
                                                     await loadChartForDrop(drop)
                                                 }
@@ -172,7 +178,8 @@ struct RhythmGameSelectionView: View {
                             }
                         },
                         onPlay: {
-                            AppDelegate.setOrientationLock(.landscape)
+                            // The native rhythm renderer is portrait-only.
+                            AppDelegate.setOrientationLock(.portrait)
                             showLeaderboard = false
                             showGame = true
                         }
@@ -196,8 +203,108 @@ struct RhythmGameSelectionView: View {
                             }
                         }
                 }
+            } else if let song = freePlaySong {
+                NavigationView {
+                    RhythmGameView(freePlay: song)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .navigationBarTrailing) {
+                                Button("Close") {
+                                    showGame = false
+                                }
+                                .foregroundColor(.white)
+                            }
+                        }
+                }
             }
         }
+    }
+
+    /// Shown instead of the empty list when the player has no cards: one song to play now.
+    private func freePlayOffer(_ song: FreePlaySong) -> some View {
+        VStack(spacing: 18) {
+            Text("PLAY A SONG")
+                .font(.caption.weight(.heavy))
+                .tracking(1.5)
+                .foregroundColor(.white.opacity(0.6))
+
+            AsyncImage(url: song.coverUrl.flatMap(URL.init(string:))) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                ZStack {
+                    Color.white.opacity(0.08)
+                    Image(systemName: "music.note")
+                        .font(.system(size: 48))
+                        .foregroundColor(.gray)
+                }
+            }
+            .frame(width: 200, height: 200)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
+
+            VStack(spacing: 4) {
+                Text(song.title)
+                    .font(.title3.bold())
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                Text(song.artistName)
+                    .font(.subheadline)
+                    .foregroundColor(.gray)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 24)
+
+            Text("You don't have any cards yet, so here's a song to play. Playing it earns coins.")
+                .font(.caption)
+                .foregroundColor(.gray)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 40)
+
+            Button {
+                selectedDrop = nil
+                chartData = nil
+                EventLogger.log("song_chosen", [
+                    "mode": .string("free_play"),
+                    "track_id": .string(song.trackId),
+                    "by_goal_artist": .bool(song.byGoalArtist)
+                ])
+                // The native rhythm renderer is portrait-only.
+                AppDelegate.setOrientationLock(.portrait)
+                showGame = true
+            } label: {
+                Text("PLAY")
+                    .font(.headline.weight(.heavy))
+                    .tracking(1)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: 240)
+                    .padding(.vertical, 14)
+                    .background(
+                        Capsule().fill(LinearGradient(
+                            colors: [Color(red: 1.0, green: 0.36, blue: 0.62), Color(red: 0.56, green: 0.32, blue: 1.0)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ))
+                    )
+            }
+
+            Button {
+                Task { await pickAnotherFreePlaySong() }
+            } label: {
+                Text(isPickingFreePlay ? "Picking..." : "Pick another song")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.white.opacity(0.7))
+            }
+            .disabled(isPickingFreePlay)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func pickAnotherFreePlaySong() async {
+        isPickingFreePlay = true
+        let song = await RhythmGameService.shared.pickFreePlaySong()
+        if let song { freePlaySong = song }
+        isPickingFreePlay = false
     }
     
     private func loadDrops() async {
@@ -286,9 +393,12 @@ struct RhythmGameSelectionView: View {
                 fetchedDrops.append(drop)
             }
             
+            // No cards yet: offer a song to play anyway (nil when free play is off).
+            let song = fetchedDrops.isEmpty ? await RhythmGameService.shared.pickFreePlaySong() : nil
             await MainActor.run {
                 drops = fetchedDrops
                 dropPalettes = palettesMap
+                freePlaySong = song
                 isLoading = false
             }
         } catch {

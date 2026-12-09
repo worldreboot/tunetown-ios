@@ -25,6 +25,12 @@ struct ContentView: View {
     @State private var hasCompletedPreUsernameOnboarding = true
     @State private var isResolvingPostAuthRoute = false
     @State private var hasStartedInitialSessionCheck = false
+    @State private var showingLaunchIntro = true
+    /// The new-player tutorial: shown to signed-out players when its server flag is on.
+    @ObservedObject private var onboarding = OnboardingService.shared
+    /// "I already have an account" in the tutorial: show the plain sign-in screen instead.
+    @State private var showPlainSignIn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     
     init() {
         // Customize TabBar appearance (fallback for default TabView if needed)
@@ -47,24 +53,20 @@ struct ContentView: View {
     }
     
     var body: some View {
-        Group {
-            if isLoading {
-                loadingView
-            } else if isAuthenticated && isResolvingPostAuthRoute {
-                postAuthResolvingView
-            } else if isAuthenticated && needsUsername && !hasCompletedPreUsernameOnboarding {
-                preUsernameOnboardingView
-            } else if isAuthenticated && needsUsername {
-                usernameSetupView
-            } else if isAuthenticated {
-                authenticatedContentView
-            } else {
-                splashScreenView
+        ZStack {
+            routedContent
+                .accessibilityHidden(showsCoinSplash)
+                .allowsHitTesting(!showsCoinSplash)
+            if showsCoinSplash {
+                FallingCoinSplashView()
             }
         }
-        .onAppear {
-            // Note: ATT permission is now requested after user signs in, not on app launch
-            // This prevents the dialog from appearing on the sign-in page
+        .task {
+            // Give a fast local session check one short beat while routing runs underneath.
+            if !reduceMotion {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+            }
+            showingLaunchIntro = false
         }
         .onChange(of: isLoading) { newValue in
             debugRoute("isLoading changed to \(newValue)")
@@ -82,11 +84,71 @@ struct ContentView: View {
             debugRoute("hasCompletedPreUsernameOnboarding changed to \(newValue)")
         }
     }
+
+    private var showsCoinSplash: Bool {
+        (showingLaunchIntro && !reduceMotion) || isLoading || (isAuthenticated && isResolvingPostAuthRoute)
+            || (!isAuthenticated && !onboarding.hasLoadedConfig)
+    }
+
+    @ViewBuilder private var routedContent: some View {
+        if isLoading {
+            loadingView
+        } else if isAuthenticated && isResolvingPostAuthRoute {
+            postAuthResolvingView
+        } else if isAuthenticated && needsUsername && !hasCompletedPreUsernameOnboarding && !onboarding.showsSignedInSteps {
+            // The tutorial replaces this intro for players who came in through it.
+            preUsernameOnboardingView
+        } else if isAuthenticated && needsUsername {
+            usernameSetupView
+        } else if isAuthenticated && onboarding.showsSignedInSteps {
+            onboardingView
+        } else if isAuthenticated {
+            authenticatedContentView
+                .onAppear { onboarding.markExistingPlayer() }
+        } else if !onboarding.hasLoadedConfig {
+            // Find out whether the tutorial is on before choosing the first screen.
+            Color.black.ignoresSafeArea()
+                .task { await onboarding.loadConfig() }
+        } else if onboarding.showsSignedOutSteps && !showPlainSignIn {
+            onboardingView
+        } else {
+            splashScreenView
+                .overlay(alignment: .topLeading) {
+                    if onboarding.showsSignedOutSteps {
+                        Button(action: { showPlainSignIn = false }) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(width: 44, height: 44)
+                                .background(Color.black.opacity(0.4))
+                                .clipShape(Circle())
+                        }
+                        .accessibilityLabel("Back to the tutorial")
+                        .padding(.leading, 12)
+                        .padding(.top, 8)
+                    }
+                }
+        }
+    }
+
+    private var onboardingView: some View {
+        OnboardingFlowView(
+            onboarding: onboarding,
+            isAuthenticated: Binding(
+                get: { isAuthenticated },
+                set: { newValue in
+                    debugRoute("Onboarding binding set isAuthenticated=\(newValue)")
+                    handleAuthenticationChange(newValue)
+                }
+            ),
+            onHaveAccount: { showPlainSignIn = true }
+        )
+    }
     
     // MARK: - Subviews
     
     private var loadingView: some View {
-        loadingIndicatorView
+        Color.clear
             .onAppear {
                 debugRoute("loadingView appeared")
                 guard !hasStartedInitialSessionCheck else { return }
@@ -103,16 +165,8 @@ struct ContentView: View {
             }
     }
 
-    private var loadingIndicatorView: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            ProgressView()
-                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-        }
-    }
-
     private var postAuthResolvingView: some View {
-        loadingIndicatorView
+        Color.clear
             .onAppear {
                 debugRoute("postAuthResolvingView appeared; starting watchdog")
                 Task {
@@ -180,6 +234,10 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: selectedTab) { tab in
+            let names = ["home", "library", "trade", "inbox", "profile"]
+            EventLogger.log("tab_viewed", ["tab": .string(names.indices.contains(tab) ? names[tab] : "home")])
+        }
         .environment(\.hideTabBar, { shouldHide in
             withAnimation(.easeInOut(duration: 0.25)) {
                 shouldHideTabBar = shouldHide
@@ -257,6 +315,9 @@ struct ContentView: View {
                     
                     // Request ATT permission after user signs in (not on sign-in page)
                     AppDelegate.requestATTPermissionAfterSignIn()
+
+                    // Unlock any Pro/Boost subscription this Apple ID already owns.
+                    Task { await SubscriptionSyncService.shared.sync(force: true) }
                     
                     // Register device for App Attestation if no key exists (fixes bug where new users don't register on first sign-in)
                     // This ensures attestation registration happens immediately after sign-in, not just on app restart
@@ -292,6 +353,7 @@ struct ContentView: View {
             currentUserId = nil
             hasCompletedPreUsernameOnboarding = true
             isResolvingPostAuthRoute = false
+            showPlainSignIn = false
         }
     }
     
@@ -331,6 +393,9 @@ struct ContentView: View {
             
             // Request ATT permission if user already has a session (app launch with existing session)
             AppDelegate.requestATTPermissionAfterSignIn()
+
+            // Re-check subscriptions on launch, in case a purchase or renewal was missed.
+            Task { await SubscriptionSyncService.shared.sync(force: true) }
             
             // Register device for App Attestation ONLY if no key exists (happy path - 99% of the time)
             // Error handling in signRequest() will catch edge cases (iCloud restore, server revocation)
@@ -435,7 +500,8 @@ struct ContentView: View {
         guard isAuthenticated,
               !isResolvingPostAuthRoute,
               !needsUsername,
-              hasCompletedPreUsernameOnboarding else {
+              hasCompletedPreUsernameOnboarding,
+              !onboarding.showsSignedInSteps else {
             return
         }
 
@@ -487,6 +553,14 @@ struct ContentView: View {
                 }
                 
                 print("📝 [ContentView] Final needsUsername state: \(needsUsername)")
+            }
+
+            // An account with no username yet is brand new: after the username screen it gets
+            // the tutorial. Only here, where the profile was actually read: a failed check also
+            // asks for a username, but says nothing about whether the account is new.
+            if await MainActor.run(body: { needsUsername }) {
+                await onboarding.loadConfig()
+                await MainActor.run { onboarding.beginForNewAccount() }
             }
         } catch {
             print("⚠️ [ContentView] Error checking username status: \(error)")

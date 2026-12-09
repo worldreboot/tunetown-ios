@@ -269,6 +269,10 @@ struct TradeView: View {
                 await fetchListings()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .blockedUsersDidChange)) { _ in
+            // The server hides blocked players' listings; reload so they disappear now.
+            Task { await fetchListings() }
+        }
         .alert(alertTitle, isPresented: $showAlert) {
             Button("OK", role: .cancel) { }
         } message: {
@@ -920,6 +924,7 @@ struct TradeView: View {
                 .rpc("create_trade_listing", params: params)
                 .execute()
                 .value
+            EventLogger.log("trade_listing_created")
             
             await MainActor.run {
                 isPublishing = false
@@ -1007,6 +1012,7 @@ struct TradeView: View {
                 .rpc("create_trade_offer", params: offerParams)
                 .execute()
                 .value
+            EventLogger.log("trade_offer_sent")
             
             // If there's a message, insert it as a separate trade_interaction
             let trimmedMessage = offerMessage.trimmingCharacters(in: .whitespaces)
@@ -1080,7 +1086,7 @@ struct TradeView: View {
         } else if errorString.contains("STATE_ERROR") {
             return "Some items are no longer available for trade."
         } else if errorString.contains("LIMIT_REACHED") {
-            return "You have reached your monthly trade limit. Upgrade to Pro for unlimited trades."
+            return "You have reached your trade limit. Please try again later."
         } else if errorString.contains("ACTION_BLOCKED") {
             return "You cannot trade with this user."
         } else {
@@ -1095,7 +1101,7 @@ struct TradeView: View {
         } else if errorString.contains("STATE_ERROR") {
             return "Some items are no longer available for trade."
         } else if errorString.contains("LIMIT_REACHED") {
-            return "You have reached your monthly trade limit. Upgrade to Pro for unlimited trades."
+            return "You have reached your trade limit. Please try again later."
         } else if errorString.contains("ACTION_BLOCKED") {
             return "You cannot trade with this user."
         } else {

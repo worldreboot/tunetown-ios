@@ -1,0 +1,9 @@
+*.sh text eol=lf
+
+# Generated runtime text must be identical on Windows and Apple/Linux hosts.
+TuneTown/Resources/RhythmReference/** text eol=lf
+scripts/*.mjs text eol=lf
+scripts/convert-rhythm-textures.py text eol=lf
+# Preserve bundled assets byte-for-byte, including their recorded hashes.
+TuneTown/Resources/RhythmReference/assets/** -text -whitespace
+TuneTown/Resources/RhythmNative/** -text -whitespace

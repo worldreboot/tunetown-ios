@@ -52,6 +52,8 @@ struct ProfileView: View {
     @State private var isSavingTile = false
     @State private var isEditingMode = false
     @State private var isBlocked = false
+    @State private var reportTarget: ModerationTarget?
+    @State private var blockTarget: ModerationTarget?
     @State private var actionLoading = false
     
     @State private var artistSearchQuery = ""
@@ -107,14 +109,25 @@ struct ProfileView: View {
                                     onSettingsPress?()
                                 },
                                 onBlockUser: { userId in
-                                    Task {
-                                        await handleBlockUser(userId)
-                                    }
+                                    blockTarget = ModerationTarget(
+                                        contentType: .profile,
+                                        contentId: userId,
+                                        userId: userId,
+                                        username: profile?.username
+                                    )
                                 },
                                 onUnblockUser: { userId in
                                     Task {
                                         await handleUnblockUser(userId)
                                     }
+                                },
+                                onReportUser: { userId in
+                                    reportTarget = ModerationTarget(
+                                        contentType: .profile,
+                                        contentId: userId,
+                                        userId: userId,
+                                        username: profile?.username
+                                    )
                                 }
                             )
                             .padding(.top, 20)
@@ -144,6 +157,8 @@ struct ProfileView: View {
                                     .padding(.bottom, 30)
                             }
                             
+                            JukeboxStationStrip(ownerId: targetUserId ?? currentUserId) // nothing while the jukebox flag is off; your own shows a set-up row while empty
+                            VinylShelfStrip(userId: targetUserId)
                             // Navigation Tabs
                             ProfileTabs(activeTab: $activeTab)
                                 .padding(.bottom, 20)
@@ -275,6 +290,10 @@ struct ProfileView: View {
             } else if activeTab == .space && spaceTiles.isEmpty && (targetUserId == nil || currentUserId == targetUserId) {
                 // Welcome card with create button when empty
             }
+        }
+        .moderationActions(report: $reportTarget, block: $blockTarget) { _ in
+            isBlocked = true
+            showDropdown = false
         }
         .sheet(isPresented: $showCreateModal, onDismiss: {
             print("🔵 [DEBUG] CreateTileModal dismissed")
@@ -1452,13 +1471,8 @@ struct ProfileView: View {
         }
         
         do {
-            try await SupabaseManager.client
-                .from("user_blocks")
-                .insert([
-                    "blocker_user_id": blockerId,
-                    "blocked_user_id": userId
-                ])
-                .execute()
+            _ = blockerId
+            try await ModerationService.shared.block(userId, username: profile?.username)
             
             await MainActor.run {
                 isBlocked = true
@@ -1507,12 +1521,8 @@ struct ProfileView: View {
         }
         
         do {
-            try await SupabaseManager.client
-                .from("user_blocks")
-                .delete()
-                .eq("blocker_user_id", value: blockerId)
-                .eq("blocked_user_id", value: userId)
-                .execute()
+            _ = blockerId
+            try await ModerationService.shared.unblock(userId)
             
             await MainActor.run {
                 isBlocked = false

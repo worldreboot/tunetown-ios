@@ -265,6 +265,8 @@ struct LibraryView: View {
                     }
                     .padding(.horizontal, gridPadding)
                     .padding(.bottom, 100)
+                    // Live Meta: Viral auras and Legacy badges on the grid's cards.
+                    .liveStatusStore(.shared)
                 }
                 .refreshable {
                     await refreshData()
@@ -299,8 +301,7 @@ struct LibraryView: View {
                                     artistId: artist.artistId,
                                     artistSpotifyId: artist.artistId,
                                     trackId: nil,
-                                    isFromCollectPage: false,
-                                    freeDailyDropsRemainingText: nil
+                                    isFromCollectPage: false
                                 )
                             ) {
                                 ArtistCardView(
@@ -370,6 +371,11 @@ struct LibraryView: View {
                     dropped_at,
                     background_color,
                     border_color,
+                    first_pressing:source_data->first_pressing,
+                    first_pressing_size:source_data->first_pressing_size,
+                    variant:source_data->>variant,
+                    variant_label:source_data->>variant_label,
+                    variant_track_id:source_data->>variant_track_id,
                     album_art_palettes (
                         background_color,
                         border_color
@@ -407,7 +413,8 @@ struct LibraryView: View {
                     craftNumber: response.craftNumber,
                     paletteAlbumSpotifyId: response.paletteAlbumSpotifyId,
                     albumArtPalettes: palettes,
-                    droppedAt: response.droppedAt
+                    droppedAt: response.droppedAt,
+                    stamps: response.stamps
                 )
             }
             
@@ -698,6 +705,8 @@ private struct UserCardResponse: Codable {
     let borderColor: String?
     let albumArtPalettes: [AlbumArtPalettes]?
     let droppedAt: String?
+    // Pressings stamps, selected out of source_data as flat columns (first_pressing, variant...).
+    let stamps: CardStamps?
     
     enum CodingKeys: String, CodingKey {
         case id
@@ -726,6 +735,7 @@ private struct UserCardResponse: Codable {
         backgroundColor = try container.decodeIfPresent(String.self, forKey: .backgroundColor)
         borderColor = try container.decodeIfPresent(String.self, forKey: .borderColor)
         droppedAt = try container.decodeIfPresent(String.self, forKey: .droppedAt)
+        stamps = (try? CardStamps(from: decoder))?.nonEmpty
         
         // Handle album_art_palettes which can be an array, a single object, or null
         if container.contains(.albumArtPalettes) {

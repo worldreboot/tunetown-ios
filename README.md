@@ -2,6 +2,8 @@
 
 This directory contains the Swift source code for a native iOS version of the TuneTown app, replicating the functionality of the React Native application.
 
+The rhythm game uses a native portrait Metal renderer with bundled assets and settings. Gameplay renders directly through `MTKView`; it does not embed a WebView. See [the integration and build notes](docs/integrations/PORTRAIT_RHYTHM.md) for native resources, verification, and remaining device checks.
+
 ## Quick Setup
 
 **On Windows (no Mac):** Codemagic builds and uploads to TestFlight on every push to `main`, and logs and crashes are readable from Windows. See [docs/release-build/CODEMAGIC_SETUP.md](docs/release-build/CODEMAGIC_SETUP.md).

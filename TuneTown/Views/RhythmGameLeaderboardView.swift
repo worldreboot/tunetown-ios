@@ -185,9 +185,10 @@ struct LeaderboardRow: View {
                     .lineLimit(1)
                 
                 HStack(spacing: 8) {
-                    judgementText("P", entry.perfectCount, Color(red: 1, green: 0.82, blue: 0.28))
-                    judgementText("G", entry.greatCount, Color(red: 0.43, green: 1, blue: 0.60))
-                    judgementText("OK", entry.goodCount, Color(red: 0.48, green: 0.76, blue: 1))
+                    // Abbreviations of the in-game names: PERFECT+, PERFECT, GREAT, MISS.
+                    judgementText("P+", entry.perfectCount, Color(red: 1, green: 0.82, blue: 0.28))
+                    judgementText("P", entry.greatCount, Color(red: 0.43, green: 1, blue: 0.60))
+                    judgementText("G", entry.goodCount, Color(red: 0.48, green: 0.76, blue: 1))
                     judgementText("M", entry.missCount, Color.white.opacity(0.48))
                 }
                 .lineLimit(1)

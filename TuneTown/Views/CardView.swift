@@ -17,6 +17,14 @@ struct CardView: View {
     // When true, suspends all per-frame work (border shimmer, sheen, aura,
     // title scroll) so cards covered by another screen stop burning CPU.
     var animationsPaused: Bool = false
+    // False fades out the wide white glow behind a top-rarity card. For cards that sit behind
+    // others (a fan), where the glow would spill onto the cards around it.
+    var showsAura: Bool = true
+    // True adds the tilt light and foil over a large card's face. Off everywhere except the
+    // Card Effects test screen.
+    var showsGloss: Bool = false
+    // False hides the "#n" badge, for cards that don't have a craft number yet.
+    var showsCraftBadge: Bool = true
     // OPTIMIZATION 1: Cache processed artist text to avoid recalculating 60 times per second
     private let processedArtistText: ProcessedText
 
@@ -30,7 +38,6 @@ struct CardView: View {
     @State private var titleTextWidth: CGFloat = 0
     @State private var needsScrolling: Bool = false
     @State private var idleTitleSliding = false
-    @State private var titleShimmerOffset: CGFloat = -100
 
     // Epic Animation States
     @State private var auraScale: CGFloat = 1.0
@@ -94,8 +101,13 @@ struct CardView: View {
         borderWidth: CGFloat = 12,
         staticBackgroundColor: String? = nil,
         isInteractive: Bool = true,
-        animationsPaused: Bool = false
+        animationsPaused: Bool = false,
+        showsCraftBadge: Bool = true,
+        showsAura: Bool = true,
+        showsGloss: Bool = false
     ) {
+        self.showsAura = showsAura
+        self.showsGloss = showsGloss
         self.card = card
         self.cardWidth = cardWidth
         self.cardHeight = cardHeight
@@ -108,6 +120,7 @@ struct CardView: View {
         self.staticBackgroundColor = staticBackgroundColor
         self.isInteractive = isInteractive
         self.animationsPaused = animationsPaused
+        self.showsCraftBadge = showsCraftBadge
         // OPTIMIZATION 1: Calculate processed artist text once during initialization
         // This prevents expensive text processing from running 60 times per second during animations
         let artistSize = max(12, cardWidth / 15 * 1.1)
@@ -205,6 +218,8 @@ struct CardView: View {
                     // blur to bleed naturally. Since we only use it on Epic cards,
                     // performance impact is negligible.
                     .offset(x: 0, y: -8) // Center behind the card
+                    .opacity(showsAura ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.35), value: showsAura)
             }
 
             // OPTIMIZATION 2: Shadow with opacity instead of conditional view
@@ -229,6 +244,14 @@ struct CardView: View {
                 mainCardContent
             }
         }
+        // Live Meta's Viral aura and Viral/Legacy badges (only where a screen provides a
+        // LiveStatusStore). The card face sits 8pt below this ZStack's centre (16pt top padding).
+        .liveMetaAura(
+            trackId: card.spotifyTrackId,
+            cardSize: CGSize(width: cardWidth, height: cardHeight),
+            centerOffsetY: 8,
+            paused: animationsPaused
+        )
         .scaleEffect(isPressed ? 0.96 : 1.0)
         // 3D transforms force a separate render pass, so they're only applied on cards that can
         // actually tilt (enable3DGestures); the angles are always 0 otherwise.
@@ -281,6 +304,17 @@ struct CardView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
 
+            // 1b. Light that moves with the phone's tilt, and foil on the metallic rarities.
+            // Large cards only: grid cards are drawn once and stay still.
+            if cardWidth >= 230, showsGloss {
+                CardFoilOverlay(
+                    rarity: normalizeRarity(card.rarityTier),
+                    size: CGSize(width: cardWidth, height: cardHeight),
+                    cornerRadius: 28,
+                    isActive: runsLoopingEffects
+                )
+            }
+
             // 2. Dynamic Text Overlay
             // Must sit ON TOP of the drawingGroup to render sharp text
             VStack {
@@ -290,7 +324,14 @@ struct CardView: View {
             }
 
             // 3. Badge (Rasterized)
-            craftNumberBadge(card.craftNumber ?? 1)
+            if showsCraftBadge {
+                craftNumberBadge(card.craftNumber ?? 1)
+            }
+
+            // 4. Pressings: variant ribbon and First Pressing stamp, when the card has them.
+            if let stamps = card.stamps {
+                CardStampOverlay(stamps: stamps, cardWidth: cardWidth, cardHeight: cardHeight)
+            }
         }
         .frame(width: cardWidth, height: cardHeight + (isEpic ? 20 : 0)) // Adjust frame for aura
         .padding(.top, 16)
@@ -321,6 +362,11 @@ struct CardView: View {
                     endPoint: .bottom
                 )
             )
+
+            // Print texture on the cover: film grain and a fine halftone dot screen.
+            CoverPrintTexture()
+                .frame(width: cardWidth, height: cardHeight * 0.6)
+                .clipped()
 
             // Gradient Overlay
             LinearGradient(
@@ -599,15 +645,9 @@ struct CardView: View {
                 Color.clear
                     .frame(width: availableTextWidth, height: titleCalculatedFontSize * 1.4)
                     .overlay(
-                        // 2. The Moving Light Source
-                        LinearGradient(
-                            gradient: Gradient(colors: [.clear, .white.opacity(0.4), .clear]),
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: availableTextWidth * 0.6)
-                        .offset(x: titleShimmerOffset) // Animates across the viewport
-                        .blendMode(.overlay)
+                        // 2. The light source: it follows the phone's tilt (CardFoilOverlay on
+                        // the same card keeps the tilt reader running).
+                        TiltTitleLight(width: availableTextWidth)
                     )
                     .mask(
                         // FIX IS HERE:
@@ -620,29 +660,29 @@ struct CardView: View {
                             //    This ensures the mask's coordinate system matches the ZStack's coordinate system
                             .frame(width: availableTextWidth, alignment: .leading)
                     )
-                    .onAppear {
-                        if runsLoopingEffects {
-                            startSheenAnimation()
-                        }
-                    }
-                    .onChange(of: animationsPaused) { _ in
-                        if runsLoopingEffects {
-                            startSheenAnimation()
-                        } else {
-                            stopSheenAnimation()
-                        }
-                    }
             }
         }
     }
 
     private var artistView: some View {
+        artistLines
+            // Rare cards: the same tilt-following light as the title, on large cards only.
+            .overlay {
+                if isRare && runsLoopingEffects {
+                    Color.clear
+                        .overlay(TiltTitleLight(width: availableTextWidth))
+                        .mask(artistLines)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    private var artistLines: some View {
         // OPTIMIZATION 1: Use cached processed text instead of recalculating every frame
         VStack(spacing: 0) {
             ForEach(Array(processedArtistText.lines.enumerated()), id: \.offset) { _, line in
                 Text(line)
-                    .font(.custom("Satoshi-Regular", size: processedArtistText.fontSize))
-                    .fontWeight(.medium)
+                    .font(.satoshiBold(size: processedArtistText.fontSize))
                     .foregroundColor(premiumArtistColor)
                     .shadow(color: isEpic ? .white.opacity(0.6) : .clear, radius: isEpic ? 5 : 0)
             }
@@ -713,9 +753,9 @@ struct CardView: View {
                                 // Make craft text fully black (on top) - hide for Epic to show only glow
                                 if !isEpic {
                                     Text("#\(craftNumber)")
-                                        .font(.monumentExtended(size: craftCalculatedFontSize))
+                                        .font(.monumentExtended(size: PremiumCraftBadge.textSize(craftNumber: craftNumber, fontSize: craftCalculatedFontSize)))
                                         .foregroundColor(.black)
-                                        .minimumScaleFactor(0.7)
+                                        .minimumScaleFactor(0.6)
                                         .lineLimit(1)
                                         .padding(.horizontal, craftCalculatedFontSize * 0.8)
                                         .padding(.vertical, craftCalculatedFontSize * 0.3)
@@ -786,20 +826,6 @@ struct CardView: View {
 
     // MARK: - Helpers & Logic
     
-    private func startSheenAnimation() {
-        titleShimmerOffset = -100
-        withAnimation(.linear(duration: 2.5).repeatForever(autoreverses: false)) {
-            titleShimmerOffset = availableTextWidth * 1.6
-        }
-    }
-    
-    // Overwriting the repeatForever animation with a short one cancels it
-    private func stopSheenAnimation() {
-        withAnimation(.linear(duration: 0.1)) {
-            titleShimmerOffset = -100
-        }
-    }
-
     private func handlePress() {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { isPressed = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -1030,6 +1056,11 @@ struct CardFaceView: View {
                 )
             )
 
+            // Print texture on the cover: film grain and a fine halftone dot screen.
+            CoverPrintTexture()
+                .frame(width: cardWidth, height: cardHeight * 0.6)
+                .clipped()
+
             LinearGradient(
                 gradient: Gradient(stops: [
                     .init(color: .clear, location: 0.5),
@@ -1083,8 +1114,7 @@ struct CardFaceView: View {
             VStack(spacing: 0) {
                 ForEach(Array(processedArtistText.lines.enumerated()), id: \.offset) { _, line in
                     Text(line)
-                        .font(.custom("Satoshi-Regular", size: processedArtistText.fontSize))
-                        .fontWeight(.medium)
+                        .font(.satoshiBold(size: processedArtistText.fontSize))
                         .foregroundColor(premiumArtistColor)
                         .shadow(color: isEpic ? .white.opacity(0.6) : .clear, radius: isEpic ? 5 : 0)
                 }
@@ -1133,9 +1163,9 @@ struct CardFaceView: View {
 
                             if !isEpic {
                                 Text("#\(craftNumber)")
-                                    .font(.monumentExtended(size: craftCalculatedFontSize))
+                                    .font(.monumentExtended(size: PremiumCraftBadge.textSize(craftNumber: craftNumber, fontSize: craftCalculatedFontSize)))
                                     .foregroundColor(.black)
-                                    .minimumScaleFactor(0.7)
+                                    .minimumScaleFactor(0.6)
                                     .lineLimit(1)
                                     .padding(.horizontal, craftCalculatedFontSize * 0.8)
                                     .padding(.vertical, craftCalculatedFontSize * 0.3)
@@ -1296,4 +1326,50 @@ extension Color {
     )
     .padding()
     .background(Color.black)
+}
+
+/// The printed look on a card's cover art: film grain with a fine halftone dot screen over it.
+/// Both are small tiles made once, so a card only composites them.
+struct CoverPrintTexture: View {
+    var body: some View {
+        ZStack {
+            Image(uiImage: GrainTexture.tile)
+                .resizable(resizingMode: .tile)
+                .blendMode(.overlay)
+                .opacity(0.30)
+            Image(uiImage: HalftoneTexture.tile)
+                .resizable(resizingMode: .tile)
+                .blendMode(.overlay)
+                .opacity(0.26)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// One tile of a 45-degree dot screen: a dot at the centre and a quarter dot at each corner, on
+/// mid grey (which the overlay blend leaves unchanged), so only the dots darken the art.
+enum HalftoneTexture {
+    static let tile: UIImage = {
+        let side: CGFloat = 5
+        let radius: CGFloat = 0.95
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+        return renderer.image { context in
+            let cg = context.cgContext
+            cg.setFillColor(gray: 0.5, alpha: 1)
+            cg.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            cg.setFillColor(gray: 0.2, alpha: 1)
+            let centres = [
+                CGPoint(x: side / 2, y: side / 2),
+                CGPoint(x: 0, y: 0), CGPoint(x: side, y: 0),
+                CGPoint(x: 0, y: side), CGPoint(x: side, y: side)
+            ]
+            for centre in centres {
+                cg.fillEllipse(in: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+            }
+        }
+    }()
 }
