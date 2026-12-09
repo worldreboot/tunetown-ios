@@ -26,7 +26,26 @@ class InviteTrackingService {
     static let shared = InviteTrackingService()
     
     private init() {}
-    
+
+    /// Several AppsFlyer callbacks and sign-in can each try to claim the same referral; only one
+    /// request runs at a time.
+    private let claimLock = NSLock()
+    private var claimInFlight = false
+
+    private func beginClaim() -> Bool {
+        claimLock.lock()
+        defer { claimLock.unlock() }
+        if claimInFlight { return false }
+        claimInFlight = true
+        return true
+    }
+
+    private func endClaim() {
+        claimLock.lock()
+        claimInFlight = false
+        claimLock.unlock()
+    }
+
     /// Get the pending referrer ID from AppsFlyer attribution
     /// This is set when a user installs via an invite link
     /// - Returns: Referrer user ID if available, nil otherwise
@@ -60,9 +79,16 @@ class InviteTrackingService {
             return
         }
         
+        guard beginClaim() else {
+            print("ℹ️ [InviteTrackingService] A referral claim is already in progress")
+            completion(false, referrerId)
+            return
+        }
+
         print("🎯 [InviteTrackingService] Processing AppsFlyer referral securely - Referrer: \(referrerId), New User: \(currentUserId)")
-        
+
         Task {
+            defer { endClaim() }
             do {
                 // Get AppsFlyer UID for additional validation (optional)
                 let appsflyerUid = AppsFlyerService.shared.getAppsFlyerUID()
@@ -180,6 +206,45 @@ class InviteTrackingService {
         }
     }
     
+    enum InviterClaimResult: Equatable {
+        /// The referral is recorded (or the player already had one).
+        case claimed
+        /// No player has that username.
+        case notFound
+        /// Not recorded for another reason (feature off, own username, account too old, network):
+        /// nothing for the player to fix, so sign-up carries on.
+        case skipped
+    }
+
+    /// "Who invited you?": records the referral from the inviter's username, typed by the new
+    /// player. Works without AppsFlyer, so it catches invites the link didn't.
+    func claimInviter(username: String) async -> InviterClaimResult {
+        struct Request: Encodable { let referrerUsername: String }
+        struct Response: Decodable { let success: Bool }
+        guard beginClaim() else { return .skipped }
+        defer { endClaim() }
+        do {
+            let response: Response = try await EdgeFunctionClient.call(
+                "claim-appsflyer-referral",
+                body: Request(referrerUsername: username)
+            )
+            if response.success {
+                clearPendingReferrerId()
+                EventLogger.log("referral_claimed", ["source": .string("username")])
+                return .claimed
+            }
+            return .skipped
+        } catch EdgeFunctionError.httpError(let status, let data) {
+            let code = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error_code"] as? String
+            if status == 404 || code == "referrer_not_found" { return .notFound }
+            print("ℹ️ [InviteTrackingService] Inviter not recorded (\(status), \(code ?? "no code"))")
+            return .skipped
+        } catch {
+            print("⚠️ [InviteTrackingService] Inviter claim failed: \(error)")
+            return .skipped
+        }
+    }
+
     /// Get the number of users a specific user has invited
     /// Queries the referrals table directly - simple and reliable
     /// - Parameter userId: The referrer's user ID
