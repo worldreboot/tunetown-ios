@@ -143,8 +143,16 @@ enum BSEffectData {
         compose(vector(node["position"]), color(node["rotation"], SIMD4(0,0,0,1)), vector(node["scale"], .one))
     }
     static func euler(_ v: SIMD3<Double>) -> SIMD4<Double> {
-        let x=v.x/2, y=v.y/2, z=v.z/2
-        return SIMD4(sin(x)*cos(y)*cos(z)+cos(x)*sin(y)*sin(z), cos(x)*sin(y)*cos(z)-sin(x)*cos(y)*sin(z), cos(x)*cos(y)*sin(z)-sin(x)*sin(y)*cos(z), cos(x)*cos(y)*cos(z)+sin(x)*sin(y)*sin(z))
+        // Split into named terms: as one expression this is slow for Xcode's type checker.
+        let x: Double = v.x / 2, y: Double = v.y / 2, z: Double = v.z / 2
+        let sx: Double = sin(x), cx: Double = cos(x)
+        let sy: Double = sin(y), cy: Double = cos(y)
+        let sz: Double = sin(z), cz: Double = cos(z)
+        let qx: Double = sx * cy * cz + cx * sy * sz
+        let qy: Double = cx * sy * cz - sx * cy * sz
+        let qz: Double = cx * cy * sz - sx * sy * cz
+        let qw: Double = cx * cy * cz + sx * sy * sz
+        return SIMD4(qx, qy, qz, qw)
     }
     static func point(_ matrix: simd_double4x4, _ point: SIMD3<Double>, w: Double = 1) -> SIMD3<Double> {
         let p = matrix * SIMD4(point, w); return SIMD3(p.x, p.y, p.z)

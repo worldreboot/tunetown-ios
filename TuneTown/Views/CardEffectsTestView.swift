@@ -82,7 +82,7 @@ struct CardEffectsTestView: View {
                                 )
                             }
                         }
-                        .id("large-" + style + rarity + "-" + String(cardIndex))
+                        .id("large-\(style)\(rarity)-\(cardIndex)")
                         .padding(.vertical, 8)
 
                         Text("Tilt the phone to move the light")
@@ -132,7 +132,7 @@ struct CardEffectsTestView: View {
                                     )
                                 }
                             }
-                            .id("small-" + style + rarity + "-" + String(cardIndex))
+                            .id("small-\(style)\(rarity)-\(cardIndex)")
                         }
                         .padding(.top, 10)
                     }

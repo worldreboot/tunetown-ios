@@ -19,7 +19,7 @@ struct MixtapeLeaderboardView: View {
                             .foregroundColor(.white.opacity(0.55))
                         Spacer()
                         if let prizes = today.config?.prizes, !prizes.isEmpty {
-                            Text("Prizes: " + prizes.map { "\($0)" }.joined(separator: " / ") + " coins")
+                            Text("Prizes: \(prizes.map { String($0) }.joined(separator: " / ")) coins")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(CollectorStyle.gold)
                         }

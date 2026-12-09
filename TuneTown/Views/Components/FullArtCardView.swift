@@ -133,7 +133,7 @@ struct FullArtCardView: View {
         .shadow(color: .black.opacity(0.45), radius: 8 * unit, y: 4 * unit)
         .task(id: card.spotifyTrackId) { await trackFacts.load(card.spotifyTrackId) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(card.trackName + " by " + card.artistName + ", " + RarityColors.displayName(for: card.rarityTier))
+        .accessibilityLabel("\(card.trackName) by \(card.artistName), \(RarityColors.displayName(for: card.rarityTier))")
     }
 
     /// A gradient that is solid for `solid` points at both ends of one axis and clear from `clear`

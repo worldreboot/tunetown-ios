@@ -642,11 +642,15 @@ private struct PaywallFloatingPack: View {
         .allowsHitTesting(false)
         .task {
             // Staggered, so the packs don't all pop at once.
-            try? await Task.sleep(nanoseconds: UInt64(0.15 * Double(slot) * 1_000_000_000))
+            // Typed values: mixing literals into this arithmetic is slow for Xcode's type checker.
+            let slotSeconds: Double = Double(slot)
+            let startDelay: Double = 0.15 * slotSeconds
+            let swapDelay: Double = 3.4 + 0.65 * slotSeconds
+            try? await Task.sleep(nanoseconds: UInt64(startDelay * 1e9))
             withAnimation(.spring(response: 0.36, dampingFraction: 0.55)) { isShown = true }
             guard artists.count > 1, !reduceMotion else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64((3.4 + 0.65 * Double(slot)) * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: UInt64(swapDelay * 1e9))
                 if Task.isCancelled { return }
                 withAnimation(.easeIn(duration: 0.18)) { isShown = false }
                 try? await Task.sleep(nanoseconds: 240_000_000)
