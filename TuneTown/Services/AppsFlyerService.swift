@@ -51,7 +51,9 @@ class AppsFlyerService: NSObject {
         
         // Set delegate for attribution callbacks (optional but recommended)
         AppsFlyerLib.shared().delegate = self
-        
+        // Unified deep linking: tells us which invite link opened or installed the app.
+        AppsFlyerLib.shared().deepLinkDelegate = self
+
         isInitialized = true
         print("✅ [AppsFlyerService] AppsFlyer SDK initialized")
         print("📱 [AppsFlyerService] Dev Key: \(devKey)")
@@ -368,7 +370,29 @@ class AppsFlyerService: NSObject {
 
         print("✅ [AppsFlyerService] Referrer ID stored from AppsFlyer attribution data")
         print("🎉 [AppsFlyerService] Invite install confirmed via AppsFlyer - Referrer: \(referrerId)")
+        claimPendingReferralIfSignedIn()
         return referrerId
+    }
+
+    /// Claims a stored invite referral now if the player is signed in.
+    ///
+    /// AppsFlyer starts after the tracking prompt, which comes after sign-in, so its install data
+    /// (and the referrer in it) arrives a few seconds after the sign-in check has already run.
+    /// Claiming here as well means a new install doesn't have to wait for its next launch.
+    func claimPendingReferralIfSignedIn() {
+        Task {
+            guard InviteTrackingService.shared.getPendingReferrerId() != nil else { return }
+            let userId: String
+            if let customerUserId = AppsFlyerLib.shared().customerUserID, !customerUserId.isEmpty {
+                userId = customerUserId
+            } else if let session = try? await SupabaseManager.client.auth.session {
+                userId = session.user.id.uuidString
+            } else {
+                print("ℹ️ [AppsFlyerService] Not signed in yet - the referral is claimed at sign-in")
+                return
+            }
+            await processReferralIfLoggedIn(userId: userId)
+        }
     }
 }
 
@@ -426,26 +450,8 @@ extension AppsFlyerService: AppsFlyerLibDelegate {
                 "referrer_user_id": referrerId
             ])
             
-            // ✅ CRITICAL FIX: If user is already logged in, process referral immediately
-            // This handles the "already installed" scenario where user clicks link while app is installed
-            Task {
-                // Check both AppsFlyer customerUserID and Supabase session
-                if let customerUserId = AppsFlyerLib.shared().customerUserID, !customerUserId.isEmpty {
-                    print("✅ [AppsFlyerService] User logged in (via AppsFlyer) - processing referral immediately")
-                    await processReferralIfLoggedIn(userId: customerUserId)
-                } else {
-                    // Try to get user ID from Supabase session (might be set before AppsFlyer customerUserID)
-                    do {
-                        let session = try await SupabaseManager.client.auth.session
-                        let userId = session.user.id.uuidString
-                        print("✅ [AppsFlyerService] User logged in (via Supabase) - processing referral immediately")
-                        await processReferralIfLoggedIn(userId: userId)
-                    } catch {
-                        // User not logged in yet - referral will be processed on sign-up
-                        print("ℹ️ [AppsFlyerService] User not logged in yet - referral stored, will process on sign-up")
-                    }
-                }
-            }
+            // Already signed in (the app was installed when the link was tapped): claim now.
+            claimPendingReferralIfSignedIn()
         }
         
         // Handle deep linking here if needed
@@ -468,37 +474,37 @@ extension AppsFlyerService: AppsFlyerLibDelegate {
         print("❌ [AppsFlyerService] Deep link attribution failed: \(error.localizedDescription)")
     }
     
-    // MARK: - Modern UDL (Unified Deep Linking) Support
-    // Note: didResolveDeepLink is the modern AppsFlyer API (faster, separates deep linking from attribution)
-    // Currently using onConversionDataSuccess (legacy) for compatibility, but UDL can be added later
-    
-    /// Modern UDL callback (if implementing Unified Deep Linking)
-    /// This is faster than onConversionDataSuccess and separates deep linking from attribution
-    /// To enable: Add AppsFlyerDeepLinkDelegate protocol and implement didResolveDeepLink
-    /// Currently commented out as we're using legacy API for compatibility
-    /*
+}
+
+// MARK: - Unified deep linking
+extension AppsFlyerService: DeepLinkDelegate {
+    /// Which invite link opened the app: a tap with the app installed, or (isDeferred) the tap
+    /// that led to this install. Unlike the conversion data, this also resolves a deferred link
+    /// that AppsFlyer matched without the install counting as non-organic.
     func didResolveDeepLink(_ result: DeepLinkResult) {
         switch result.status {
         case .found:
-            // Deep link found - extract referrer ID
-            if let deepLinkValue = result.deepLink?.deepLinkValue as? String,
-               let referrerId = extractReferrerId(from: ["deep_link_value": deepLinkValue]) {
-                UserDefaults.standard.set(referrerId, forKey: "pending_referrer_id")
-                
-                // Process immediately if user logged in
-                if let customerUserId = AppsFlyerLib.shared().customerUserID {
-                    Task {
-                        await processReferralIfLoggedIn(userId: customerUserId)
-                    }
-                }
+            guard let deepLink = result.deepLink else { return }
+            var data: [AnyHashable: Any] = deepLink.clickEvent
+            if let value = deepLink.deeplinkValue { data["deep_link_value"] = value }
+            if let sub1 = deepLink.afSub1 { data["af_sub1"] = sub1 }
+            guard let referrerId = extractReferrerId(from: data) else {
+                print("🔗 [AppsFlyerService] Deep link without a referrer")
+                return
             }
+            print("🎯 [AppsFlyerService] Referrer from deep link (deferred: \(deepLink.isDeferred)): \(referrerId)")
+            UserDefaults.standard.set(referrerId, forKey: "pending_referrer_id")
+            logEvent("invite_link_opened", withValues: [
+                "referrer_user_id": referrerId,
+                "deferred": deepLink.isDeferred
+            ])
+            claimPendingReferralIfSignedIn()
         case .notFound:
-            print("🔗 [AppsFlyerService] Deep link not found")
-        case .error:
-            print("❌ [AppsFlyerService] Deep link resolution error: \(result.error?.localizedDescription ?? "Unknown")")
+            print("🔗 [AppsFlyerService] No deep link")
+        case .failure:
+            print("❌ [AppsFlyerService] Deep link resolution failed: \(result.error?.localizedDescription ?? "unknown")")
         @unknown default:
             break
         }
     }
-    */
 }

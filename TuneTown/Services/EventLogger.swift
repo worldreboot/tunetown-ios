@@ -11,6 +11,8 @@ enum AppFlag: String {
     case nativePaywalls = "native_paywalls"
     /// The goal picker searches every artist, not only the ones the player collects.
     case goalAnyArtist = "goal_any_artist"
+    /// "Who invited you?" on the username screen.
+    case inviteUsernameEntry = "invite_username_entry"
 }
 
 /// Records what the player does (opened the app, saw a paywall, started a purchase...) in our own

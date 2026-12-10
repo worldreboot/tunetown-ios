@@ -8,7 +8,16 @@ struct UsernameSetupView: View {
     @State private var username: String = ""
     @State private var errorMessage: String?
     @State private var isLoading: Bool = false
-    
+    /// "Who invited you?": the friend's username, optional.
+    @State private var inviter: String = ""
+    @State private var inviterError: String?
+    @ObservedObject private var flags = FeatureFlagService.shared
+
+    /// Shown while the server flag is on, unless an invite link already told us who invited them.
+    private var showsInviterField: Bool {
+        flags.isOn(.inviteUsernameEntry) && InviteTrackingService.shared.getPendingReferrerId() == nil
+    }
+
     private func isValidUsername(_ username: String) -> Bool {
         // 3-30 chars, letters, numbers, underscores only
         let pattern = "^[a-zA-Z0-9_]{3,30}$"
@@ -77,7 +86,11 @@ struct UsernameSetupView: View {
                             )
                     )
                     .padding(.horizontal, 24)
-                    
+
+                    if showsInviterField {
+                        inviterField
+                    }
+
                     // Error Message
                     if let error = errorMessage {
                         HStack(spacing: 8) {
@@ -133,18 +146,71 @@ struct UsernameSetupView: View {
                 Spacer()
             }
         }
+        .task { await flags.refreshIfStale() }
     }
-    
+
+    /// "Invited by a friend?" and their username. Optional.
+    private var inviterField: some View {
+        let accent = Color(red: 127/255, green: 108/255, blue: 255/255)
+        let errorColor = Color(red: 255/255, green: 107/255, blue: 107/255)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Invited by a friend? (optional)")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(.white.opacity(0.7))
+                .padding(.leading, 8)
+            HStack(spacing: 12) {
+                Image(systemName: "person.2.fill")
+                    .foregroundColor(.white.opacity(0.6))
+                    .font(.system(size: 16))
+                    .padding(.leading, 20)
+                TextField("Their username", text: $inviter)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .foregroundColor(.white)
+                    .font(.system(size: 17))
+                    .onChange(of: inviter) { _ in inviterError = nil }
+                    .disabled(isLoading)
+            }
+            .padding(.vertical, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(Color.white.opacity(0.06))
+                    .overlay(RoundedRectangle(cornerRadius: 24).stroke(accent.opacity(0.2), lineWidth: 1))
+            )
+            if let inviterError {
+                Text(inviterError)
+                    .font(.system(size: 13))
+                    .foregroundColor(errorColor)
+                    .padding(.leading, 8)
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+
     private func handleSubmit() {
         guard isValidUsername(username) else {
             errorMessage = "Invalid username format."
             return
         }
-        
+
         isLoading = true
         errorMessage = nil
-        
+        inviterError = nil
+        let typedInviter = showsInviterField ? inviter.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+
         Task {
+            // The inviter first: a username we can't find is the one thing the player can fix,
+            // so stop here and say so. Anything else (feature off, network) doesn't hold up sign-up.
+            if !typedInviter.isEmpty {
+                let result = await InviteTrackingService.shared.claimInviter(username: typedInviter)
+                if result == .notFound {
+                    await MainActor.run {
+                        isLoading = false
+                        inviterError = "We couldn't find that username. Check it, or leave it empty."
+                    }
+                    return
+                }
+            }
             do {
                 // Use the set_username RPC function (same as React Native)
                 let result: Bool = try await SupabaseManager.client

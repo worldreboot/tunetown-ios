@@ -1,6 +1,25 @@
 import SwiftUI
 import Supabase
 
+/// The settings panel's backing: the flat dark sheet, or a pane of Liquid Glass in the glass theme.
+private struct SettingsPanelChrome: ViewModifier {
+    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.classic.rawValue
+
+    func body(content: Content) -> some View {
+        if AppTheme.resolve(themeRaw) == .liquidGlass {
+            content.themedChromeBackground(
+                in: UnevenRoundedRectangle(topLeadingRadius: 24, bottomLeadingRadius: 24, style: .continuous),
+                classicColor: Color(red: 26/255, green: 26/255, blue: 26/255),
+                ignoresSafeArea: true
+            )
+        } else {
+            content
+                .background(Color(red: 26/255, green: 26/255, blue: 26/255))
+                .cornerRadius(24, corners: [.topLeft, .bottomLeft])
+        }
+    }
+}
+
 // Environment key to hide tab bar
 struct HideTabBarKey: EnvironmentKey {
     static let defaultValue: ((Bool) -> Void)? = nil
@@ -271,8 +290,7 @@ struct ContentView: View {
                 }
             )
             .frame(width: UIScreen.main.bounds.width * 0.9)
-            .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-            .cornerRadius(24, corners: [.topLeft, .bottomLeft])
+            .modifier(SettingsPanelChrome())
             .shadow(color: .black.opacity(0.15), radius: 10, x: -4, y: 0)
             .transition(.move(edge: .trailing))
         }
