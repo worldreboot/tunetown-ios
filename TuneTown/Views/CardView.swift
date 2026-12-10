@@ -25,6 +25,9 @@ struct CardView: View {
     var showsGloss: Bool = false
     // False hides the "#n" badge, for cards that don't have a craft number yet.
     var showsCraftBadge: Bool = true
+    // True slides a long title back and forth for as long as the card is on screen, instead of
+    // once when nothing is scrolling. For the few cards of the sign-in carousel.
+    var repeatsTitleSlide: Bool = false
     // OPTIMIZATION 1: Cache processed artist text to avoid recalculating 60 times per second
     private let processedArtistText: ProcessedText
 
@@ -104,8 +107,10 @@ struct CardView: View {
         animationsPaused: Bool = false,
         showsCraftBadge: Bool = true,
         showsAura: Bool = true,
-        showsGloss: Bool = false
+        showsGloss: Bool = false,
+        repeatsTitleSlide: Bool = false
     ) {
+        self.repeatsTitleSlide = repeatsTitleSlide
         self.showsAura = showsAura
         self.showsGloss = showsGloss
         self.card = card
@@ -580,7 +585,11 @@ struct CardView: View {
         }
         .task(id: needsScrolling && !animationsPaused) {
             guard needsScrolling && !animationsPaused else { return }
-            await runIdleTitleSlide(totalWidth: titleTextWidth)
+            if repeatsTitleSlide {
+                await runRepeatingTitleSlide(totalWidth: titleTextWidth)
+            } else {
+                await runIdleTitleSlide(totalWidth: titleTextWidth)
+            }
         }
     }
 
@@ -622,6 +631,29 @@ struct CardView: View {
         guard await slides.sleepWhileStill(duration + 1.0) else { return endIdleTitleSlide() }
         withAnimation(.easeInOut(duration: duration)) { titleScrollOffset = 0 }
         guard await slides.sleepWhileStill(duration) else { return endIdleTitleSlide() }
+        endIdleTitleSlide()
+    }
+
+    /// Slides the full title to its end and back, pausing at each end, until the card goes away.
+    /// The moving title is drawn over the card (slidingTitleOverlay), so the flattened card
+    /// isn't redrawn every frame.
+    @MainActor
+    private func runRepeatingTitleSlide(totalWidth: CGFloat) async {
+        let overflow = totalWidth - gridTitleWidth + 4
+        let duration = max(2.0, Double(overflow) / 30.0)
+
+        try? await Task.sleep(for: .seconds(1.5))
+        guard !Task.isCancelled else { return }
+        idleTitleSliding = true
+        try? await Task.sleep(for: .milliseconds(50))
+
+        while !Task.isCancelled {
+            withAnimation(.easeInOut(duration: duration)) { titleScrollOffset = -overflow }
+            try? await Task.sleep(for: .seconds(duration + 1.0))
+            if Task.isCancelled { break }
+            withAnimation(.easeInOut(duration: duration)) { titleScrollOffset = 0 }
+            try? await Task.sleep(for: .seconds(duration + 1.5))
+        }
         endIdleTitleSlide()
     }
 
