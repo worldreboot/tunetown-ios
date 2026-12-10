@@ -5,6 +5,10 @@ struct CustomTabBar: View {
     @Binding var selectedTab: Int
     @State private var tabAnimations: [Int: CGFloat] = [:]
     @State private var incomingOffersCount: Int = 0
+    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.classic.rawValue
+
+    /// Liquid Glass theme: the bar floats as a glass capsule instead of a black strip.
+    private var isGlass: Bool { AppTheme.resolve(themeRaw) == .liquidGlass }
     
     let tabs = [
         TabItem(icon: "house", activeIcon: "house.fill", label: "Home"),
@@ -39,12 +43,22 @@ struct CustomTabBar: View {
                                 RoundedRectangle(cornerRadius: 12)
                                     .fill(Color.white.opacity(tabAnimations[index] ?? 0))
                                     .frame(width: 35, height: 35)
+
+                                // On glass the selected tab keeps a soft pill behind it.
+                                if isGlass && selectedTab == index {
+                                    Capsule()
+                                        .fill(Color.white.opacity(0.16))
+                                        .frame(width: 56, height: 40)
+                                }
                                 
                                 VStack(spacing: 2) {
                                     ZStack {
                                         Image(systemName: selectedTab == index ? tabs[index].activeIcon : tabs[index].icon)
                                             .font(.system(size: 22))
-                                            .foregroundColor(selectedTab == index ? .white : Color(red: 68/255, green: 68/255, blue: 68/255))
+                                            // The classic dark grey disappears against glass.
+                                            .foregroundColor(selectedTab == index
+                                                ? .white
+                                                : (isGlass ? Color.white.opacity(0.6) : Color(red: 68/255, green: 68/255, blue: 68/255)))
                                         
                                         // Notification badge for inbox
                                         if index == 3 && incomingOffersCount > 0 {
@@ -77,8 +91,16 @@ struct CustomTabBar: View {
                     }
                 }
                 .frame(height: 60)
-                .padding(.bottom, safeAreaBottom)
-                .background(Color.black)
+                .padding(.bottom, isGlass ? 0 : safeAreaBottom)
+                .themedChromeBackground(
+                    in: RoundedRectangle(cornerRadius: isGlass ? 30 : 0, style: .continuous),
+                    classicColor: .black,
+                    interactive: true
+                )
+                // The glass capsule sits inside the strip the classic bar fills, so screens
+                // that leave room for the bar need no changes.
+                .padding(.horizontal, isGlass ? 16 : 0)
+                .padding(.bottom, isGlass ? max(safeAreaBottom - 10, 6) : 0)
             }
         }
         .onAppear {

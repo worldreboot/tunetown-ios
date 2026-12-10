@@ -74,10 +74,18 @@ struct SettingsMenu: View {
     @State private var notificationPermissionStatus: UNAuthorizationStatus? = nil
     @State private var contactsPermissionStatus: CNAuthorizationStatus? = nil
     @State private var photoLibraryPermissionStatus: PHAuthorizationStatus? = nil
+
+    // Appearance: classic or Liquid Glass (iOS 26+)
+    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.classic.rawValue
+
+    private var isGlass: Bool { AppTheme.resolve(themeRaw) == .liquidGlass }
     
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            // On glass the panel behind this view is the backdrop; black would hide it.
+            if !isGlass {
+                Color.black.ignoresSafeArea()
+            }
             
             if isLoading {
                 ProgressView()
@@ -247,8 +255,7 @@ struct SettingsMenu: View {
                                     }
                                     .padding(.vertical, 16)
                                     .padding(.horizontal, 16)
-                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-                                    .cornerRadius(12)
+                                    .themedRowSurface()
                                 }
                                 
                                 // Boost Status
@@ -285,8 +292,7 @@ struct SettingsMenu: View {
                                     }
                                     .padding(.vertical, 16)
                                     .padding(.horizontal, 16)
-                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-                                    .cornerRadius(12)
+                                    .themedRowSurface()
                                 }
                             }
                             
@@ -329,8 +335,7 @@ struct SettingsMenu: View {
                                     }
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 16)
-                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-                                    .cornerRadius(12)
+                                    .themedRowSurface()
                                 }
                                 
                                 // Notification Permission
@@ -364,8 +369,7 @@ struct SettingsMenu: View {
                                     }
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 16)
-                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-                                    .cornerRadius(12)
+                                    .themedRowSurface()
                                 }
                                 
                                 // Contacts Permission
@@ -399,8 +403,7 @@ struct SettingsMenu: View {
                                     }
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 16)
-                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-                                    .cornerRadius(12)
+                                    .themedRowSurface()
                                 }
                                 
                                 // Photo Library Permission
@@ -434,11 +437,39 @@ struct SettingsMenu: View {
                                     }
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 16)
-                                    .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-                                    .cornerRadius(12)
+                                    .themedRowSurface()
                                 }
                             }
                             
+                            // APPEARANCE Section: only on phones that can draw Liquid Glass
+                            if AppTheme.isLiquidGlassSupported {
+                                SettingsSection(title: "APPEARANCE") {
+                                    Toggle(isOn: Binding(
+                                        get: { isGlass },
+                                        set: { isOn in
+                                            withAnimation(.easeInOut(duration: 0.25)) {
+                                                themeRaw = (isOn ? AppTheme.liquidGlass : AppTheme.classic).rawValue
+                                            }
+                                        }
+                                    )) {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "drop.fill")
+                                                .font(.system(size: 20))
+                                                .foregroundColor(.white)
+                                                .frame(width: 24)
+
+                                            Text("Liquid Glass")
+                                                .font(.system(size: 16))
+                                                .foregroundColor(.white)
+                                        }
+                                    }
+                                    .tint(Color(red: 127/255, green: 108/255, blue: 255/255))
+                                    .padding(.vertical, 11)
+                                    .padding(.horizontal, 16)
+                                    .themedRowSurface()
+                                }
+                            }
+
                             // APP Section - Hidden for now
                             /*
                             SettingsSection(title: "APP") {
@@ -1671,8 +1702,7 @@ struct SettingsItem: View {
             }
             .padding(.vertical, 16)
             .padding(.horizontal, 16)
-            .background(Color(red: 26/255, green: 26/255, blue: 26/255))
-            .cornerRadius(12)
+            .themedRowSurface()
         }
     }
 }
