@@ -2006,7 +2006,7 @@ struct Pack3DRevealView: View {
         .transition(.opacity)
         .overlay(alignment: .top) {
             if isTutorial, let tutorialText {
-                TutorialCaption(step: "Step 1 of 2", text: tutorialText)
+                TutorialCaption(step: "Your first pack", text: tutorialText)
                     .padding(.top, 64)
                     .transition(.opacity)
                     .id(tutorialText)
@@ -5264,10 +5264,10 @@ struct ResultView: View {
 
             if isTutorial {
                 TutorialCaption(
-                    step: "Step 1 of 2",
+                    step: "Your first pack",
                     text: viewModel.guessResultLine.map {
-                        "\($0). The faster you name the song, the rarer the card. It's yours to keep. Next, play it to earn coins."
-                    } ?? "This card is yours to keep. Next, play it to earn coins."
+                        "\($0). The faster you name the song, the rarer the card. It's yours to keep."
+                    } ?? "This card is yours to keep."
                 )
                 .padding(.bottom, 4)
             }

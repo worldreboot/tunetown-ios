@@ -32,7 +32,7 @@ struct OnboardingPrimaryButton: View {
 
 /// The new-player tutorial, shown after sign-in and the username screen: the welcome, the artist
 /// pick, a practice round toward that artist's pack and the pack itself;
-/// signed in it walks through opening that pack and playing the card.
+/// signed in it walks through opening that pack, then the closing screens.
 ///
 /// `ContentView` decides when this shows. With a preview service (the Settings test screen) nothing
 /// is saved, nobody signs in and the steps that need a real pack are skipped.
@@ -75,9 +75,8 @@ struct OnboardingFlowView: View {
                     OnboardingPackClaimView(onboarding: onboarding)
                 case .openPack:
                     OnboardingOpenPackView(onboarding: onboarding)
-                case .playCard:
-                    OnboardingPlayCardView(onboarding: onboarding)
-                case .done:
+                case .playCard, .done:
+                    // .playCard is only progress saved by an older build: that step is gone.
                     OnboardingDoneView(
                         artist: onboarding.chosenArtist,
                         suggested: onboarding.suggestedArtists,
