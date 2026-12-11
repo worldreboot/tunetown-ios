@@ -47,19 +47,33 @@ struct CoinRewardPopupView: View {
     let newBalance: Double
     /// Shows a note that today's rhythm coin limit was reached.
     let dailyCapReached: Bool
-    /// The artist goal the coins went to. When set, the goal bar replaces the wallet balance.
+    /// The player's artist goal. Shown under the balance; when the coins went to the goal's own
+    /// meter instead of the wallet (an older server), its bar replaces the balance.
     let goal: ArtistGoal?
+
+    private var coinsWentToMeter: Bool { goal != nil && goal?.applied != false }
+
+    /// Gets the goal pack and opens it. When set and the wallet now covers the pack, the popup
+    /// asks whether to open it now.
+    let onOpenPack: (() -> Void)?
+
+    /// The goal whose pack the wallet can pay for, when opening it from here is on offer.
+    private var packOnOffer: ArtistGoal? {
+        guard onOpenPack != nil, let goal, !coinsWentToMeter, goal.canRedeem else { return nil }
+        return goal
+    }
     let onDismiss: () -> Void
 
     @State private var displayedBalance: Double
     @State private var animationProgress: Double = 0.0
 
-    init(coinsAwarded: Double, previousBalance: Double, newBalance: Double, dailyCapReached: Bool = false, goal: ArtistGoal? = nil, onDismiss: @escaping () -> Void) {
+    init(coinsAwarded: Double, previousBalance: Double, newBalance: Double, dailyCapReached: Bool = false, goal: ArtistGoal? = nil, onOpenPack: (() -> Void)? = nil, onDismiss: @escaping () -> Void) {
         self.coinsAwarded = coinsAwarded
         self.previousBalance = previousBalance
         self.newBalance = newBalance
         self.dailyCapReached = dailyCapReached
         self.goal = goal
+        self.onOpenPack = onOpenPack
         self.onDismiss = onDismiss
         _displayedBalance = State(initialValue: previousBalance)
     }
@@ -102,7 +116,7 @@ struct CoinRewardPopupView: View {
                     .animation(.easeInOut(duration: 0.3).repeatCount(3, autoreverses: true), value: animationProgress)
 
                     // Title
-                    Text(goal == nil ? "Coins Earned!" : "Goal Progress!")
+                    Text(coinsWentToMeter ? "Goal Progress!" : "Coins Earned!")
                         .font(isCompactLandscape ? .headline : .title2)
                         .fontWeight(.bold)
                         .foregroundColor(.white)
@@ -133,7 +147,7 @@ struct CoinRewardPopupView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    if let goal {
+                    if let goal, coinsWentToMeter {
                         ArtistGoalRunSummary(goal: goal)
                     } else {
                     // Balance animation
@@ -160,8 +174,52 @@ struct CoinRewardPopupView: View {
                             .frame(width: balanceIconSize, height: balanceIconSize)
                         }
                     }
+
+                    // How far the wallet now is toward the goal pack.
+                    if let goal, !isCompactLandscape {
+                        ArtistGoalRunSummary(goal: goal, asksToOpen: packOnOffer != nil)
+                    }
                     }
 
+                    if let offer = packOnOffer, let onOpenPack {
+                        // Enough coins for the goal pack: open it now, or carry on.
+                        let cost = Int(offer.redeemCost.rounded(.up))
+                        VStack(spacing: 8) {
+                            if isCompactLandscape {
+                                Text("You have enough coins for the \(offer.artistName) pack.")
+                                    .font(.caption)
+                                    .foregroundColor(.white.opacity(0.75))
+                                    .multilineTextAlignment(.center)
+                            }
+                            Button(action: onOpenPack) {
+                                Text(cost > 0 ? "Open pack now (\(cost) coins)" : "Open pack now")
+                                    .font(.headline)
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, buttonVerticalPadding)
+                                    .background(
+                                        LinearGradient(
+                                            colors: [
+                                                Color(red: 127/255, green: 108/255, blue: 255/255),
+                                                Color(red: 1, green: 0.43, blue: 0.78),
+                                            ],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                    )
+                                    .cornerRadius(12)
+                            }
+                            Button(action: onDismiss) {
+                                Text("Not now")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.white.opacity(0.7))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                            }
+                        }
+                    } else {
                     // Dismiss button
                     Button(action: onDismiss) {
                         Text("Continue")
@@ -171,6 +229,7 @@ struct CoinRewardPopupView: View {
                             .padding(.vertical, buttonVerticalPadding)
                             .background(Color(red: 127/255, green: 108/255, blue: 255/255))
                             .cornerRadius(12)
+                    }
                     }
                 }
                 .padding(cardPadding)

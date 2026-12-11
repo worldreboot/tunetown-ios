@@ -178,7 +178,8 @@ class RhythmGameService {
         let newBalance: Double?
         /// True when today's rhythm coin limit cut this run's reward short.
         let dailyCapReached: Bool?
-        /// The artist goal this run's coins went to (instead of the wallet), if any.
+        /// The player's artist goal. `applied` false means the coins went to the wallet (they pay
+        /// for the goal pack from it); true means an older server put them on the goal's meter.
         let goal: ArtistGoal?
 
         enum CodingKeys: String, CodingKey {
@@ -228,8 +229,8 @@ class RhythmGameService {
             "miss": AnyCodable(miss),
             "max_combo": AnyCodable(maxCombo),
             "accuracy": AnyCodable(Double(accuracy) / 100.0), // DEPRECATED: Server calculates its own, kept for backwards compatibility
-            // Run coins fill the artist goal instead of the wallet (see ArtistGoal).
-            "supports_goals": AnyCodable(true)
+            // Run coins go to the wallet, and the goal pack is paid for from it (see ArtistGoal).
+            "goal_wallet": AnyCodable(true)
         ]
         
         // A free-play run names its song instead of a card (see FreePlaySong).

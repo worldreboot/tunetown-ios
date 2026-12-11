@@ -125,6 +125,8 @@ class CrateDetailsViewModel: ObservableObject {
     @Published var shouldNavigateToDiscography: Bool = false
     @Published var shouldHideForNavigation: Bool = false // Hide view when being dismissed for navigation
     @Published var shouldDismiss: Bool = false // Trigger view dismissal
+    /// A free player has used today's pack opens: the view says so, then shows the Pro paywall.
+    @Published var showDailyLimitNotice: Bool = false
     @Published private(set) var dailyDropLimit: Int?
     @Published private(set) var dailyDropsOpenedToday: Int?
     @Published private(set) var latestOpenWasPro: Bool?
@@ -829,12 +831,7 @@ class CrateDetailsViewModel: ObservableObject {
 
     private func handleFailedCrateResponse(_ response: CrateOpenResponse) -> Bool {
         if response.code == "daily_lootbox_limit_reached" {
-            EventLogger.log("daily_limit_reached")
-            SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
-                Task { @MainActor in
-                    self.shouldDismiss = true
-                }
-            }
+            reportDailyLimitReached()
             return false
         }
         state = .error(response.message ?? "Unable to open this crate.")
@@ -876,14 +873,7 @@ class CrateDetailsViewModel: ObservableObject {
             if openResponse.status == "failed" {
                 hasFinalizedOpening = false
                 if openResponse.code == "daily_lootbox_limit_reached" {
-                    await MainActor.run {
-                        EventLogger.log("daily_limit_reached")
-                        SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
-                            Task { @MainActor in
-                                self.shouldDismiss = true
-                            }
-                        }
-                    }
+                    await MainActor.run { reportDailyLimitReached() }
                     return false
                 }
                 state = .error(openResponse.message ?? "Unable to open this crate.")
@@ -971,6 +961,24 @@ class CrateDetailsViewModel: ObservableObject {
         self.latestOpenWasPro = isPro
     }
 
+    /// Out of free opens for today: tell the player first (the view's alert).
+    private func reportDailyLimitReached() {
+        EventLogger.log("daily_limit_reached")
+        showDailyLimitNotice = true
+    }
+
+    /// The player dismissed the notice: show the Pro paywall, then leave the pack unopened.
+    func presentDailyLimitPaywall() {
+        // After the alert has gone, or the paywall can't come up over it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
+                Task { @MainActor in
+                    self.shouldDismiss = true
+                }
+            }
+        }
+    }
+
     private func handleCrateOpenError(_ error: Error) {
         print("❌ Error opening crate: \(error)")
         let errorString = String(describing: error)
@@ -984,13 +992,8 @@ class CrateDetailsViewModel: ObservableObject {
                                 errorString.contains("P0001")
 
         if isDailyLimitError {
-            print("✅ Daily lootbox limit error detected - forcing paywall presentation")
-            EventLogger.log("daily_limit_reached")
-            SuperwallManager.shared.forcePresentPaywall(placement: "campaign_trigger") {
-                Task { @MainActor in
-                    self.shouldDismiss = true
-                }
-            }
+            print("✅ Daily lootbox limit error detected")
+            reportDailyLimitReached()
         } else if errorString.contains("crate_already_opened") {
             state = .error("This crate has already been opened.")
         } else if errorString.contains("purchase_not_found") {
@@ -1439,6 +1442,11 @@ struct CrateDetailsView: View {
         }
         .task {
             await viewModel.loadData(crate: crate)
+        }
+        .alert("Out of free pack opens", isPresented: $viewModel.showDailyLimitNotice) {
+            Button("OK") { viewModel.presentDailyLimitPaywall() }
+        } message: {
+            Text("You've used all of today's free pack opens. Your pack is saved, and free opens come back tomorrow.")
         }
         .onChange(of: viewModel.shouldDismiss) { shouldDismiss in
             if shouldDismiss {

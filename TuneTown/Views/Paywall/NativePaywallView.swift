@@ -58,12 +58,29 @@ struct NativePaywallView: View {
         kind == .pro ? "Tune64 Pro" : "Coin Boost"
     }
 
-    private var benefits: [String] {
+    /// One point on the paywall, with the icon drawn for it.
+    private struct Benefit: Identifiable {
+        let text: String
+        let icon: PaywallBenefitIcon.Kind
+        var id: String { text }
+    }
+
+    private var benefits: [Benefit] {
         switch kind {
         case .pro:
-            return ["Unlimited pack openings", "Unlimited trades and battles", "2x coins from every run", "Cancel any time"]
+            return [
+                Benefit(text: "Unlimited pack openings", icon: .packs),
+                Benefit(text: "Unlimited trades and battles", icon: .trades),
+                Benefit(text: "2x coins from every run", icon: .coins("2x")),
+                Benefit(text: "Cancel any time", icon: .cancelAnyTime),
+            ]
         case .boost:
-            return ["1.5x coins from every run", "3x coins together with Pro", "Fill your goal bar faster", "Cancel any time"]
+            return [
+                Benefit(text: "1.5x coins from every run", icon: .coins("1.5x")),
+                Benefit(text: "3x coins together with Pro", icon: .coins("3x")),
+                Benefit(text: "Fill your goal bar faster", icon: .goalBar),
+                Benefit(text: "Cancel any time", icon: .cancelAnyTime),
+            ]
         }
     }
 
@@ -280,18 +297,18 @@ struct NativePaywallView: View {
     private var benefitList: some View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 13) {
-                ForEach(benefits, id: \.self) { benefit in
+                ForEach(benefits) { benefit in
                     HStack(spacing: 13) {
                         ZStack {
                             Circle().fill(Self.check)
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 13, weight: .heavy))
-                                .foregroundColor(.white)
+                            PaywallBenefitIcon(kind: benefit.icon)
+                                .frame(width: 20, height: 20)
                         }
-                        .frame(width: 28, height: 28)
+                        .frame(width: 34, height: 34)
                         .shadow(color: Self.check.opacity(0.7), radius: 6)
+                        .accessibilityHidden(true)
 
-                        Text(benefit)
+                        Text(benefit.text)
                             .font(.system(size: 16, weight: .bold))
                             .foregroundColor(.white)
                             .fixedSize(horizontal: false, vertical: true)
@@ -667,5 +684,199 @@ private extension String {
     /// "7-days" -> "7-day", for "a 7-day free trial".
     func trimmingSuffixS() -> String {
         hasSuffix("s") ? String(dropLast()) : self
+    }
+}
+
+// MARK: - Benefit icons
+
+/// The small white icon beside each point on the paywall, drawn here instead of taken from SF
+/// Symbols so each point has a picture of the thing it promises.
+struct PaywallBenefitIcon: View {
+    enum Kind {
+        /// A sealed pack with a second one behind it.
+        case packs
+        /// Two cards changing hands.
+        case trades
+        /// A coin stamped with its multiplier ("2x").
+        case coins(String)
+        /// The goal bar, filling, with a lightning bolt.
+        case goalBar
+        /// An open padlock: nothing holds the subscription shut.
+        case cancelAnyTime
+    }
+
+    let kind: Kind
+
+    var body: some View {
+        GeometryReader { geometry in
+            let side = min(geometry.size.width, geometry.size.height)
+            ZStack {
+                switch kind {
+                case .packs: packs(side)
+                case .trades: trades(side)
+                case .coins(let label): coin(side, label: label)
+                case .goalBar: goalBar(side)
+                case .cancelAnyTime: openLock(side)
+                }
+            }
+            .frame(width: side, height: side)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .foregroundColor(.white)
+    }
+
+    /// A point in the icon's square, from 0...1 coordinates.
+    private func point(_ x: CGFloat, _ y: CGFloat, _ side: CGFloat) -> CGPoint {
+        CGPoint(x: x * side, y: y * side)
+    }
+
+    // A foil pack: crimped top and bottom edges, with a star on the front. A second pack peeks
+    // out behind it.
+    private func packs(_ side: CGFloat) -> some View {
+        ZStack {
+            packOutline(side, left: 0.36, right: 0.92, top: 0.08, bottom: 0.80)
+                .fill(Color.white.opacity(0.45))
+            packOutline(side, left: 0.10, right: 0.68, top: 0.20, bottom: 0.94)
+                .fill(Color.white)
+            star(center: point(0.39, 0.57, side), radius: side * 0.14)
+                .fill(Color(red: 0.52, green: 0.40, blue: 1.0))
+        }
+    }
+
+    private func packOutline(_ side: CGFloat, left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat) -> Path {
+        var path = Path()
+        let teeth = 4
+        let tooth = (right - left) / CGFloat(teeth)
+        let depth: CGFloat = 0.07
+        path.move(to: point(left, top + depth, side))
+        for index in 0..<teeth {
+            let x = left + tooth * CGFloat(index)
+            path.addLine(to: point(x + tooth / 2, top, side))
+            path.addLine(to: point(x + tooth, top + depth, side))
+        }
+        path.addLine(to: point(right, bottom - depth, side))
+        for index in 0..<teeth {
+            let x = right - tooth * CGFloat(index)
+            path.addLine(to: point(x - tooth / 2, bottom, side))
+            path.addLine(to: point(x - tooth, bottom - depth, side))
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    private func star(center: CGPoint, radius: CGFloat) -> Path {
+        var path = Path()
+        for index in 0..<10 {
+            let angle = -CGFloat.pi / 2 + CGFloat(index) * .pi / 5
+            let reach = index.isMultiple(of: 2) ? radius : radius * 0.45
+            let spot = CGPoint(x: center.x + cos(angle) * reach, y: center.y + sin(angle) * reach)
+            if index == 0 { path.move(to: spot) } else { path.addLine(to: spot) }
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    // Two cards, tilted apart, with an arrow passing each way between them.
+    private func trades(_ side: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: side * 0.07)
+                .fill(Color.white)
+                .frame(width: side * 0.34, height: side * 0.50)
+                .rotationEffect(.degrees(-12))
+                .position(point(0.20, 0.50, side))
+            RoundedRectangle(cornerRadius: side * 0.07)
+                .fill(Color.white)
+                .frame(width: side * 0.34, height: side * 0.50)
+                .rotationEffect(.degrees(12))
+                .position(point(0.80, 0.50, side))
+            arrow(from: point(0.36, 0.12, side), to: point(0.70, 0.12, side), head: side * 0.11)
+                .stroke(Color.white, style: StrokeStyle(lineWidth: side * 0.09, lineCap: .round, lineJoin: .round))
+            arrow(from: point(0.64, 0.88, side), to: point(0.30, 0.88, side), head: side * 0.11)
+                .stroke(Color.white, style: StrokeStyle(lineWidth: side * 0.09, lineCap: .round, lineJoin: .round))
+        }
+    }
+
+    private func arrow(from start: CGPoint, to end: CGPoint, head: CGFloat) -> Path {
+        var path = Path()
+        let direction: CGFloat = end.x > start.x ? 1 : -1
+        path.move(to: start)
+        path.addLine(to: end)
+        path.move(to: CGPoint(x: end.x - direction * head, y: end.y - head))
+        path.addLine(to: end)
+        path.addLine(to: CGPoint(x: end.x - direction * head, y: end.y + head))
+        return path
+    }
+
+    // A coin seen face on: a rim, and the multiplier stamped in the middle.
+    private func coin(_ side: CGFloat, label: String) -> some View {
+        ZStack {
+            Circle()
+                .fill(Color.white)
+            Circle()
+                .stroke(Color(red: 0.52, green: 0.40, blue: 1.0), lineWidth: side * 0.05)
+                .padding(side * 0.09)
+            Text(label)
+                .font(.system(size: side * (label.count > 2 ? 0.36 : 0.46), weight: .black, design: .rounded))
+                .foregroundColor(Color(red: 0.36, green: 0.24, blue: 0.86))
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+        }
+    }
+
+    // The goal bar two thirds full, with a bolt above it for speed.
+    private func goalBar(_ side: CGFloat) -> some View {
+        ZStack {
+            Capsule()
+                .stroke(Color.white, lineWidth: side * 0.07)
+                .frame(width: side * 0.92, height: side * 0.26)
+                .position(point(0.50, 0.78, side))
+            Capsule()
+                .fill(Color.white)
+                .frame(width: side * 0.52, height: side * 0.13)
+                .position(point(0.36, 0.78, side))
+            bolt(side)
+                .fill(Color.white)
+        }
+    }
+
+    private func bolt(_ side: CGFloat) -> Path {
+        var path = Path()
+        path.move(to: point(0.60, 0.00, side))
+        path.addLine(to: point(0.30, 0.34, side))
+        path.addLine(to: point(0.48, 0.34, side))
+        path.addLine(to: point(0.40, 0.58, side))
+        path.addLine(to: point(0.72, 0.22, side))
+        path.addLine(to: point(0.54, 0.22, side))
+        path.closeSubpath()
+        return path
+    }
+
+    // A padlock with its shackle swung open.
+    private func openLock(_ side: CGFloat) -> some View {
+        ZStack {
+            Path { path in
+                // The shackle: fixed in the body on the right, lifted clear of it on the left.
+                path.move(to: point(0.66, 0.50, side))
+                path.addLine(to: point(0.66, 0.30, side))
+                path.addArc(
+                    center: point(0.44, 0.30, side),
+                    radius: side * 0.22,
+                    startAngle: .degrees(0),
+                    endAngle: .degrees(180),
+                    clockwise: true
+                )
+                path.addLine(to: point(0.22, 0.36, side))
+            }
+            .stroke(Color.white, style: StrokeStyle(lineWidth: side * 0.10, lineCap: .round, lineJoin: .round))
+
+            RoundedRectangle(cornerRadius: side * 0.10)
+                .fill(Color.white)
+                .frame(width: side * 0.66, height: side * 0.46)
+                .position(point(0.55, 0.74, side))
+            Circle()
+                .fill(Color(red: 0.52, green: 0.40, blue: 1.0))
+                .frame(width: side * 0.14, height: side * 0.14)
+                .position(point(0.55, 0.72, side))
+        }
     }
 }

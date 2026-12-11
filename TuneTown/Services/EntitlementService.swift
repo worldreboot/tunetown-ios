@@ -34,6 +34,20 @@ class EntitlementService {
     static let shared = EntitlementService()
     
     private init() {}
+
+    /// The player's access row, or nil when they have none: an account that never subscribed has
+    /// no row, and that means no Pro and no Boost. (Asking for exactly one row threw an error
+    /// here, which callers that play safe on errors read as "has Pro".)
+    private func fetchAccess(userId: UUID) async throws -> UserCurrentAccess? {
+        let rows: [UserCurrentAccess] = try await SupabaseManager.client
+            .from("user_current_access")
+            .select()
+            .eq("user_id", value: userId)
+            .limit(1)
+            .execute()
+            .value
+        return rows.first
+    }
     
     /// Check if the current user has pro access
     /// - Returns: True if user has active pro entitlement
@@ -42,13 +56,7 @@ class EntitlementService {
             return false
         }
         
-        let access: UserCurrentAccess? = try await SupabaseManager.client
-            .from("user_current_access")
-            .select()
-            .eq("user_id", value: user.id)
-            .single()
-            .execute()
-            .value
+        let access = try await fetchAccess(userId: user.id)
         
         return access?.isPro ?? false
     }
@@ -60,13 +68,7 @@ class EntitlementService {
             return false
         }
         
-        let access: UserCurrentAccess? = try await SupabaseManager.client
-            .from("user_current_access")
-            .select()
-            .eq("user_id", value: user.id)
-            .single()
-            .execute()
-            .value
+        let access = try await fetchAccess(userId: user.id)
         
         return access?.hasActiveBoost ?? false
     }
@@ -78,13 +80,7 @@ class EntitlementService {
             return nil
         }
         
-        let access: UserCurrentAccess? = try await SupabaseManager.client
-            .from("user_current_access")
-            .select()
-            .eq("user_id", value: user.id)
-            .single()
-            .execute()
-            .value
+        let access = try await fetchAccess(userId: user.id)
         
         return access
     }

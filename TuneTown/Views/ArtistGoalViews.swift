@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Views for the artist goal: coins from runs fill a meter toward a crate from an artist the
-// player chose (see ArtistGoal).
+// Views for the artist goal: a pack from an artist the player chose, paid for with the coins in
+// their wallet once it covers the price (see ArtistGoal).
 
 private let goalAccent = Color(red: 127 / 255, green: 108 / 255, blue: 255 / 255)
 private let goalAccentLight = Color(red: 1.0, green: 0.43, blue: 0.78)
@@ -141,15 +141,29 @@ struct ArtistGoalCard: View {
     }
 }
 
-/// Asked from the "Get pack" button on Home: shows how far along the goal is and offers to go
-/// play toward it, or to pick another artist's pack.
+/// Asked from the "Get pack" button on Home. With enough coins in the wallet it offers to get the
+/// pack with them; otherwise it shows how far along the wallet is and offers to go play for more.
+/// Either way the player can pick another artist's pack.
 struct ArtistGoalGetPackSheet: View {
+    /// The goal with the wallet counted in (`withWallet`).
     let goal: ArtistGoal
+    var isRedeeming: Bool = false
+    var errorMessage: String? = nil
+    let onRedeem: () -> Void
     let onStart: () -> Void
     let onChange: () -> Void
     let onCancel: () -> Void
 
-    private var isFull: Bool { goal.coinsToGo == 0 }
+    private var cost: Int { Int(goal.redeemCost.rounded(.up)) }
+
+    private var explanation: String {
+        if goal.canRedeem {
+            return cost > 0
+                ? "You have enough coins. Getting this pack takes \(cost) from your wallet."
+                : "This pack is paid for. It's yours to take."
+        }
+        return "Play songs to earn coins. When your wallet has \(cost), you can get this pack."
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -165,7 +179,7 @@ struct ArtistGoalGetPackSheet: View {
                 .padding(.top, 16)
                 .padding(.horizontal, 24)
 
-            Text("Play songs to earn coins. They fill this bar, and when it's full the pack is yours.")
+            Text(explanation)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundColor(.white.opacity(0.7))
                 .multilineTextAlignment(.center)
@@ -176,10 +190,10 @@ struct ArtistGoalGetPackSheet: View {
             VStack(spacing: 8) {
                 ArtistGoalProgressBar(fraction: goal.fraction, height: 12)
                 HStack {
-                    Text("\(Int(goal.progress.rounded(.down))) of \(Int(goal.target.rounded())) coins")
+                    Text("\(Int(goal.coinsCounted.rounded(.down))) of \(Int(goal.target.rounded())) coins")
                         .foregroundColor(.white)
                     Spacer()
-                    Text(isFull ? "Full" : "\(goal.coinsToGo) to go")
+                    Text(goal.canRedeem ? "Ready" : "\(goal.coinsToGo) to go")
                         .foregroundColor(.white.opacity(0.65))
                 }
                 .font(.system(size: 13, weight: .semibold))
@@ -190,21 +204,42 @@ struct ArtistGoalGetPackSheet: View {
 
             Spacer(minLength: 16)
 
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Color(red: 1, green: 0.45, blue: 0.45))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 10)
+            }
+
             VStack(spacing: 10) {
-                Button(action: onStart) {
-                    Text("START WORKING TOWARD IT")
-                        .font(.monumentExtended(size: 14))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54)
-                        .background(
-                            LinearGradient(colors: [goalAccent, goalAccentLight], startPoint: .leading, endPoint: .trailing)
-                        )
-                        .clipShape(Capsule())
+                Button(action: goal.canRedeem ? onRedeem : onStart) {
+                    ZStack {
+                        if isRedeeming {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text(
+                                goal.canRedeem
+                                    ? (cost > 0 ? "GET PACK FOR \(cost) COINS" : "GET PACK")
+                                    : "PLAY SONGS TO EARN IT"
+                            )
+                            .font(.monumentExtended(size: 14))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .padding(.horizontal, 12)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                    .background(
+                        LinearGradient(colors: [goalAccent, goalAccentLight], startPoint: .leading, endPoint: .trailing)
+                    )
+                    .clipShape(Capsule())
                 }
+                .disabled(isRedeeming)
 
                 Button(action: onChange) {
                     HStack(spacing: 6) {
@@ -618,15 +653,19 @@ struct ArtistGoalPickerSheet: View {
     }
 }
 
-/// Shown in the post-run popup: the bar fills with this run's coins, and celebrates a granted crate.
+/// Shown in the post-run popup: the bar fills with this run's coins. Says when the wallet now covers
+/// the pack, and celebrates a pack an older server granted outright.
 struct ArtistGoalRunSummary: View {
     let goal: ArtistGoal
+    /// The popup offers to open the pack right there, so this asks instead of pointing at Home.
+    var asksToOpen: Bool = false
 
     @State private var displayedFraction: Double
     @State private var showUnlocked = false
 
-    init(goal: ArtistGoal) {
+    init(goal: ArtistGoal, asksToOpen: Bool = false) {
         self.goal = goal
+        self.asksToOpen = asksToOpen
         _displayedFraction = State(initialValue: goal.fractionBefore)
     }
 
@@ -647,6 +686,12 @@ struct ArtistGoalRunSummary: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(goalAccentLight)
                             .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if goal.applied == false && goal.canRedeem {
+                        Text(asksToOpen ? "You have enough coins. Open it now?" : "You have enough coins. Get it on Home.")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(goalAccentLight)
+                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 

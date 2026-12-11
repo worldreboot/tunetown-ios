@@ -223,8 +223,10 @@ private struct DonePlayVisual: View {
                         cardWidth: width,
                         cardHeight: height,
                         onPress: {},
-                        enableScrollAnimation: false,
-                        isInteractive: false
+                        enableScrollAnimation: true,
+                        isInteractive: false,
+                        // A long title slides to its end and back for as long as the card shows.
+                        repeatsTitleSlide: true
                     )
                     .frame(width: width, height: height)
                     .overlay(
@@ -438,8 +440,10 @@ private struct DoneTradeVisual: View {
                         cardWidth: offerWidth,
                         cardHeight: offerWidth / 0.68,
                         onPress: {},
-                        enableScrollAnimation: false,
-                        isInteractive: false
+                        enableScrollAnimation: true,
+                        isInteractive: false,
+                        // A long title slides to its end and back for as long as the card shows.
+                        repeatsTitleSlide: true
                     )
                     .frame(width: offerWidth, height: offerWidth / 0.68)
                     Text("YOUR OFFER")
@@ -710,8 +714,10 @@ private struct DoneCollectionVisual: View {
                                     cardWidth: width,
                                     cardHeight: height,
                                     onPress: {},
-                                    enableScrollAnimation: false,
-                                    isInteractive: false
+                                    enableScrollAnimation: true,
+                                    isInteractive: false,
+                                    // A long title slides to its end and back for as long as the card shows.
+                                    repeatsTitleSlide: true
                                 )
                                 .frame(width: width, height: height)
                                 .scaleEffect(isIn ? 1 : 0.4)
