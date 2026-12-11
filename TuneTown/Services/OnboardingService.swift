@@ -9,6 +9,8 @@ enum OnboardingStep: String, Codable {
     case practice
     case claim
     case openPack
+    /// No longer shown (the practice round already teaches playing for coins). Kept so progress
+    /// saved on this step by an older build still loads; it shows the closing screen.
     case playCard
     case done
 

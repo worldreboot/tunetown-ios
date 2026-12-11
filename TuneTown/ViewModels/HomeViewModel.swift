@@ -41,6 +41,10 @@ class HomeViewModel: ObservableObject {
     
     // Artist goal: the crate run coins are filling (nil until the first crate is opened)
     @Published var artistGoal: ArtistGoal?
+    @Published var isRedeemingGoal = false
+    @Published var goalRedeemError: String?
+    /// The purchase the last redeemed goal pack was added as, to find it among the packs on Home.
+    private(set) var lastRedeemedPurchaseId: Int?
 
     // Top Artists
     @Published var topArtists: [TopArtist] = []
@@ -229,6 +233,50 @@ class HomeViewModel: ObservableObject {
         } catch {
             print("Error loading top artists: \(error)")
         }
+    }
+
+    /// The goal with the wallet counted in: the wallet's coins are what pay for the pack.
+    var goalWithWallet: ArtistGoal? {
+        artistGoal?.withWallet(inGameCurrency ?? 0)
+    }
+
+    /// Gets the goal pack with wallet coins. True when the pack is now the player's.
+    func redeemGoalPack() async -> Bool {
+        guard !isRedeemingGoal else { return false }
+        isRedeemingGoal = true
+        goalRedeemError = nil
+        defer { isRedeemingGoal = false }
+
+        do {
+            let result = try await ArtistGoalService.shared.redeemGoal()
+            artistGoal = result.goal
+            lastRedeemedPurchaseId = result.goal.purchaseId
+            if let coins = result.remainingCoins {
+                inGameCurrency = coins
+            } else {
+                await loadProfile()
+            }
+            await loadCrates()
+            return true
+        } catch let refused as ArtistGoalService.RedeemRefused {
+            if refused.code == "insufficient_funds" {
+                goalRedeemError = "You don't have enough coins for this pack yet."
+                await loadProfile()
+            } else {
+                goalRedeemError = "Couldn't get the pack. Try again."
+            }
+        } catch {
+            print("Error redeeming goal pack: \(error)")
+            goalRedeemError = "Couldn't get the pack. Check your connection and try again."
+        }
+        return false
+    }
+
+    /// Gets the goal pack with wallet coins and returns it, ready to open. Nil when it couldn't be
+    /// redeemed (`goalRedeemError` says why) or isn't among the loaded packs.
+    func redeemGoalPackToOpen() async -> PurchasedCrate? {
+        guard await redeemGoalPack(), let purchaseId = lastRedeemedPurchaseId else { return nil }
+        return purchasedCrates.first { $0.originalPurchaseId == purchaseId }
     }
 
     func loadArtistGoal() async {

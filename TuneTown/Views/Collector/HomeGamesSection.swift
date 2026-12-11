@@ -118,9 +118,9 @@ struct HomeGamesSection: View {
     /// Features with no tile on Home, whatever their flags say. Soundcheck's flag now means "name
     /// the song of every crate drop", which happens inside the crate flow (DropGuessView). Crate
     /// digging's peeks are part of opening a crate too, and radio, capture and the jukebox are left
-    /// off Home so it isn't crowded with modes the main flow already covers. Their screens and
-    /// flags are untouched; remove a case here to bring its tile back.
-    private static let hiddenFromHome: Set<HomeGame> = [.soundcheck, .crateDig, .radio, .capture, .jukebox]
+    /// off Home so it isn't crowded with modes the main flow already covers. Mixtapes is hidden for
+    /// now too. Their screens and flags are untouched; remove a case here to bring its tile back.
+    private static let hiddenFromHome: Set<HomeGame> = [.soundcheck, .crateDig, .radio, .capture, .jukebox, .mixtapes]
 
     private var visible: [HomeGame] {
         HomeGame.allCases.filter { !Self.hiddenFromHome.contains($0) && flags.isOn($0.feature) }

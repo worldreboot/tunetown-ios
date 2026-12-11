@@ -10,6 +10,10 @@ struct HomeView: View {
     @StateObject private var viewModel = HomeViewModel()
     @State private var currentUserId: String?
     @State private var hoverAnimationY: CGFloat = 0
+
+    /// The app icon hovers; the goal pack that takes its place, and everything placed around
+    /// that pack, stays still.
+    private var hoverY: CGFloat { viewModel.artistGoal == nil ? hoverAnimationY : 0 }
     @State private var showGoalInfo = false
     @ObservedObject private var gameState = GameState.shared
     /// Home stays alive under full screen covers: its 3D packs pause while one is up.
@@ -20,6 +24,8 @@ struct HomeView: View {
     @State private var wallHeight: CGFloat = 500
     @State private var showRhythmGameSelection: Bool = false
     @State private var showGoalPicker: Bool = false
+    /// The goal pack just redeemed from the offer after a run, being opened.
+    @State private var packToOpen: PurchasedCrate?
     /// The "Get pack" question about the goal pack.
     @State private var showGetPack: Bool = false
     @State private var showSongdle: Bool = false
@@ -64,7 +70,7 @@ struct HomeView: View {
                                         horizontalPadding: 12,
                                         cornerRadius: 8
                                     )
-                                    .offset(y: hoverAnimationY - 60)
+                                    .offset(y: hoverY - 60)
                                 }
                                 
                                 // App Icon
@@ -113,7 +119,7 @@ struct HomeView: View {
                                         height: viewModel.artistGoal == nil ? 200 : 342
                                     )
                                     .contentShape(Rectangle())
-                                    .offset(y: hoverAnimationY)
+                                    .offset(y: hoverY)
                                 }
 
                                 // What the pack is, on its top right corner.
@@ -130,7 +136,7 @@ struct HomeView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("How opening a pack works")
-                                    .offset(x: 128, y: hoverAnimationY - 4)
+                                    .offset(x: 128, y: hoverY - 4)
 
                                     // Beside the pack: aim the goal at another artist's pack.
                                     Button(action: {
@@ -151,38 +157,8 @@ struct HomeView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("Choose a different goal pack")
-                                    .offset(x: -108, y: hoverAnimationY + 147)
+                                    .offset(x: -108, y: hoverY + 147)
 
-                                    // Beside the pack: ask whether to go and earn it.
-                                    Button(action: {
-                                        EventLogger.log("get_pack_tapped")
-                                        showGetPack = true
-                                    }) {
-                                        Text("Get pack")
-                                            .font(.system(size: 14, weight: .heavy))
-                                            .foregroundColor(.white)
-                                            .padding(.horizontal, 14)
-                                            .frame(height: 36)
-                                            .background(
-                                                Capsule().fill(
-                                                    LinearGradient(
-                                                        colors: [
-                                                            Color(red: 127 / 255, green: 108 / 255, blue: 1),
-                                                            Color(red: 1, green: 0.43, blue: 0.78),
-                                                        ],
-                                                        startPoint: .leading,
-                                                        endPoint: .trailing
-                                                    )
-                                                )
-                                            )
-                                            .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
-                                            .frame(height: 48)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Get this pack")
-                                    // Beside the pack's lower right, under the info button.
-                                    .offset(x: 118, y: hoverAnimationY + 60)
                                 }
                                 
                                 // Zero Coins Tooltip
@@ -192,7 +168,7 @@ struct HomeView: View {
                                         color: Color(red: 1.0, green: 0.84, blue: 0.0),
                                         isDismissed: $viewModel.isTooltipDismissed
                                     )
-                                    .offset(y: hoverAnimationY + 220)
+                                    .offset(y: hoverY + 220)
                                 }
                             }
                         }
@@ -232,8 +208,9 @@ struct HomeView: View {
                             hoverAnimationY = 0
                         }
 
-                        // The goal, under its pack: whose pack it is and how full the bar is.
-                        if let goal = viewModel.artistGoal {
+                        // The goal, under its pack: whose pack it is and how much of its price the
+                        // wallet covers.
+                        if let goal = viewModel.goalWithWallet {
                             VStack(spacing: 8) {
                                 Button(action: { showGoalPicker = true }) {
                                     HStack(spacing: 5) {
@@ -255,9 +232,39 @@ struct HomeView: View {
                                     .accessibilityLabel("Goal progress")
                                     .accessibilityValue("\(Int(goal.fraction * 100)) percent")
 
-                                Text("Play songs to fill it.")
+                                Text(goal.canRedeem ? "You have enough coins for it." : "Play songs to fill it.")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundColor(.white.opacity(0.65))
+
+                                // Under the pack and its bar: get it with coins, or go and earn it.
+                                Button(action: {
+                                    EventLogger.log("get_pack_tapped")
+                                    viewModel.goalRedeemError = nil
+                                    showGetPack = true
+                                }) {
+                                    Text("Get pack")
+                                        .font(.system(size: 14, weight: .heavy))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 22)
+                                        .frame(height: 36)
+                                        .background(
+                                            Capsule().fill(
+                                                LinearGradient(
+                                                    colors: [
+                                                        Color(red: 127 / 255, green: 108 / 255, blue: 1),
+                                                        Color(red: 1, green: 0.43, blue: 0.78),
+                                                    ],
+                                                    startPoint: .leading,
+                                                    endPoint: .trailing
+                                                )
+                                            )
+                                        )
+                                        .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
+                                        .frame(height: 48)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Get this pack")
                             }
                             .padding(.bottom, 20)
                             // In front of the pack's view, whose tap area now reaches over these.
@@ -521,6 +528,19 @@ struct HomeView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            // Inside the NavigationView, so it can push: opens the pack redeemed after a run.
+            .background(
+                NavigationLink(
+                    destination: Group {
+                        if let crate = packToOpen { CrateDetailsView(crate: crate) }
+                    },
+                    isActive: Binding(
+                        get: { packToOpen != nil },
+                        set: { if !$0 { packToOpen = nil } }
+                    )
+                ) { EmptyView() }
+                .hidden()
+            )
             .navigationBarHidden(true)
             .onAppear {
                 let loading = Task {
@@ -552,9 +572,21 @@ struct HomeView: View {
             })
         }
         .sheet(isPresented: $showGetPack) {
-            if let goal = viewModel.artistGoal {
+            if let goal = viewModel.goalWithWallet {
                 ArtistGoalGetPackSheet(
                     goal: goal,
+                    isRedeeming: viewModel.isRedeemingGoal,
+                    errorMessage: viewModel.goalRedeemError,
+                    onRedeem: {
+                        Task {
+                            // The pack joins the packs on Home, ready to open.
+                            if await viewModel.redeemGoalPack() {
+                                EventLogger.log("get_pack_answered", ["choice": .string("redeem")])
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                showGetPack = false
+                            }
+                        }
+                    },
                     onStart: {
                         EventLogger.log("get_pack_answered", ["choice": .string("start")])
                         showGetPack = false
@@ -630,6 +662,22 @@ struct HomeView: View {
         .animation(.spring(), value: viewModel.listeningPackToast != nil)
         .onReceive(NotificationCenter.default.publisher(for: .openRhythmGame)) { _ in
             showRhythmGameSelection = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openGoalPack)) { _ in
+            // "Open pack now" after a run: close the game, get the pack, then open it.
+            showRhythmGameSelection = false
+            activeGame = nil
+            Task {
+                // After the game's covers have gone, or the pack screen can't be pushed.
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                if let crate = await viewModel.redeemGoalPackToOpen() {
+                    packToOpen = crate
+                } else if viewModel.goalRedeemError != nil {
+                    // The Get pack sheet shows what went wrong.
+                    showGetPack = true
+                }
+                // Otherwise the pack was redeemed and is waiting among the packs on Home.
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .pressingsOpenArtistCrate)) { note in
             // Release Radar's "Open crate": close it, then show that crate's purchase sheet as Get

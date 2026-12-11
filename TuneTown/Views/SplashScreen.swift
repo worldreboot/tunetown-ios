@@ -12,6 +12,15 @@ struct SplashScreen: View {
     @State private var featuredCards: [UserCard] = []
     @State private var isLoadingCards = false // Set to false since we're using hardcoded cards
     @StateObject private var carouselController = CarouselAnimationController()
+
+    /// As wide as a card in the Library grid (two columns), so the cards read at the same size.
+    static var carouselCardWidth: CGFloat {
+        let screenWidth = UIScreen.main.bounds.width
+        return (screenWidth - 16) / 2 - 8
+    }
+
+    /// Short phones (iPhone SE and similar) get less spacing so the sign-in button stays on screen.
+    private var isShortScreen: Bool { UIScreen.main.bounds.height < 700 }
     
     var body: some View {
         ZStack {
@@ -39,8 +48,8 @@ struct SplashScreen: View {
                         .foregroundColor(.white)
                         .tracking(1)
                 }
-                .padding(.top, 60)
-                .padding(.bottom, 40)
+                .padding(.top, isShortScreen ? 24 : 60)
+                .padding(.bottom, isShortScreen ? 12 : 40)
                 
                 // Card Carousel - Animated Horizontal Scroll
                 if isLoadingCards || featuredCards.isEmpty {
@@ -48,8 +57,8 @@ struct SplashScreen: View {
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                         .frame(height: 400)
                 } else {
-                    let cardWidth = min(UIScreen.main.bounds.width * 0.35, 140)
-                    let cardHeight = min(UIScreen.main.bounds.width * 0.35 * 1.6, 224)
+                    let cardWidth = SplashScreen.carouselCardWidth
+                    let cardHeight = cardWidth * 1.6
                     let spacing: CGFloat = 16
                     let itemWidth = cardWidth + spacing
                     let totalWidth = itemWidth * CGFloat(featuredCards.count)
@@ -112,7 +121,7 @@ struct SplashScreen: View {
                     .onChange(of: featuredCards.count) { count in
                         // Restart animation when cards are loaded
                         if count > 0 {
-                            let cardWidth = min(UIScreen.main.bounds.width * 0.35, 140)
+                            let cardWidth = SplashScreen.carouselCardWidth
                             let spacing: CGFloat = 16
                             let itemWidth = cardWidth + spacing
                             let newTotalWidth = itemWidth * CGFloat(count)
@@ -131,8 +140,8 @@ struct SplashScreen: View {
                             carouselController.stopAnimation()
                         }
                     }
-                    .padding(.top, 20)
-                    .padding(.bottom, 40)
+                    .padding(.top, isShortScreen ? 0 : 20)
+                    .padding(.bottom, isShortScreen ? 12 : 40)
                 }
                 
                 // Auth Buttons
@@ -152,7 +161,7 @@ struct SplashScreen: View {
                     .cornerRadius(30)
                 }
                 .padding(.horizontal, 24)
-                .padding(.bottom, 50)
+                .padding(.bottom, isShortScreen ? 24 : 50)
             }
             
             if isLoading {
@@ -644,7 +653,8 @@ struct CarouselStrip: View {
                                 cardHeight: cardHeight,
                                 onPress: {},
                                 enableScrollAnimation: true,
-                                enable3DGestures: false
+                                enable3DGestures: false,
+                                repeatsTitleSlide: true
                             )
                             // Give cards enough vertical space for effects without clipping
                             .frame(width: cardWidth, height: effectCardHeight, alignment: .center)
@@ -686,8 +696,8 @@ class CarouselAnimationController: ObservableObject {
     
     // Cache screen dimensions for performance
     private let screenCenter: CGFloat = UIScreen.main.bounds.width / 2
-    private let cardWidth: CGFloat = min(UIScreen.main.bounds.width * 0.35, 140)
-    private let firstCardCenter: CGFloat = min(UIScreen.main.bounds.width * 0.35, 140) / 2
+    private let cardWidth: CGFloat = SplashScreen.carouselCardWidth
+    private let firstCardCenter: CGFloat = SplashScreen.carouselCardWidth / 2
     
     // Cache reset threshold calculation
     private var resetThreshold: CGFloat = 0

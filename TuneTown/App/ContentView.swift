@@ -50,8 +50,16 @@ struct ContentView: View {
     /// "I already have an account" in the tutorial: show the plain sign-in screen instead.
     @State private var showPlainSignIn = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.classic.rawValue
+
+    /// Liquid Glass theme (iOS 26+ only): Apple's TabView draws the tab bar. Otherwise CustomTabBar.
+    private var usesNativeTabs: Bool { AppTheme.resolve(themeRaw) == .liquidGlass }
     
     init() {
+        // Where the glass TabView can appear, leave the system tab bar alone: an opaque
+        // appearance would paint over its glass.
+        guard !AppTheme.isLiquidGlassSupported else { return }
+
         // Customize TabBar appearance (fallback for default TabView if needed)
         let appearance = UITabBarAppearance()
         appearance.configureWithOpaqueBackground()
@@ -225,7 +233,7 @@ struct ContentView: View {
     private var authenticatedContentView: some View {
         ZStack(alignment: .bottom) {
             mainContent
-            if !shouldHideTabBar {
+            if !usesNativeTabs && !shouldHideTabBar {
                 tabBarView
             }
             if isSettingsMenuVisible {
@@ -237,19 +245,23 @@ struct ContentView: View {
     
     private var mainContent: some View {
         Group {
-            switch selectedTab {
-            case 0:
-                HomeView(onSettingsPress: showSettings)
-            case 1:
-                LibraryView()
-            case 2:
-                TradeView()
-            case 3:
-                InboxView()
-            case 4:
-                ProfileView(onSettingsPress: showSettings)
-            default:
-                HomeView(onSettingsPress: showSettings)
+            if usesNativeTabs {
+                nativeGlassTabs
+            } else {
+                switch selectedTab {
+                case 0:
+                    HomeView(onSettingsPress: showSettings)
+                case 1:
+                    LibraryView()
+                case 2:
+                    TradeView()
+                case 3:
+                    InboxView()
+                case 4:
+                    ProfileView(onSettingsPress: showSettings)
+                default:
+                    HomeView(onSettingsPress: showSettings)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -264,6 +276,21 @@ struct ContentView: View {
         })
     }
     
+    /// The glass theme's tabs. Empty where Liquid Glass doesn't exist, which `usesNativeTabs`
+    /// already rules out.
+    @ViewBuilder
+    private var nativeGlassTabs: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            NativeGlassTabs(
+                selectedTab: $selectedTab,
+                isTabBarHidden: shouldHideTabBar,
+                onSettingsPress: showSettings
+            )
+        }
+        #endif
+    }
+
     private var tabBarView: some View {
         VStack {
             Spacer()
@@ -515,10 +542,13 @@ struct ContentView: View {
 
     @MainActor
     private func maybeShowStartupPaywallIfEligible() {
+        // Not while the player is still being set up (choosing a username, or in the tutorial).
+        // hasCompletedPreUsernameOnboarding is deliberately not checked: it is only ever set by
+        // the screen shown before choosing a username, so an existing player signing in on a new
+        // install never has it, and never got this paywall.
         guard isAuthenticated,
               !isResolvingPostAuthRoute,
               !needsUsername,
-              hasCompletedPreUsernameOnboarding,
               !onboarding.showsSignedInSteps else {
             return
         }

@@ -178,6 +178,17 @@ struct RhythmGameView: View {
                     newBalance: newBalance,
                     dailyCapReached: dailyCapReached,
                     goal: runGoal,
+                    // Not in the tutorial, which leads the player through their first pack itself.
+                    onOpenPack: OnboardingService.isRunning ? nil : {
+                        showCoinReward = false
+                        EventLogger.log("run_finished", [
+                            "coins": .number(Double(coinsAwarded)),
+                            "tutorial": .bool(false),
+                        ])
+                        EventLogger.log("open_pack_after_run_tapped")
+                        // Home closes the game, gets the pack with the wallet's coins and opens it.
+                        NotificationCenter.default.post(name: .openGoalPack, object: nil)
+                    },
                     onDismiss: {
                         showCoinReward = false
                         EventLogger.log("run_finished", [
@@ -918,8 +929,8 @@ struct RhythmGameView: View {
             "miss": AnyCodable(summary.miss),
             "max_combo": AnyCodable(summary.maxCombo),
             "accuracy": AnyCodable(Double(summary.accuracy) / 100.0),
-            // Run coins fill the artist goal instead of the wallet (see ArtistGoal).
-            "supports_goals": AnyCodable(true)
+            // Run coins go to the wallet, and the goal pack is paid for from it (see ArtistGoal).
+            "goal_wallet": AnyCodable(true)
         ]
 
         if let freePlayTrackId {
@@ -969,10 +980,11 @@ struct RhythmGameView: View {
                     submissionErrorMessage = nil
                     coinsAwarded = response.coinsAwarded
                     dailyCapReached = response.dailyCapReached ?? false
-                    runGoal = response.goal
+                    // Coins put on the goal's own meter (an older server) never reached the wallet.
+                    let coinsWentToMeter = response.goal != nil && response.goal?.applied != false
+                    runGoal = coinsWentToMeter ? response.goal : response.goal?.withWallet(balance)
                     newBalance = balance
-                    // Coins that went to the goal never reached the wallet.
-                    previousBalance = response.goal == nil ? balance - response.coinsAwarded : balance
+                    previousBalance = coinsWentToMeter ? balance : balance - response.coinsAwarded
                     showCoinReward = true
                     if let goal = response.goal {
                         NotificationCenter.default.post(name: .artistGoalDidChange, object: goal)

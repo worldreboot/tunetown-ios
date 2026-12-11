@@ -7,10 +7,14 @@ extension Notification.Name {
     static let artistGoalDidChange = Notification.Name("TuneTown.artistGoalDidChange")
     /// Asks Home to open the rhythm game song list (from a crate result's "Play it now").
     static let openRhythmGame = Notification.Name("TuneTown.openRhythmGame")
+    /// Asks Home to get the goal pack with the wallet's coins and open it (from the offer after a
+    /// run, once the wallet covers the pack).
+    static let openGoalPack = Notification.Name("TuneTown.openGoalPack")
 }
 
-/// The crate the player is working toward: coins from runs fill `progress` up to `target`, then
-/// that artist's crate is granted and the meter starts over (`advance_artist_goal` on the server).
+/// The pack the player is working toward. Run coins go to the wallet, and once the wallet covers
+/// `redeemCost` the player can get the pack with those coins (`redeem_artist_goal` on the server).
+/// `progress` is what an older app version put on the goal's own meter: it counts toward the price.
 struct ArtistGoal: Codable, Equatable {
     let crateId: Int
     let artistSpotifyId: String?
@@ -28,17 +32,40 @@ struct ArtistGoal: Codable, Equatable {
     let cratesGranted: Int?
     let purchaseId: Int?
 
+    /// The coins in the player's wallet. Not from the server: set with `withWallet` by the screens
+    /// that know the balance, so the bar shows how much of the price the player can pay.
+    var walletCoins: Double = 0
+
+    func withWallet(_ coins: Double) -> ArtistGoal {
+        var goal = self
+        goal.walletCoins = max(0, coins)
+        return goal
+    }
+
+    /// What the pack takes from the wallet.
+    var redeemCost: Double { max(0, target - progress) }
+
+    var canRedeem: Bool { walletCoins >= redeemCost }
+
+    /// How much of the price is covered, by the meter and the wallet together.
+    var coinsCounted: Double { min(target, progress + walletCoins) }
+
     var fraction: Double {
-        target > 0 ? min(1, max(0, progress / target)) : 0
+        target > 0 ? min(1, max(0, coinsCounted / target)) : 0
     }
 
     var fractionBefore: Double {
+        // A run whose coins went to the wallet: the bar before those coins arrived.
+        if applied == false, let earned, target > 0 {
+            let before = min(target, progress + max(0, walletCoins - earned))
+            return min(1, max(0, before / target))
+        }
         guard let progressBefore, let targetBefore, targetBefore > 0 else { return fraction }
         return min(1, max(0, progressBefore / targetBefore))
     }
 
     var coinsToGo: Int {
-        max(0, Int((target - progress).rounded(.up)))
+        max(0, Int((target - coinsCounted).rounded(.up)))
     }
 
     /// Accepts snake_case and camelCase keys: the goal arrives through a plain JSONDecoder (inside
@@ -167,6 +194,63 @@ final class ArtistGoalService {
             NotificationCenter.default.post(name: .artistGoalDidChange, object: goal)
         }
         return goal
+    }
+
+    /// The pack was redeemed: the next goal, and what is left in the wallet.
+    struct RedeemResult {
+        let goal: ArtistGoal
+        let remainingCoins: Double?
+        let cost: Double?
+    }
+
+    /// The server didn't hand over the pack; `code` says why ("insufficient_funds", "no_goal"...).
+    struct RedeemRefused: Error {
+        let code: String
+    }
+
+    private struct RedeemResponse: Decodable {
+        let error: String?
+        let remainingCoins: Double?
+        let cost: Double?
+        let goal: ArtistGoal?
+
+        private struct Key: CodingKey {
+            let stringValue: String
+            var intValue: Int? { nil }
+            init(_ string: String) { stringValue = string }
+            init?(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { return nil }
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: Key.self)
+            // Numbers arrive as numbers or text, under snake_case or camelCase keys.
+            func double(_ names: String...) -> Double? {
+                for name in names {
+                    if let value = try? container.decode(Double.self, forKey: Key(name)) { return value }
+                    if let text = try? container.decode(String.self, forKey: Key(name)) { return Double(text) }
+                }
+                return nil
+            }
+            error = try? container.decode(String.self, forKey: Key("error"))
+            remainingCoins = double("remaining_currency", "remainingCurrency")
+            cost = double("cost")
+            goal = error == nil ? try? ArtistGoal(from: decoder) : nil
+        }
+    }
+
+    /// Gets the goal pack with the wallet's coins. Throws `RedeemRefused` when the server says no.
+    func redeemGoal() async throws -> RedeemResult {
+        let response: RedeemResponse = try await SupabaseManager.client
+            .rpc("redeem_artist_goal")
+            .execute()
+            .value
+        guard response.error == nil, let goal = response.goal else {
+            throw RedeemRefused(code: response.error ?? "not_redeemed")
+        }
+        noteGoalsCompleted(goal.goalsCompleted)
+        EventLogger.log("goal_pack_redeemed", ["coins": .number(response.cost ?? 0)])
+        return RedeemResult(goal: goal, remainingCoins: response.remainingCoins, cost: response.cost)
     }
 
     /// Records a finished goal: the server's count of them went up since this device last looked.

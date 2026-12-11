@@ -35,7 +35,6 @@ private struct ThemedChromeBackground<S: Shape>: ViewModifier {
     @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.classic.rawValue
     let shape: S
     let classicColor: Color
-    let interactive: Bool
     let ignoresSafeArea: Bool
 
     func body(content: Content) -> some View {
@@ -52,7 +51,7 @@ private struct ThemedChromeBackground<S: Shape>: ViewModifier {
     private var surface: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *), AppTheme.resolve(themeRaw) == .liquidGlass {
-            Color.clear.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+            Color.clear.glassEffect(.regular, in: shape)
         } else {
             shape.fill(classicColor)
         }
@@ -81,13 +80,11 @@ extension View {
     func themedChromeBackground<S: Shape>(
         in shape: S,
         classicColor: Color,
-        interactive: Bool = false,
         ignoresSafeArea: Bool = false
     ) -> some View {
         modifier(ThemedChromeBackground(
             shape: shape,
             classicColor: classicColor,
-            interactive: interactive,
             ignoresSafeArea: ignoresSafeArea
         ))
     }

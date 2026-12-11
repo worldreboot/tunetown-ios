@@ -4,11 +4,7 @@ import Supabase
 struct CustomTabBar: View {
     @Binding var selectedTab: Int
     @State private var tabAnimations: [Int: CGFloat] = [:]
-    @State private var incomingOffersCount: Int = 0
-    @AppStorage(AppTheme.storageKey) private var themeRaw = AppTheme.classic.rawValue
-
-    /// Liquid Glass theme: the bar floats as a glass capsule instead of a black strip.
-    private var isGlass: Bool { AppTheme.resolve(themeRaw) == .liquidGlass }
+    @StateObject private var inboxBadge = InboxBadgeModel()
     
     let tabs = [
         TabItem(icon: "house", activeIcon: "house.fill", label: "Home"),
@@ -43,29 +39,19 @@ struct CustomTabBar: View {
                                 RoundedRectangle(cornerRadius: 12)
                                     .fill(Color.white.opacity(tabAnimations[index] ?? 0))
                                     .frame(width: 35, height: 35)
-
-                                // On glass the selected tab keeps a soft pill behind it.
-                                if isGlass && selectedTab == index {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.16))
-                                        .frame(width: 56, height: 40)
-                                }
                                 
                                 VStack(spacing: 2) {
                                     ZStack {
                                         Image(systemName: selectedTab == index ? tabs[index].activeIcon : tabs[index].icon)
                                             .font(.system(size: 22))
-                                            // The classic dark grey disappears against glass.
-                                            .foregroundColor(selectedTab == index
-                                                ? .white
-                                                : (isGlass ? Color.white.opacity(0.6) : Color(red: 68/255, green: 68/255, blue: 68/255)))
+                                            .foregroundColor(selectedTab == index ? .white : Color(red: 68/255, green: 68/255, blue: 68/255))
                                         
                                         // Notification badge for inbox
-                                        if index == 3 && incomingOffersCount > 0 {
+                                        if index == 3 && inboxBadge.count > 0 {
                                             VStack {
                                                 HStack {
                                                     Spacer()
-                                                    Text(incomingOffersCount > 99 ? "99+" : "\(incomingOffersCount)")
+                                                    Text(inboxBadge.count > 99 ? "99+" : "\(inboxBadge.count)")
                                                         .font(.system(size: 10, weight: .bold))
                                                         .foregroundColor(.white)
                                                         .padding(.horizontal, 6)
@@ -91,27 +77,19 @@ struct CustomTabBar: View {
                     }
                 }
                 .frame(height: 60)
-                .padding(.bottom, isGlass ? 0 : safeAreaBottom)
-                .themedChromeBackground(
-                    in: RoundedRectangle(cornerRadius: isGlass ? 30 : 0, style: .continuous),
-                    classicColor: .black,
-                    interactive: true
-                )
-                // The glass capsule sits inside the strip the classic bar fills, so screens
-                // that leave room for the bar need no changes.
-                .padding(.horizontal, isGlass ? 16 : 0)
-                .padding(.bottom, isGlass ? max(safeAreaBottom - 10, 6) : 0)
+                .padding(.bottom, safeAreaBottom)
+                .background(Color.black)
             }
         }
         .onAppear {
             // Fetch incoming offers count
             Task {
-                await fetchIncomingOffersCount()
+                await inboxBadge.refresh()
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("RefreshInboxBadge"))) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: InboxBadgeModel.refreshNotification)) { _ in
             Task {
-                await fetchIncomingOffersCount()
+                await inboxBadge.refresh()
             }
         }
     }
@@ -127,21 +105,29 @@ struct CustomTabBar: View {
             }
         }
     }
-    
-    private func fetchIncomingOffersCount() async {
+}
+
+/// The Inbox tab's badge: how many trade offers are waiting for this player. Shared by the
+/// custom bar and the native glass TabView.
+@MainActor
+final class InboxBadgeModel: ObservableObject {
+    /// Posted (by InboxView) when offers change and the badge should be counted again.
+    static let refreshNotification = NSNotification.Name("RefreshInboxBadge")
+
+    @Published private(set) var count: Int = 0
+
+    func refresh() async {
+        guard let user = try? await SupabaseManager.client.auth.session.user else {
+            count = 0
+            return
+        }
+
+        // Fetch IDs of pending incoming offers and count them
+        struct OfferId: Codable {
+            let id: String
+        }
+
         do {
-            guard let user = try? await SupabaseManager.client.auth.session.user else {
-                await MainActor.run {
-                    incomingOffersCount = 0
-                }
-                return
-            }
-            
-            // Fetch IDs of pending incoming offers and count them
-            struct OfferId: Codable {
-                let id: String
-            }
-            
             let offers: [OfferId] = try await SupabaseManager.client
                 .from("trade_offers")
                 .select("id")
@@ -149,15 +135,10 @@ struct CustomTabBar: View {
                 .eq("status", value: "pending")
                 .execute()
                 .value
-            
-            await MainActor.run {
-                incomingOffersCount = offers.count
-            }
+            count = offers.count
         } catch {
             print("Error fetching incoming offers count: \(error)")
-            await MainActor.run {
-                incomingOffersCount = 0
-            }
+            count = 0
         }
     }
 }
