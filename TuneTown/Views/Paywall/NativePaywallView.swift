@@ -115,7 +115,6 @@ struct NativePaywallView: View {
                         hero
                         planPills
                         benefitList
-                        summary
                     }
                     .padding(.top, 8)
                     .padding(.bottom, 12)
@@ -330,21 +329,25 @@ struct NativePaywallView: View {
         if let selected {
             VStack(spacing: 3) {
                 Text("\(productName) — \(selected.pill)")
-                    .font(.system(size: 21, weight: .bold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundColor(.white)
+                // Small enough that the terms always sit above the button: a trial's line is long
+                // ("7-day free trial, then $29.99 per year"), so it is kept to one line.
                 Text(selected.price)
-                    .font(.system(size: 23, weight: .heavy))
+                    .font(.system(size: selected.hasTrial ? 16 : 23, weight: .heavy))
                     .foregroundColor(Self.cyan)
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .shadow(color: Self.cyan.opacity(0.6), radius: 8)
                 Text(selected.detail)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: selected.hasTrial ? 9.5 : 11, weight: .medium))
                     .foregroundColor(.white.opacity(0.8))
                     .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
+                    .padding(.top, 1)
             }
             .padding(.horizontal, 24)
         }
@@ -354,6 +357,8 @@ struct NativePaywallView: View {
 
     private var footer: some View {
         VStack(spacing: 12) {
+            // Outside the scrolling part, so the terms are always fully visible above the button.
+            summary
             if let message {
                 Text(message)
                     .font(.system(size: 13, weight: .semibold))
