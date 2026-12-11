@@ -335,6 +335,9 @@ struct NativePaywallView: View {
                 Text(selected.price)
                     .font(.system(size: 23, weight: .heavy))
                     .foregroundColor(Self.cyan)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
                     .shadow(color: Self.cyan.opacity(0.6), radius: 8)
                 Text(selected.detail)
                     .font(.system(size: 11, weight: .medium))
@@ -420,6 +423,7 @@ struct NativePaywallView: View {
             }
         }
         plans = built
+        // The first plan, monthly, starts selected.
         selectedId = built.first?.id
         isLoading = false
     }
@@ -503,34 +507,36 @@ struct NativePaywallView: View {
     /// Shortest period first, a one-off purchase last; in front of them all, the yearly plan's
     /// free trial when the player can still have it.
     private static func plans(from products: [Product], trialEligible: Set<String>, kind: PaywallKind) -> [Plan] {
-        let sorted = products.sorted { days($0) < days($1) }
-        var result: [Plan] = sorted.map { product in
+        // Monthly, yearly, weekly, then anything else (a one-time purchase) by length. Each plan
+        // is listed once; one with a free trial this player can still use says so in its detail
+        // and turns the button into "Try for Free".
+        func place(_ product: Product) -> Int {
+            switch product.subscription?.subscriptionPeriod.unit {
+            case .month: return 0
+            case .year: return 1
+            case .week: return 2
+            default: return 3
+            }
+        }
+        let sorted = products.sorted { (place($0), days($0)) < (place($1), days($1)) }
+        let result: [Plan] = sorted.map { product in
             let trial = trialLength(product, eligible: trialEligible)
-            let price = priceText(product)
+            // What the player is agreeing to, shown above the button: "7-day free trial, then
+            // $29.99 per year", or just the price when there is no trial for them.
+            let price: String
             let detail: String
             if product.subscription == nil {
+                price = priceText(product)
                 detail = "One payment. No subscription."
             } else if let trial {
-                detail = "Starts with a \(trial.replacingOccurrences(of: " ", with: "-").trimmingSuffixS()) free trial. Renews \(renewsWord(product)) until canceled."
+                let length = trial.replacingOccurrences(of: " ", with: "-").trimmingSuffixS()
+                price = "\(length) free trial, then \(priceText(product).replacingOccurrences(of: "/", with: " per "))"
+                detail = "Renews \(renewsWord(product)) until canceled. Cancel any time before the trial ends and you won't be charged."
             } else {
+                price = priceText(product)
                 detail = "Renews \(renewsWord(product)) until canceled."
             }
             return Plan(id: product.id, product: product, pill: planName(product), price: price, detail: detail, hasTrial: trial != nil)
-        }
-        if let yearly = sorted.last(where: { $0.subscription?.subscriptionPeriod.unit == .year }),
-           let trial = trialLength(yearly, eligible: trialEligible) {
-            let price = priceText(yearly)
-            result.insert(
-                Plan(
-                    id: yearly.id + "#trial",
-                    product: yearly,
-                    pill: "Free trial",
-                    price: price,
-                    detail: "\(trial) free, then \(price). Renews \(renewsWord(yearly)) until canceled.",
-                    hasTrial: true
-                ),
-                at: 0
-            )
         }
         return result
     }
@@ -540,9 +546,9 @@ struct NativePaywallView: View {
         switch kind {
         case .pro:
             return [
-                Plan(id: "sample.trial", product: nil, pill: "Free trial", price: "$29.99/year", detail: "7 days free, then $29.99/year. Renews yearly until canceled.", hasTrial: true),
-                Plan(id: "sample.monthly", product: nil, pill: "Monthly", price: "$9.49/month", detail: "Starts with a 3-day free trial. Renews monthly until canceled.", hasTrial: true),
-                Plan(id: "sample.yearly", product: nil, pill: "Yearly", price: "$29.99/year", detail: "Starts with a 7-day free trial. Renews yearly until canceled.", hasTrial: true),
+                Plan(id: "sample.monthly", product: nil, pill: "Monthly", price: "3-day free trial, then $9.49 per month", detail: "Renews monthly until canceled. Cancel any time before the trial ends and you won't be charged.", hasTrial: true),
+                Plan(id: "sample.yearly", product: nil, pill: "Yearly", price: "7-day free trial, then $29.99 per year", detail: "Renews yearly until canceled. Cancel any time before the trial ends and you won't be charged.", hasTrial: true),
+                Plan(id: "sample.weekly", product: nil, pill: "Weekly", price: "3-day free trial, then $3.99 per week", detail: "Renews weekly until canceled. Cancel any time before the trial ends and you won't be charged.", hasTrial: true),
             ]
         case .boost:
             return [
